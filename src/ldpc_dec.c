@@ -24,7 +24,8 @@
  *
  * Kernels: one template (ldpc_kernel.inc), instantiated with W = 16 lanes
  * (NEON, SSE4.1; Z >= 16), W = 32 (AVX2; Z >= 32) and W = 64 (AVX-512BW;
- * Z >= 64), the wider ones chosen at run time,
+ * Z >= 64), on Arm SVE with 256- or 512-bit vectors W = 32 / 64; the wider
+ * ones are chosen at run time,
  * plus a one-vector-per-column kernel for Z < 16 (decode_small).
  *
  * Layout: each degree>1 column is stored at app + col*AST + APP_OFF with 32
@@ -38,6 +39,9 @@
  */
 #include <stdlib.h>
 #include <string.h>
+#if defined(__aarch64__) && defined(NR5G_SVE)
+#include <sys/auxv.h>
+#endif
 #include "ldpc_dec_int.h"
 #include "vec16.h"
 
@@ -363,6 +367,19 @@ int ldpc_simd_width(int Z)
     if (Z >= 32 && lim >= 32 && __builtin_cpu_supports("avx2"))
         return 32;
 #endif
+#if defined(__aarch64__) && defined(NR5G_SVE) && NR5G_NEON
+    static int vl = -1;          /* SVE vector length in bytes, 0 = none */
+    if (vl < 0) {
+        long b = 0;
+        if (getauxval(AT_HWCAP) & HWCAP_SVE)   /* not svcntb(): the SVE files fix the length */
+            __asm__ volatile(".arch_extension sve\n\trdvl %0, #1" : "=r"(b));
+        vl = (int)b;
+    }
+    if (vl == 64 && Z >= 64 && lim >= 64)
+        return 64;
+    if (vl == 32 && Z >= 32 && lim >= 32)
+        return 32;
+#endif
     (void)Z;
     (void)lim;
     return 16;      /* 16-lane SIMD, or the scalar model with W = 16 */
@@ -376,6 +393,12 @@ int ldpc_decode_graph(struct nr5g_ldpc_dec *d, const struct ldpc_graph *g,
     switch (ldpc_simd_width(g->Z)) {
     case 64: return ldpc_decode_v64(d, g, cfg, n_rx, w, c);
     case 32: return ldpc_decode_v32(d, g, cfg, n_rx, w, c);
+    }
+#endif
+#if defined(__aarch64__) && defined(NR5G_SVE) && NR5G_NEON
+    switch (ldpc_simd_width(g->Z)) {
+    case 64: return ldpc_decode_sve64(d, g, cfg, n_rx, w, c);
+    case 32: return ldpc_decode_sve32(d, g, cfg, n_rx, w, c);
     }
 #endif
 #if NR5G_SIMD

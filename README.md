@@ -2,7 +2,8 @@
 
 Fast forward error correction on general-purpose CPUs. The goal is the
 highest decoded throughput per core at near-reference SNR, on Arm (NEON,
-Cortex-A55 first) and x86 (SSE4.1 and AVX2 today, AVX-512 next).
+Cortex-A55 first; SVE with 256/512-bit vectors) and x86 (SSE4.1, AVX2,
+AVX-512BW).
 
 | Standard | Code | Encode | Decode | Status |
 |---|---|---|---|---|
@@ -193,8 +194,12 @@ point, against the ideal quasi-error-free Es/N0 of EN 302 307-1 Table 13
 
 ## How the LDPC decoder is fast
 
-- **16 or 32 checks per vector, int8.** Vectorised along the lifting size Z,
-  with saturating 8-bit arithmetic: 16 lanes on NEON and SSE4.1, 32 on AVX2.
+- **16 to 64 checks per vector, int8.** Vectorised along the lifting size Z,
+  with saturating 8-bit arithmetic: 16 lanes on NEON and SSE4.1, 32 on AVX2
+  and 256-bit SVE, 64 on AVX-512BW and 512-bit SVE (chosen at run time;
+  the SVE and AVX-512 paths are verified under qemu at every vector length
+  and by the 64-lane SVE run respectively, not yet timed on hardware).
+  Z < 16 uses one vector per column with the rotation as a byte shuffle.
 - **One kernel per row degree.** A row's variable-to-check messages stay in
   registers between the min pass and the update pass. The kernel is written
   once (`src/ldpc_kernel.inc`) against a small vector layer

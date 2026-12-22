@@ -29,3 +29,10 @@ jobs:
           cmake -B build-a64 -DCMAKE_TOOLCHAIN_FILE=cmake/aarch64-linux-gnu.cmake
           cmake --build build-a64 -j
           ctest --test-dir build-a64 --output-on-failure
+      - name: SVE kernels at 128/256/512-bit vector length (qemu)
+        run: |
+          for vl in 16 32 64; do
+            for t in test_ldpc test_dvb; do
+              qemu-aarch64 -cpu max,sve-default-vector-length=$vl build-a64/$t | tail -1
+            done
+          done

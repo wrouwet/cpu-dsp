@@ -26,6 +26,15 @@ add_library(nr5g STATIC
   src/polar.c src/polar_dec.c src/polar_ctrl.c src/uci_small.c
   src/lte_tables.c src/lte_turbo.c src/lte_turbo_dec.c
   src/dvb_tables.c src/dvb.c)
+option(CPUFEC_SVE "aarch64: add SVE kernels (256/512-bit), chosen at run time" ON)
+if(CMAKE_SYSTEM_PROCESSOR MATCHES "aarch64|arm64" AND CPUFEC_SVE)
+  target_sources(nr5g PRIVATE src/ldpc_dec_sve256.c src/ldpc_dec_sve512.c)
+  set_source_files_properties(src/ldpc_dec_sve256.c PROPERTIES COMPILE_OPTIONS
+                              "-mcpu=neoverse-v1;-msve-vector-bits=256")
+  set_source_files_properties(src/ldpc_dec_sve512.c PROPERTIES COMPILE_OPTIONS
+                              "-mcpu=a64fx;-msve-vector-bits=512")
+  target_compile_definitions(nr5g PRIVATE NR5G_SVE)
+endif()
 if(CMAKE_SYSTEM_PROCESSOR MATCHES "x86_64|AMD64")
   target_sources(nr5g PRIVATE src/ldpc_dec_avx2.c src/lte_turbo_dec_avx2.c src/ldpc_dec_avx512.c)
   set_source_files_properties(src/ldpc_dec_avx2.c src/lte_turbo_dec_avx2.c

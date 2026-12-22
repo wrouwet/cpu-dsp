@@ -42,6 +42,12 @@ int ldpc_decode_v32(struct nr5g_ldpc_dec *d, const struct ldpc_graph *g,
 int ldpc_decode_v64(struct nr5g_ldpc_dec *d, const struct ldpc_graph *g,
                     const struct nr5g_ldpc_dec_cfg *cfg, uint32_t n_rx,
                     const int8_t *w, uint8_t *c);
+int ldpc_decode_sve32(struct nr5g_ldpc_dec *d, const struct ldpc_graph *g,
+                      const struct nr5g_ldpc_dec_cfg *cfg, uint32_t n_rx,
+                      const int8_t *w, uint8_t *c);
+int ldpc_decode_sve64(struct nr5g_ldpc_dec *d, const struct ldpc_graph *g,
+                      const struct nr5g_ldpc_dec_cfg *cfg, uint32_t n_rx,
+                      const int8_t *w, uint8_t *c);
 /* Decode on any graph; w holds the transmitted columns (from npunct on),
  * column-major, Z LLRs each. */
 int ldpc_decode_graph(struct nr5g_ldpc_dec *d, const struct ldpc_graph *g,
