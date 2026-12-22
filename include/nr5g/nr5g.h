@@ -125,6 +125,10 @@ struct nr5g_polar_dec;
 struct nr5g_polar_dec *nr5g_polar_dec_new(int L);   /* L: list size, power of 2 <= 32 */
 void nr5g_polar_dec_free(struct nr5g_polar_dec *d);
 typedef int (*nr5g_polar_check_fn)(const uint8_t *c, int K, void *ctx);
+/* Code construction cached in the decoder (rebuilt only when parameters
+ * change); NULL if the parameters are invalid. */
+const struct nr5g_polar *nr5g_polar_dec_code(struct nr5g_polar_dec *d, int K, int E, int nmax,
+                                             int i_il, int i_bil, int n_pc, int n_pc_wm);
 /* Returns 0 with c[0..K-1] from the best path passing check, else -1 with
  * the best path in c. */
 int nr5g_polar_decode(struct nr5g_polar_dec *d, const struct nr5g_polar *p, const int16_t *llr,

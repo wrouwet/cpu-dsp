@@ -43,14 +43,14 @@ static int dci_check(const uint8_t *c, int K, void *ctx)
 int nr5g_dci_decode(struct nr5g_polar_dec *d, const int8_t *llr, int A, uint16_t rnti, int E,
                     uint8_t *a)
 {
-    struct nr5g_polar p;
-    if (A < 12 || A > 140 || nr5g_polar_setup(&p, A + 24, E, 9, 1, 0, 0, 0))
+    const struct nr5g_polar *p;
+    if (A < 12 || A > 140 || !(p = nr5g_polar_dec_code(d, A + 24, E, 9, 1, 0, 0, 0)))
         return -1;
     int16_t dl[NR5G_POLAR_NMAX];
     uint8_t c[164];
-    nr5g_polar_rate_recover(&p, llr, dl);
+    nr5g_polar_rate_recover(p, llr, dl);
     struct dci_ctx x = {A, rnti};
-    int r = nr5g_polar_decode(d, &p, dl, dci_check, &x, c);
+    int r = nr5g_polar_decode(d, p, dl, dci_check, &x, c);
     memcpy(a, c, A);
     return r;
 }
@@ -75,13 +75,12 @@ static int crc_check(const uint8_t *c, int K, void *ctx)
 
 int nr5g_pbch_decode(struct nr5g_polar_dec *d, const int8_t *llr, uint8_t *a)
 {
-    struct nr5g_polar p;
-    nr5g_polar_setup(&p, 56, 864, 9, 1, 0, 0, 0);
+    const struct nr5g_polar *p = nr5g_polar_dec_code(d, 56, 864, 9, 1, 0, 0, 0);
     int16_t dl[NR5G_POLAR_NMAX];
     uint8_t c[56];
     enum nr5g_crc_type t = NR5G_CRC24C;
-    nr5g_polar_rate_recover(&p, llr, dl);
-    int r = nr5g_polar_decode(d, &p, dl, crc_check, &t, c);
+    nr5g_polar_rate_recover(p, llr, dl);
+    int r = nr5g_polar_decode(d, p, dl, crc_check, &t, c);
     memcpy(a, c, 32);
     return r;
 }
@@ -94,7 +93,7 @@ struct uci_seg {
     struct nr5g_polar p;
 };
 
-static int uci_setup(int A, int E, struct uci_seg *s)
+static int uci_params(int A, int E, struct uci_seg *s, int *npc, int *wm)
 {
     if (A < 12 || A > 1706)
         return -1;
@@ -104,8 +103,16 @@ static int uci_setup(int A, int E, struct uci_seg *s)
     s->Ap = (A + s->C - 1) / s->C * s->C;
     s->Kr = s->Ap / s->C + s->L;
     s->Er = E / s->C;
-    int npc = s->Kr >= 18 && s->Kr <= 25 ? 3 : 0;
-    int wm = npc && s->Er - s->Kr + 3 > 192;
+    *npc = s->Kr >= 18 && s->Kr <= 25 ? 3 : 0;
+    *wm = *npc && s->Er - s->Kr + 3 > 192;
+    return 0;
+}
+
+static int uci_setup(int A, int E, struct uci_seg *s)
+{
+    int npc, wm;
+    if (uci_params(A, E, s, &npc, &wm))
+        return -1;
     return nr5g_polar_setup(&s->p, s->Kr, s->Er, 10, 0, 1, npc, wm);
 }
 
@@ -133,15 +140,18 @@ int nr5g_uci_polar_decode(struct nr5g_polar_dec *d, const int8_t *llr, int A, in
                           uint8_t *a)
 {
     struct uci_seg s;
-    if (uci_setup(A, E_uci, &s))
+    int npc, wm;
+    const struct nr5g_polar *p;
+    if (uci_params(A, E_uci, &s, &npc, &wm) ||
+        !(p = nr5g_polar_dec_code(d, s.Kr, s.Er, 10, 0, 1, npc, wm)))
         return -1;
     uint8_t ap[1706 + 1];
     int ok = 0, nd = s.Ap / s.C;
     for (int r = 0; r < s.C; r++) {
         int16_t dl[NR5G_POLAR_NMAX];
         uint8_t c[1024];
-        nr5g_polar_rate_recover(&s.p, llr + r * s.Er, dl);
-        if (nr5g_polar_decode(d, &s.p, dl, crc_check, &s.crc, c))
+        nr5g_polar_rate_recover(p, llr + r * s.Er, dl);
+        if (nr5g_polar_decode(d, p, dl, crc_check, &s.crc, c))
             ok = -1;
         memcpy(ap + r * nd, c, nd);
     }
