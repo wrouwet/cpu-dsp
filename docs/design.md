@@ -1,0 +1,72 @@
+# Design notes
+
+## Code
+
+5G NR LDPC, TS 38.212 §5.3.2. Base graph 1: 46 × 68, 316 non-zeros,
+K = 22Z. Base graph 2: 42 × 52, 197 non-zeros, K = 10Z. Lifting sizes
+Z = a·2^j, a ∈ {2,3,5,7,9,11,13,15}, Z ≤ 384. The first 2Z systematic bits
+are punctured. Columns past the core (BG1: 26, BG2: 14) are degree-1 parity.
+
+## Algorithm
+
+Layered offset min-sum (OMS), one base-graph row = one layer of Z checks.
+int8 LLRs with saturating arithmetic; offset and saturation limits tuned
+against a float layered BP reference (`test/`).
+
+Per layer, per lane:
+
+1. `v2c = sat(APP - c2v_old)` over the row's columns
+2. track min1, min2, index of min1, sign product
+3. `c2v_new = sign · max(min_k - offset, 0)`
+4. `APP = sat(v2c + c2v_new)`
+
+## Vectorisation: intra-frame along Z
+
+Each core column's APP is stored twice (2Z bytes) so the shifted view
+`APP[(k + s) mod Z]` is a single unaligned load at offset s. Z ≥ 16 maps
+cleanly onto 16-lane vectors (tail handled by masking or padding to 16).
+For Z < 16, several code blocks are packed per register (inter-frame), where
+the 16× state growth is harmless.
+
+Why not inter-frame everywhere: state for one BG1 Z=384 low-rate code block
+is ~10 KB APP + ~100 KB compressed c2v; 16 interleaved code blocks is
+~1.7 MB, far beyond L1/L2, and it requires 16 equal-size code blocks to be
+available at once.
+
+## Memory reductions
+
+- **Degree-1 parity columns:** their v2c is the channel LLR, so they need
+  no APP storage and no update; they are read-only, streamed input.
+- **Rate-aware row skipping:** only rows whose degree-1 parity column was
+  transmitted (after rate matching) are processed.
+- **Compressed c2v:** min1, min2, idx, sign bits per check.
+- **Target:** the active layer fits in L1 (32 KB D-cache); full decoder
+  state fits in L2; channel LLRs prefetched.
+
+## Scheduling
+
+Cortex-A55 is in-order, dual-issue, with two 64-bit SIMD pipes (~one
+128-bit integer op per cycle). Throughput therefore depends on unrolling
+and interleaving independent dependency chains (several Z-chunks or merged
+orthogonal rows per loop body) to cover instruction latencies.
+
+## Early termination
+
+Track whether any hard decision changed during an iteration, plus an
+incremental syndrome check over the processed rows; optional CB-CRC check.
+
+## Throughput model
+
+~20 NEON ops per 16 edges per iteration (pass 1 ≈ 13, pass 2 ≈ 7), so
+≈ 1.25 cycles/edge/iteration at one op/cycle, ignoring memory stalls.
+
+| Case | Edges | Time/iter @1.8 GHz | Info bits | Mbps |
+|---|---|---|---|---|
+| BG1 Z=384 R≈1/3 | ~121k | ~84 µs | 8448 | ~20 @5 it |
+| BG1 Z=384 R≈0.9 | ~31k | ~21 µs | 8448 | ~80 @5 it, ~130 @3 it |
+
+## Baselines to beat
+
+NEON LDPC decoders in srsRAN Project and OpenAirInterface, measured on the
+same core, same Z/rate, both at fixed iterations and at fixed SNR with early
+termination.
