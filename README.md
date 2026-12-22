@@ -61,10 +61,17 @@ SIMD. Its 8-bit layered decoder refuses inter-frame mode, so this is
 **19.9 Mbps**, against **83.3 Mbps** for cpu-fec AVX2 on the same graph
 (4.2×; 46-55 Mbps with SSE4.1).
 
-Both baselines were built from source here with `-march=native`. OCUDU
-commit 04251f9; AFF3CT 4.8.0-3-g8980061. OpenAirInterface is still to do
-([#6](https://github.com/wrouwet/cpu-fec/issues/6)). Cortex-A55 numbers come
-once the code runs on hardware (qemu checks correctness only).
+**OpenAirInterface** `nrLDPC_decoder` (AVX2, two-pass flooding min-sum),
+same code blocks and noise ([details](docs/oai_comparison.md)). At 10
+fixed iterations cpu-fec is 1.8-2.1x faster (BG1 R=1/3: 54.0 vs 25.6
+Mbps). OAI also needs about 1 dB more Es/N0 at low rates, so at an
+operating point where both decode every frame (OAI up to 25 iterations,
+cpu-fec up to 10, both stopping early) cpu-fec is 2.5-4.9x faster per
+code block.
+
+All baselines were built from source here with `-march=native`. OCUDU
+commit 04251f9; AFF3CT 4.8.0-3-g8980061; OAI c5d3ed2. Cortex-A55 numbers
+come once the code runs on hardware (qemu checks correctness only).
 
 **AFF3CT on DVB-S2** (the five matrices it ships), same settings, 10 fixed
 iterations, decoder-only throughput on the same core:
