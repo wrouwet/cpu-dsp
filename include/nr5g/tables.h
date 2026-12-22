@@ -23,5 +23,6 @@ extern const uint16_t nr5g_lift_sets[8][8];      /* Table 5.3.2-1 */
 extern const uint16_t nr5g_polar_q[1024];        /* Table 5.3.1.2-1, Q_0^{1023} */
 extern const uint8_t nr5g_polar_il_max[164];     /* Table 5.3.1.1-1 */
 extern const uint8_t nr5g_subblock_pi[32];       /* Table 5.4.1.1-1 */
+extern const uint16_t nr5g_rm32_basis[32];       /* Table 5.3.3.3-1, bit k = M_{i,k} */
 
 #endif

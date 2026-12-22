@@ -58,6 +58,13 @@ def main(docx, root):
     sb = flat_ints(find(tabs, 'Table 5.4.1.1-1')[1:], 32)
     assert sorted(sb) == list(range(32))
 
+    rm = find(tabs, 'Table 5.3.3.3-1')
+    assert rm[0][0] == 'i' and len(rm) == 33
+    basis = []
+    for i, r in enumerate(rm[1:]):
+        assert int(r[0]) == i and len(r) == 12
+        basis.append(sum(int(b) << k for k, b in enumerate(r[1:])))
+
     lift = find(tabs, 'Table 5.3.2-1')[1:]
     zsets = []
     for r in lift:
@@ -75,6 +82,8 @@ def main(docx, root):
     c.append(carr('nr5g_polar_q', 'uint16_t', q))
     c.append(carr('nr5g_polar_il_max', 'uint8_t', il))
     c.append(carr('nr5g_subblock_pi', 'uint8_t', sb))
+    c.append('/* Table 5.3.3.3-1: row i, bit k = M_{i,k}. */\n')
+    c.append(carr('nr5g_rm32_basis', 'uint16_t', basis, 8))
     c.append('const uint16_t nr5g_lift_sets[8][8] = {\n')
     for s in zsets:
         c.append('    {%s},\n' % ', '.join(map(str, s)))
@@ -105,6 +114,7 @@ extern const uint16_t nr5g_lift_sets[8][8];      /* Table 5.3.2-1 */
 extern const uint16_t nr5g_polar_q[1024];        /* Table 5.3.1.2-1, Q_0^{1023} */
 extern const uint8_t nr5g_polar_il_max[164];     /* Table 5.3.1.1-1 */
 extern const uint8_t nr5g_subblock_pi[32];       /* Table 5.4.1.1-1 */
+extern const uint16_t nr5g_rm32_basis[32];       /* Table 5.3.3.3-1, bit k = M_{i,k} */
 
 #endif
 '''

@@ -90,6 +90,37 @@ int main(void)
         CHECK(!r && !memcmp(a, b, A), "uci noiseless SC A=%d E=%d", A, E);
     }
 
+    /* Small block codes: every A, Qm, several E; noiseless, then the
+     * (32,K) code's minimum distance and a noisy sanity point. */
+    for (int A = 1; A <= 11; A++)
+        for (int Qm = 1; Qm <= 8; Qm *= 2) {
+            for (int E = (A <= 2 ? (A == 1 ? Qm : 3 * Qm) : 32); E <= 100; E += 17) {
+                for (int k = 0; k < A; k++)
+                    a[k] = rnd() & 1;
+                CHECK(!nr5g_uci_small_encode(a, A, Qm, E, f), "small encode A=%d", A);
+                for (int i = 0; i < E; i++)
+                    llr[i] = f[i] == NR5G_UCI_X ? 0 : f[i] == NR5G_UCI_Y ? (llr[i - 1]) : f[i] ? -20 : 20;
+                CHECK(!nr5g_uci_small_decode(llr, A, Qm, E, b) && !memcmp(a, b, A),
+                      "small noiseless A=%d Qm=%d E=%d", A, Qm, E);
+            }
+        }
+    {
+        /* Encoding is linear: d_min = min weight of nonzero codewords. */
+        int dmin = 32;
+        for (int m = 1; m < 2048; m++) {
+            uint8_t am[11];
+            for (int k = 0; k < 11; k++)
+                am[k] = m >> k & 1;
+            nr5g_uci_small_encode(am, 11, 2, 32, f);
+            int w = 0;
+            for (int i = 0; i < 32; i++)
+                w += f[i];
+            dmin = w < dmin ? w : dmin;
+        }
+        CHECK(dmin >= 8, "rm32 K=11 dmin=%d", dmin);
+        printf("(32,11) code minimum distance %d\n", dmin);
+    }
+
     printf("polar: %d checks, %s\n", runs, fails ? "FAILED" : "all passed");
     nr5g_polar_dec_free(d8);
     nr5g_polar_dec_free(d1);

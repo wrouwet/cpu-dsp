@@ -149,6 +149,19 @@ int nr5g_uci_polar_encode(const uint8_t *a, int A, int E_uci, uint8_t *g);
 int nr5g_uci_polar_decode(struct nr5g_polar_dec *d, const int8_t *llr, int A, int E_uci,
                           uint8_t *a);
 
+/* ---- Small block codes for UCI, A = 1..11 (5.3.3, 5.4.3) ----------------- */
+
+/* Placeholder values in the encoded sequence for A = 1, 2; they are
+ * resolved by scrambling, TS 38.211 6.3.1.1 / 6.3.2.5.1 / 6.3.2.6.1. */
+#define NR5G_UCI_X 2
+#define NR5G_UCI_Y 3
+/* a[0..A-1] -> f[0..E-1]; Qm is used for A = 1, 2 only. */
+int nr5g_uci_small_encode(const uint8_t *a, int A, int Qm, int E, uint8_t *f);
+/* Maximum-likelihood decoding of E LLRs. Positions holding an x
+ * placeholder are ignored; a y position must carry an LLR of the same bit
+ * as the position before it (the caller resolves scrambling). */
+int nr5g_uci_small_decode(const int8_t *llr, int A, int Qm, int E, uint8_t *a);
+
 #ifdef __cplusplus
 }
 #endif

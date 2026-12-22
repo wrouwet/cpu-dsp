@@ -23,7 +23,7 @@ add_compile_options(-Wall -Wextra -Wno-unused-parameter)
 add_library(nr5g STATIC
   src/bits.c src/crc.c src/tables.c
   src/ldpc_graph.c src/ldpc_rm.c src/ldpc_enc.c src/ldpc_dec.c
-  src/polar.c src/polar_dec.c src/polar_ctrl.c
+  src/polar.c src/polar_dec.c src/polar_ctrl.c src/uci_small.c
   src/lte_tables.c src/lte_turbo.c src/lte_turbo_dec.c
   src/dvb_tables.c src/dvb.c)
 if(CMAKE_SYSTEM_PROCESSOR MATCHES "x86_64|AMD64")
