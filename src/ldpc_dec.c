@@ -26,7 +26,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include "ldpc_int.h"
-#include "simd.h"
+#include "vec16.h"
 
 #define ZPAD(Z) (((Z) + 15) & ~15)
 #define AST(Z) (16 + ZPAD(Z) + 16)
@@ -160,7 +160,7 @@ int ldpc_decode_scalar(const struct ldpc_graph *g, const struct nr5g_ldpc_dec_cf
             }
             cv += rw->d * Z;
         }
-        if (!fail && syndrome_ok_scalar(g, nrows, a, h1))
+        if (!cfg->fixed_iter && !fail && syndrome_ok_scalar(g, nrows, a, h1))
             break;
     }
     int conv = it <= cfg->max_iter;
@@ -171,8 +171,8 @@ int ldpc_decode_scalar(const struct ldpc_graph *g, const struct nr5g_ldpc_dec_cf
     return conv ? it : -it;
 }
 
-/* ---- NEON path ----------------------------------------------------------- */
-#if NR5G_NEON
+/* ---- SIMD path (NEON / SSE4.1 via vec16.h) ------------------------------ */
+#if NR5G_SIMD
 
 struct row_ctx {
     int8_t *ptr[LDPC_MAX_ROWDEG];    /* column data + shift */
@@ -181,80 +181,77 @@ struct row_ctx {
     int8_t *c2v;                     /* [k][e][16] */
     const uint32_t *straddle;        /* per chunk, bit per edge */
     int Z, nchunks;
-    int8x16_t off, cmax, last_mask;
+    v16 off, cmax, last_mask;
 };
-
-static const uint8_t iota16[16] = {0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15};
 
 /* One chunk of 16 checks; p[] advanced to the next chunk. In a straddle
  * chunk the lanes still inside the column number end[e] - p[e]. */
-static inline __attribute__((always_inline)) int8x16_t
+static inline __attribute__((always_inline)) v16
 chunk(int8_t **p, int8_t *const *end, uint32_t st, const int8_t *ch, int8_t *h,
-      int8_t *restrict cv, int Z, int8x16_t off, int8x16_t cmax, int8x16_t live,
+      int8_t *restrict cv, int Z, v16 off, v16 cmax, v16 live,
       const int D, const int DEG1, const int LAST)
 {
-    int8x16_t v[LDPC_MAX_ROWDEG + 1], mag[LDPC_MAX_ROWDEG + 1];
-    int8x16_t m1 = vdupq_n_s8(127), m2 = vdupq_n_s8(127), S = vdupq_n_s8(0);
+    v16 v[LDPC_MAX_ROWDEG + 1], mag[LDPC_MAX_ROWDEG + 1];
+    v16 m1 = v_dup(127), m2 = v_dup(127), S = v_dup(0);
 #pragma GCC unroll 20
     for (int e = 0; e < D + DEG1; e++) {
-        int8x16_t a;
+        v16 a;
         if (e < D) {
-            a = vld1q_s8(p[e]);
+            a = v_ld(p[e]);
             if (__builtin_expect(st >> e & 1, 0)) {
-                uint8x16_t lo = vcltq_u8(vld1q_u8(iota16), vdupq_n_u8(end[e] - p[e]));
-                a = vbslq_s8(lo, a, vld1q_s8(p[e] - Z));
+                a = v_sel(v_lanes_below(end[e] - p[e]), a, v_ld(p[e] - Z));
             }
-            v[e] = vqsubq_s8(a, vld1q_s8(cv + 16 * e));
+            v[e] = v_qsub(a, v_ld(cv + 16 * e));
         } else {
-            v[e] = vld1q_s8(ch);
+            v[e] = v_ld(ch);
         }
-        mag[e] = vqabsq_s8(v[e]);
+        mag[e] = v_qabs(v[e]);
         if (e == 0) {
             m1 = mag[0];
             S = v[0];
         } else {
-            m2 = vminq_s8(m2, vmaxq_s8(m1, mag[e]));
-            m1 = vminq_s8(m1, mag[e]);
-            S = veorq_s8(S, v[e]);
+            m2 = v_min(m2, v_max(m1, mag[e]));
+            m1 = v_min(m1, mag[e]);
+            S = v_xor(S, v[e]);
         }
     }
-    int8x16_t o1 = vreinterpretq_s8_u8(vqsubq_u8(vreinterpretq_u8_s8(m1), vreinterpretq_u8_s8(off)));
-    int8x16_t o2 = vreinterpretq_s8_u8(vqsubq_u8(vreinterpretq_u8_s8(m2), vreinterpretq_u8_s8(off)));
-    o1 = vminq_s8(o1, cmax);
-    o2 = vminq_s8(o2, cmax);
+    v16 o1 = v_uqsub(m1, off);
+    v16 o2 = v_uqsub(m2, off);
+    o1 = v_min(o1, cmax);
+    o2 = v_min(o2, cmax);
     if (LAST) {
-        o1 = vandq_s8(o1, live);
-        o2 = vandq_s8(o2, live);
+        o1 = v_and(o1, live);
+        o2 = v_and(o2, live);
     }
-    int8x16_t hard = vdupq_n_s8(0);
+    v16 hard = v_dup(0);
 #pragma GCC unroll 20
     for (int e = 0; e < D + DEG1; e++) {
         /* High-degree rows recompute |v| rather than hold D more registers. */
-        int8x16_t mag_e = D > 10 ? vqabsq_s8(v[e]) : mag[e];
-        int8x16_t mg = vbslq_s8(vceqq_s8(mag_e, m1), o2, o1);
-        int8x16_t sm = vshrq_n_s8(veorq_s8(v[e], S), 7);
-        int8x16_t cvn = vsubq_s8(veorq_s8(mg, sm), sm);
-        int8x16_t an = vqaddq_s8(v[e], cvn);
-        hard = veorq_s8(hard, an);
+        v16 mag_e = D > 10 ? v_qabs(v[e]) : mag[e];
+        v16 mg = v_sel(v_eq(mag_e, m1), o2, o1);
+        v16 sm = v_signmask(v_xor(v[e], S));
+        v16 cvn = v_sub(v_xor(mg, sm), sm);
+        v16 an = v_qadd(v[e], cvn);
+        hard = v_xor(hard, an);
         if (e < D) {
-            vst1q_s8(p[e], an);
-            vst1q_s8(cv + 16 * e, cvn);
+            v_st(p[e], an);
+            v_st(cv + 16 * e, cvn);
             if (__builtin_expect(st >> e & 1, 0)) {
-                vst1q_s8(p[e] - Z, an);
+                v_st(p[e] - Z, an);
                 p[e] += 16 - Z;
             } else {
                 p[e] += 16;
             }
         } else {
-            vst1q_s8(h, an);
+            v_st(h, an);
         }
     }
-    return LAST ? vandq_s8(hard, live) : hard;
+    return LAST ? v_and(hard, live) : hard;
 }
 
 /* One layer, D degree>1 edges, optional degree-1 edge. Returns OR of failing
  * check lanes (sign bit). end[e] = column data + Z. */
-static inline __attribute__((always_inline)) int8x16_t
+static inline __attribute__((always_inline)) v16
 layer(const struct row_ctx *x, int8_t *const *end, const int D, const int DEG1)
 {
     int8_t *p[LDPC_MAX_ROWDEG];
@@ -262,24 +259,24 @@ layer(const struct row_ctx *x, int8_t *const *end, const int D, const int DEG1)
     for (int e = 0; e < D; e++)
         p[e] = x->ptr[e];
     const int Z = x->Z, nk = x->nchunks;
-    const int8x16_t off = x->off, cmax = x->cmax;
+    const v16 off = x->off, cmax = x->cmax;
     const int8_t *ch = x->ch;
     int8_t *h = x->h;
     const uint32_t *st = x->straddle;
     int8_t *restrict cv = x->c2v;
-    int8x16_t fail = vdupq_n_s8(0);
+    v16 fail = v_dup(0);
     for (int k = 0; k < nk - 1; k++) {
-        fail = vorrq_s8(fail, chunk(p, end, st[k], ch, h, cv, Z, off, cmax, off, D, DEG1, 0));
+        fail = v_or(fail, chunk(p, end, st[k], ch, h, cv, Z, off, cmax, off, D, DEG1, 0));
         cv += 16 * D;
         ch += 16;
         h += 16;
     }
-    return vorrq_s8(fail, chunk(p, end, st[nk - 1], ch, h, cv, Z, off, cmax, x->last_mask,
+    return v_or(fail, chunk(p, end, st[nk - 1], ch, h, cv, Z, off, cmax, x->last_mask,
                                D, DEG1, 1));
 }
 
-typedef int8x16_t (*layer_fn)(const struct row_ctx *, int8_t *const *);
-#define LF(D, G) static int8x16_t layer_##D##_##G(const struct row_ctx *x, int8_t *const *end) \
+typedef v16 (*layer_fn)(const struct row_ctx *, int8_t *const *);
+#define LF(D, G) static v16 layer_##D##_##G(const struct row_ctx *x, int8_t *const *end) \
     { return layer(x, end, D, G); }
 LF(8, 0) LF(10, 0) LF(19, 0)
 LF(1, 1) LF(2, 1) LF(3, 1) LF(4, 1) LF(5, 1) LF(6, 1) LF(7, 1) LF(8, 1) LF(9, 1) LF(10, 1)
@@ -290,35 +287,34 @@ static const layer_fn layer_tab[2][LDPC_MAX_ROWDEG + 1] = {
 };
 
 /* Full syndrome from the stored APP and degree-1 values. */
-static int syndrome_ok_neon(const struct nr5g_ldpc_dec *d, const struct ldpc_graph *g,
-                            int nrows, int8x16_t last_mask)
+static int syndrome_ok_simd(const struct nr5g_ldpc_dec *d, const struct ldpc_graph *g,
+                            int nrows, v16 last_mask)
 {
     const int Z = g->Z, zp = ZPAD(Z), ast = AST(Z), nk = zp / 16;
-    const uint8x16_t iota = vld1q_u8(iota16);
     for (int r = 0; r < nrows; r++) {
         const struct ldpc_row *rw = &g->row[r];
         const struct ldpc_edge *ed = &g->edge[rw->first];
         const int8_t *h = rw->deg1_col >= 0 ? d->h1 + (rw->deg1_col - g->ncore) * zp : NULL;
-        int8x16_t bad = vdupq_n_s8(0);
+        v16 bad = v_dup(0);
         for (int k = 0; k < nk; k++) {
-            int8x16_t p = h ? vld1q_s8(h + 16 * k) : vdupq_n_s8(0);
+            v16 p = h ? v_ld(h + 16 * k) : v_dup(0);
             for (int e = 0; e < rw->d; e++) {
                 const int8_t *b = d->app + ed[e].col * ast + 16;
                 int q = (ed[e].shift + 16 * k) % Z;
-                int8x16_t a = vld1q_s8(b + q);
+                v16 a = v_ld(b + q);
                 if (q > Z - 16)
-                    a = vbslq_s8(vcltq_u8(iota, vdupq_n_u8(Z - q)), a, vld1q_s8(b + q - Z));
-                p = veorq_s8(p, a);
+                    a = v_sel(v_lanes_below(Z - q), a, v_ld(b + q - Z));
+                p = v_xor(p, a);
             }
-            bad = vorrq_s8(bad, k == nk - 1 ? vandq_s8(p, last_mask) : p);
+            bad = v_or(bad, k == nk - 1 ? v_and(p, last_mask) : p);
         }
-        if (vminvq_s8(bad) < 0)
+        if (v_anyneg(bad))
             return 0;
     }
     return 1;
 }
 
-static int decode_neon(struct nr5g_ldpc_dec *d, const struct ldpc_graph *g,
+static int decode_simd(struct nr5g_ldpc_dec *d, const struct ldpc_graph *g,
                        const struct nr5g_ldpc_dec_cfg *cfg, uint32_t n_rx,
                        const int8_t *w, uint8_t *c)
 {
@@ -344,16 +340,16 @@ static int decode_neon(struct nr5g_ldpc_dec *d, const struct ldpc_graph *g,
     struct row_ctx x;
     x.Z = Z;
     x.nchunks = nchunks;
-    x.off = vdupq_n_s8(cfg->offset);
-    x.cmax = vdupq_n_s8(cmax_of(cfg));
+    x.off = v_dup(cfg->offset);
+    x.cmax = v_dup(cmax_of(cfg));
     int8_t lm[16];
     for (int i = 0; i < 16; i++)
         lm[i] = (nchunks - 1) * 16 + i < Z ? -1 : 0;
-    x.last_mask = vld1q_s8(lm);
+    x.last_mask = v_ld(lm);
 
     int it;
     for (it = 1; it <= cfg->max_iter; it++) {
-        int8x16_t fail = vdupq_n_s8(0);
+        v16 fail = v_dup(0);
         int8_t *cv = d->c2v;
         for (int r = 0; r < nrows; r++) {
             const struct ldpc_row *rw = &g->row[r];
@@ -368,10 +364,10 @@ static int decode_neon(struct nr5g_ldpc_dec *d, const struct ldpc_graph *g,
             x.h = rw->deg1_col >= 0 ? d->h1 + (rw->deg1_col - g->ncore) * zp : NULL;
             x.c2v = cv;
             x.straddle = g->straddle[r];
-            fail = vorrq_s8(fail, layer_tab[rw->deg1_col >= 0][rw->d](&x, end));
+            fail = v_or(fail, layer_tab[rw->deg1_col >= 0][rw->d](&x, end));
             cv += rw->d * zp;
         }
-        if (vminvq_s8(fail) >= 0 && syndrome_ok_neon(d, g, nrows, x.last_mask))
+        if (!cfg->fixed_iter && !v_anyneg(fail) && syndrome_ok_simd(d, g, nrows, x.last_mask))
             break;
     }
     int conv = it <= cfg->max_iter;
@@ -382,7 +378,7 @@ static int decode_neon(struct nr5g_ldpc_dec *d, const struct ldpc_graph *g,
         uint8_t *o = c + col * Z;
         int i = 0;
         for (; i + 16 <= Z; i += 16)
-            vst1q_u8(o + i, vshrq_n_u8(vreinterpretq_u8_s8(vld1q_s8(b + i)), 7));
+            v_st(o + i, v_hard(v_ld(b + i)));
         for (; i < Z; i++)
             o[i] = b[i] < 0;
     }
@@ -395,9 +391,9 @@ int nr5g_ldpc_decode(struct nr5g_ldpc_dec *d, const struct nr5g_ldpc_seg *s,
 {
     const struct ldpc_graph *g = ldpc_graph(s->bg, s->Z);
     uint32_t n_rx = cfg->n_rx ? cfg->n_rx : s->N;
-#if NR5G_NEON
+#if NR5G_SIMD
     if (g->Z >= 16)
-        return decode_neon(d, g, cfg, n_rx, w, c);
+        return decode_simd(d, g, cfg, n_rx, w, c);
 #endif
     return ldpc_decode_scalar(g, cfg, n_rx, w, c, d->app, d->c2v, d->h1);
 }

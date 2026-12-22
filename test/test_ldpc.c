@@ -153,7 +153,7 @@ int main(void)
             }
     }
 
-    printf("encoder parity %d, noiseless %d, neon==scalar %d, rate-match %d: %s\n",
+    printf("encoder parity %d, noiseless %d, simd==scalar %d, rate-match %d: %s\n",
            nenc, ndec, nexact, nrm, fails ? "FAILED" : "all passed");
     nr5g_ldpc_dec_free(dec);
     return fails != 0;
