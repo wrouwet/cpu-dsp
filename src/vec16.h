@@ -23,8 +23,14 @@ typedef int8x16_t v16;
 #define v_sel(m, a, b) vbslq_s8(vreinterpretq_u8_s8(m), a, b)          /* m ? a : b */
 #define v_eq(a, b)     vreinterpretq_s8_u8(vceqq_s8(a, b))
 #define v_signmask(a)  vshrq_n_s8(a, 7)
+static inline v16 v_cneg(v16 a, v16 s)          /* s < 0 ? -a : a  (a != -128) */
+{
+    v16 m = vshrq_n_s8(s, 7);
+    return vsubq_s8(veorq_s8(a, m), m);
+}
 #define v_anyneg(a)    (vminvq_s8(a) < 0)
 #define v_hard(a)      vreinterpretq_s8_u8(vshrq_n_u8(vreinterpretq_u8_s8(a), 7))
+#define v_opaque(a)    __asm__("" : "+w"(a))                     /* hide from CSE */
 #define v_tbl(a, idx)  vqtbl1q_s8(a, vreinterpretq_u8_s8(idx))             /* a[idx[i]], idx < 16 */
 static inline v16 v_lanes_below(int n)
 {
@@ -49,8 +55,10 @@ typedef __m128i v16;
 #define v_sel(m, a, b) _mm_blendv_epi8(b, a, m)
 #define v_eq(a, b)     _mm_cmpeq_epi8(a, b)
 #define v_signmask(a)  _mm_cmpgt_epi8(_mm_setzero_si128(), a)
+#define v_cneg(a, s)   _mm_sign_epi8(a, _mm_or_si128(s, _mm_set1_epi8(1)))
 #define v_anyneg(a)    (_mm_movemask_epi8(a) != 0)
 #define v_hard(a)      _mm_and_si128(_mm_cmpgt_epi8(_mm_setzero_si128(), a), _mm_set1_epi8(1))
+#define v_opaque(a)    __asm__("" : "+x"(a))
 #define v_tbl(a, idx)  _mm_shuffle_epi8(a, idx)
 static inline v16 v_lanes_below(int n)
 {

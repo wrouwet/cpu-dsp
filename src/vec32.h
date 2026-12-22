@@ -20,7 +20,9 @@ typedef __m256i v32;
 #define v_sel(m, a, b) _mm256_blendv_epi8(b, a, m)
 #define v_eq(a, b)     _mm256_cmpeq_epi8(a, b)
 #define v_signmask(a)  _mm256_cmpgt_epi8(_mm256_setzero_si256(), a)
+#define v_cneg(a, s)   _mm256_sign_epi8(a, _mm256_or_si256(s, _mm256_set1_epi8(1)))
 #define v_anyneg(a)    (_mm256_movemask_epi8(a) != 0)
+#define v_opaque(a)    __asm__("" : "+x"(a))
 #define v_hard(a)      _mm256_and_si256(_mm256_cmpgt_epi8(_mm256_setzero_si256(), a), _mm256_set1_epi8(1))
 static inline v32 v_lanes_below(int n)
 {
