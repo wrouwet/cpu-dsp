@@ -14,6 +14,10 @@ typedef int8x16_t v16;
 #define v_qadd(a, b)   vqaddq_s8(a, b)
 #define v_sub(a, b)    vsubq_s8(a, b)
 #define v_qabs(a)      vqabsq_s8(a)
+#define v_mag(a)       vqabsq_s8(a)                                   /* |a| in 0..128 */
+#define v_magfix(m)    (m)                                            /* min(m, 127) */
+#define v_umin(a, b)   vreinterpretq_s8_u8(vminq_u8(vreinterpretq_u8_s8(a), vreinterpretq_u8_s8(b)))
+#define v_umax(a, b)   vreinterpretq_s8_u8(vmaxq_u8(vreinterpretq_u8_s8(a), vreinterpretq_u8_s8(b)))
 #define v_min(a, b)    vminq_s8(a, b)
 #define v_max(a, b)    vmaxq_s8(a, b)
 #define v_xor(a, b)    veorq_s8(a, b)
@@ -46,6 +50,10 @@ typedef __m128i v16;
 #define v_qadd(a, b)   _mm_adds_epi8(a, b)
 #define v_sub(a, b)    _mm_sub_epi8(a, b)
 #define v_qabs(a)      _mm_min_epu8(_mm_abs_epi8(a), _mm_set1_epi8(127))
+#define v_mag(a)       _mm_abs_epi8(a)
+#define v_magfix(m)    _mm_min_epu8(m, _mm_set1_epi8(127))
+#define v_umin(a, b)   _mm_min_epu8(a, b)
+#define v_umax(a, b)   _mm_max_epu8(a, b)
 #define v_min(a, b)    _mm_min_epi8(a, b)
 #define v_max(a, b)    _mm_max_epi8(a, b)
 #define v_xor(a, b)    _mm_xor_si128(a, b)

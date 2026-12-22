@@ -30,7 +30,7 @@ KN(chunk)(int8_t **p, int8_t *const *end, uint32_t st, uint32_t dup, const int8_
       const int D, const int DEG1, const int LAST, const int FAST)
 {
     vec v[LDPC_MAX_ROWDEG + 1], mag[LDPC_MAX_ROWDEG + 1];
-    vec m1 = v_dup(127), m2 = v_dup(127), S = v_dup(0);
+    vec m1, m2 = v_dup(127), S;
 #pragma GCC unroll 20
     for (int e = 0; e < D + DEG1; e++) {
         vec a;
@@ -43,18 +43,20 @@ KN(chunk)(int8_t **p, int8_t *const *end, uint32_t st, uint32_t dup, const int8_
         } else {
             v[e] = v_ld(ch);
         }
-        mag[e] = v_qabs(v[e]);
+        mag[e] = v_mag(v[e]);
         if (e == 0) {
             m1 = mag[0];
             S = v[0];
         } else {
-            m2 = v_min(m2, v_max(m1, mag[e]));
-            m1 = v_min(m1, mag[e]);
+            m2 = e == 1 ? v_umax(m1, mag[1]) : v_umin(m2, v_umax(m1, mag[e]));
+            m1 = v_umin(m1, mag[e]);
             S = v_xor(S, v[e]);
         }
     }
-    vec o1 = v_uqsub(m1, off);
-    vec o2 = v_uqsub(m2, off);
+    /* Where v = -128 gives |v| = 128 (x86) the selection below still
+     * matches |v| = 127: it can only differ where m1 = m2 = 127. */
+    vec o1 = v_uqsub(v_magfix(m1), off);
+    vec o2 = v_uqsub(v_magfix(m2), off);
     o1 = v_min(o1, cmax);
     o2 = v_min(o2, cmax);
     if (LAST) {
@@ -71,7 +73,7 @@ KN(chunk)(int8_t **p, int8_t *const *end, uint32_t st, uint32_t dup, const int8_
         if (D > 10) {
             vec ve = v[e];
             v_opaque(ve);
-            mag_e = v_qabs(ve);
+            mag_e = v_mag(ve);
         }
         vec cvn = v_cneg(v_sel(v_eq(mag_e, m1), o2, o1), v[e]);
         vec an;
