@@ -1,51 +1,63 @@
-# nr-ldpc-neon
+# turbo-nr5g-neon
 
-A 5G NR (3GPP TS 38.212) LDPC decoder for Arm Cortex-A55, written for
-Advanced SIMD (NEON). Goal: the highest decoded-information throughput per
-A55 core while staying within ~0.3 dB of a floating-point layered
-belief-propagation reference.
+Turbo-fast 3GPP TS 38.212 channel coding for Arm Cortex-A55 with NEON:
+LDPC and polar, encoder and decoder, for both UE and gNB. The aim is the
+highest throughput per A55 core while staying within ~0.3 dB of
+floating-point belief propagation.
 
-Status: **design / scaffolding** — no decoder code yet.
+("Turbo" refers to speed. 5G NR uses LDPC and polar codes; there are no LTE
+turbo codes in this library.)
 
-## Design in one paragraph
+Contributions are welcome. Open an issue or a discussion before starting
+something large.
 
-Layered offset-min-sum on int8 LLRs, 16 lanes per 128-bit register,
-vectorised *along the lifting size Z* (intra-frame) with a duplicated 2Z
-column buffer so every circulant shift is one unaligned load. Degree-1
-extension parity columns stay read-only channel LLRs, only the base-graph
-rows reachable at the current code rate are processed, check-to-variable
-messages are stored compressed (min1/min2/index/signs), orthogonal rows are
-merged into wider layers, and early termination is folded into the layer
-sweep. Inter-frame packing is used only for Z < 16. See
-[docs/design.md](docs/design.md).
+## Status
 
-## Throughput targets (per A55 core, 1.8 GHz, information bits)
+| Block | Encode | Decode | Verified |
+|---|---|---|---|
+| CRC 24A/24B/24C/16/11/6 | done | done | self-check |
+| LDPC segmentation, BG selection | done | n/a | Sionna |
+| LDPC encoder (BG1/BG2, all 51 Z) | done | n/a | H·c = 0 for all (BG, Z); Sionna bit-exact |
+| LDPC rate matching (rv0-3, Qm 1-8, LBRM, filler) | done | done (HARQ combining) | Sionna (rv0), round-trip |
+| LDPC decoder: layered offset min-sum, int8, NEON | n/a | done, tuning | NEON == scalar bit-exact; BLER vs float BP |
+| Polar (PBCH, PDCCH, UCI) | planned | planned (CA-SCL) | |
+| Small block codes (UCI 1-11 bits) | planned | planned | |
 
-| Case | Expected |
-|---|---|
-| BG1, Z=384, R≈1/3, ~5 iterations | ~20 Mbps |
-| BG1, Z=384, R≈0.9, ~3–5 iterations | ~80–130 Mbps |
+Throughput numbers come once the code runs on real A55 hardware (i.MX 95
+class). qemu only checks correctness.
 
-These are first-principles estimates, to be replaced by measurements.
+## Design
+
+The LDPC decoder is vectorised along the lifting size Z: 16 checks per NEON
+vector. The kernel is specialised per row degree, so a row's messages stay
+in registers. Each edge reaches the end of its column in at most one chunk
+per layer, and that chunk is handled on a cold path. Degree-1 parity columns
+stay as read-only channel LLRs. Rows beyond the received part of the
+circular buffer are skipped. Early termination uses a per-row check
+confirmed by a full syndrome pass. See [docs/design.md](docs/design.md).
 
 ## Layout
 
 ```
-include/   public API
-src/       decoder (portable C reference + NEON kernels)
-test/      AWGN/BLER harness, float BP reference, bit-exactness tests
-bench/     throughput benchmark
-docs/      design notes
-cmake/     toolchain files
+include/nr5g/   public API (nr5g.h) and generated 3GPP tables
+src/            library
+test/           unit tests, reference vectors (Sionna), BLER harness
+tools/          table generator (from the 3GPP .docx), vector generators
+docs/           design notes
+cmake/          toolchain files
 ```
 
-## Building
+## Build and test
 
 ```
-cmake -B build && cmake --build build                      # host
+cmake -B build && cmake --build build && ctest --test-dir build       # host, scalar path
 cmake -B build-a64 -DCMAKE_TOOLCHAIN_FILE=cmake/aarch64-linux-gnu.cmake
-cmake --build build-a64                                    # cross, run on target or qemu-aarch64
+cmake --build build-a64 && ctest --test-dir build-a64                 # NEON, under qemu-aarch64
+./build/bler_ldpc 1 8448 25344 -1.5 0 0.25 1000                       # BLER vs float BP
 ```
+
+Tables in `src/tables.c` are generated from the TS 38.212 .docx with
+`tools/gen_tables.py`. Don't edit them by hand.
 
 ## License
 
