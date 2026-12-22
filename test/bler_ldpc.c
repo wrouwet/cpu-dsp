@@ -2,7 +2,7 @@
  * box-plus) on identical frames: encode, rate match (rv0), QPSK over AWGN,
  * rate recover, decode.
  *
- * bler_ldpc <bg> <K'> <E> <snr_lo> <snr_hi> <step> <frames> [max_iter] [scale] [offset]
+ * bler_ldpc <bg> <K'> <E> <snr_lo> <snr_hi> <step> <frames> [max_iter] [scale] [offset] [c2v_max]
  * SNR is Es/N0 in dB for QPSK.
  */
 #include <math.h>
@@ -15,7 +15,7 @@
 
 static struct nr5g_ldpc_seg seg;
 static struct nr5g_ldpc_rm rm;
-static int frames, max_iter = 10, offset = 2;
+static int frames, max_iter = 10, offset = 2, cmax = 0;
 static double scale = 4, sigma;
 
 struct result { long fx, ff, itx, itf; };
@@ -105,7 +105,7 @@ static void *worker(void *arg)
     int8_t *el = malloc(rm.E), *w = malloc(68 * 384);
     float *ef = malloc(sizeof(float) * rm.E), *wf = malloc(sizeof(float) * 68 * 384);
     float *a = malloc(sizeof(float) * 68 * 384), *c2v = malloc(sizeof(float) * LDPC_MAX_EDGES * 384);
-    struct nr5g_ldpc_dec_cfg cfg = {.max_iter = max_iter, .offset = offset,
+    struct nr5g_ldpc_dec_cfg cfg = {.max_iter = max_iter, .offset = offset, .c2v_max = cmax,
                                     .n_rx = rm.E + seg.F < seg.N ? rm.E + seg.F : seg.N};
     for (;;) {
         pthread_mutex_lock(&mu);
@@ -161,7 +161,7 @@ static void *worker(void *arg)
 int main(int argc, char **argv)
 {
     if (argc < 8) {
-        fprintf(stderr, "usage: %s bg K' E snr_lo snr_hi step frames [max_iter] [scale] [offset]\n", argv[0]);
+        fprintf(stderr, "usage: %s bg K' E snr_lo snr_hi step frames [max_iter] [scale] [offset] [c2v_max]\n", argv[0]);
         return 1;
     }
     int bg = atoi(argv[1]);
@@ -171,13 +171,14 @@ int main(int argc, char **argv)
     if (argc > 8) max_iter = atoi(argv[8]);
     if (argc > 9) scale = atof(argv[9]);
     if (argc > 10) offset = atoi(argv[10]);
+    if (argc > 11) cmax = atoi(argv[11]);
     if (nr5g_ldpc_segment(Kp, bg, &seg) || seg.C != 1) {
         fprintf(stderr, "K' must fit one code block\n");
         return 1;
     }
     nr5g_ldpc_rm_params(&seg, 0, E, 2, 0, &rm);
-    printf("# bg%d Z=%d K'=%d E=%u R=%.3f iter<=%d scale=%g offset=%d frames=%d\n",
-           bg, seg.Z, seg.K_prime, E, (double)Kp / E, max_iter, scale, offset, frames);
+    printf("# bg%d Z=%d K'=%d E=%u R=%.3f iter<=%d scale=%g offset=%d c2v_max=%d frames=%d\n",
+           bg, seg.Z, seg.K_prime, E, (double)Kp / E, max_iter, scale, offset, cmax, frames);
     printf("# EsN0_dB  BLER_int8  BLER_float  avg_it_int8  avg_it_float\n");
     for (double snr = lo; snr <= hi + 1e-9; snr += step) {
         /* QPSK, Es = 1: each bit has amplitude 1/sqrt(2) and noise variance

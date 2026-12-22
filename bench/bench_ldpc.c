@@ -1,9 +1,12 @@
 /* LDPC decoder throughput on one core.
  *
- * bench_ldpc [seconds_per_case]
- * For each case: decode time per code block and information throughput,
- * (a) at a fixed iteration count, (b) with early termination at an SNR
- * where BLER is low. Throughput counts K' information bits.
+ * bench_ldpc [seconds_per_case] [ocudu_iterations]
+ * Table 1, for each case: decode time per code block and information
+ * throughput, (a) at 10 fixed iterations, (b) with early termination at an
+ * SNR where BLER is low. Throughput counts K' information bits.
+ * Table 2 mirrors OCUDU's ldpc_decoder_benchmark (ex-srsRAN): Z=384, code
+ * block lengths 24Z/66Z (BG1) and 12Z/50Z (BG2), random +-10 LLRs, fixed
+ * iterations (default 6), throughput counted on K = 22Z / 10Z.
  */
 #include <math.h>
 #include <stdio.h>
@@ -89,6 +92,30 @@ int main(int argc, char **argv)
         printf("%-18s %6d | %12.1f %10.1f | %12.1f %10.1f %8.2f\n", b->name, 10, us[0],
                s.K_prime / us[0], us[1], s.K_prime / us[1], its);
     }
+
+    int oit = argc > 2 ? atoi(argv[2]) : 6;
+    printf("\nOCUDU-style, %d fixed iterations\n%-28s %12s %10s\n", oit, "case", "us/CB", "Mbps");
+    for (int bg = 1; bg <= 2; bg++)
+        for (int big = 0; big < 2; big++) {
+            struct nr5g_ldpc_seg s;
+            nr5g_ldpc_segment(bg == 1 ? 8448 : 3840, bg, &s);
+            uint32_t cb = (bg == 1 ? (big ? 66 : 24) : (big ? 50 : 12)) * 384;
+            for (uint32_t i = 0; i < s.N; i++)
+                w[i] = i < cb ? ((rand() & 1) * 20 - 10) : 0;
+            struct nr5g_ldpc_dec_cfg cfg = {.max_iter = oit, .offset = 2, .n_rx = cb,
+                                            .fixed_iter = 1};
+            long n = 0;
+            double t0 = now(), t;
+            do {
+                for (int f = 0; f < 16; f++, n++)
+                    nr5g_ldpc_decode(dec, &s, &cfg, w, out);
+                t = now() - t0;
+            } while (t < secs);
+            double us = t / n * 1e6;
+            char name[64];
+            snprintf(name, sizeof name, "BG%d LS=384 cb_len=%u R=%.3f", bg, cb, (double)s.K / cb);
+            printf("%-28s %12.1f %10.1f\n", name, us, s.K / us);
+        }
     free(w);
     nr5g_ldpc_dec_free(dec);
     return 0;

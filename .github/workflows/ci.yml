@@ -1,0 +1,27 @@
+name: ci
+on: [push, pull_request]
+jobs:
+  x86:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: SSE4.1 build and test
+        run: |
+          cmake -B build -DCPUFEC_NATIVE=OFF
+          cmake --build build -j
+          ctest --test-dir build --output-on-failure
+      - name: scalar build and test
+        run: |
+          cmake -B build-scalar -DCPUFEC_NATIVE=OFF -DCMAKE_C_FLAGS=-DNR5G_NO_SIMD
+          cmake --build build-scalar -j
+          ctest --test-dir build-scalar --output-on-failure
+  aarch64:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update && sudo apt-get install -y gcc-aarch64-linux-gnu qemu-user
+      - name: NEON build and test (qemu)
+        run: |
+          cmake -B build-a64 -DCMAKE_TOOLCHAIN_FILE=cmake/aarch64-linux-gnu.cmake
+          cmake --build build-a64 -j
+          ctest --test-dir build-a64 --output-on-failure
