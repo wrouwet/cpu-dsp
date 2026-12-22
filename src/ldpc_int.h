@@ -32,10 +32,11 @@ struct ldpc_graph {
     /* Core parity solution, see ldpc_graph.c. */
     uint16_t p0_shift;           /* sum of rows 0..3 = rot(p_kb, p0_shift) */
     uint8_t solve_row[3], solve_col[3];
-    /* Decoder, Z >= 16: bit e of straddle[r][k] is set when the 16-lane
-     * window of edge e in check chunk k reaches the end of its column,
-     * i.e. (shift + 16k) mod Z >= Z - 16; the next chunk wraps to 0. */
-    uint32_t straddle[LDPC_MAX_ROWS][24];
+    /* Decoder: bit e of straddleW[r][k] is set when the W-lane window of
+     * edge e in check chunk k reaches the end of its column, i.e.
+     * (shift + Wk) mod Z >= Z - W; the next chunk wraps to 0. */
+    uint32_t straddle16[LDPC_MAX_ROWS][24];  /* Z >= 16 */
+    uint32_t straddle32[LDPC_MAX_ROWS][12];  /* Z >= 32 */
 };
 
 const struct ldpc_graph *ldpc_graph(int bg, int Z);

@@ -8,6 +8,7 @@
 #include "nr5g/tables.h"
 #include "ldpc_int.h"
 
+extern int ldpc_simd_width_cap;
 int ldpc_decode_scalar(const struct ldpc_graph *g, const struct nr5g_ldpc_dec_cfg *cfg,
                        uint32_t n_rx, const int8_t *w, uint8_t *c, int8_t *a, int8_t *c2v,
                        int8_t *h1);
@@ -108,11 +109,14 @@ int main(void)
                     memset(w + n_rx, 0, s.N - n_rx);
                 struct nr5g_ldpc_dec_cfg cf = {.max_iter = 8, .offset = 3, .n_rx = n_rx};
                 static uint8_t o1[8448], o2[8448];
-                int r1 = nr5g_ldpc_decode(dec, &s, &cf, w, o1);
                 int r2 = ldpc_decode_scalar(g, &cf, n_rx ? n_rx : s.N, w, o2, a, c2v, h1);
-                CHECK(r1 == r2 && !memcmp(o1, o2, s.K), "exact bg%d Z=%d rep%d it %d/%d",
-                      bg, s.Z, rep, r1, r2);
-                nexact++;
+                for (int cap = 16; cap >= 0; cap -= 16) {   /* 16 lanes, then widest */
+                    ldpc_simd_width_cap = cap;
+                    int r1 = nr5g_ldpc_decode(dec, &s, &cf, w, o1);
+                    CHECK(r1 == r2 && !memcmp(o1, o2, s.K), "exact bg%d Z=%d rep%d cap%d it %d/%d",
+                          bg, s.Z, rep, cap, r1, r2);
+                    nexact++;
+                }
             }
         }
 

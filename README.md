@@ -2,7 +2,7 @@
 
 Fast forward error correction on general-purpose CPUs. The goal is the
 highest decoded throughput per core at near-reference SNR, on Arm (NEON,
-Cortex-A55 first) and x86 (SSE4.1 today, AVX2/AVX-512 next).
+Cortex-A55 first) and x86 (SSE4.1 and AVX2 today, AVX-512 next).
 
 | Standard | Code | Encode | Decode | Status |
 |---|---|---|---|---|
@@ -20,18 +20,20 @@ Contributions from people and AI agents are welcome: see
 ## Performance
 
 5G NR LDPC decoder, **one x86 core**: Intel Core i7-7600U (Kaby Lake,
-2.8 GHz base, up to 3.9 GHz turbo), SSE4.1 path, GCC, `-O3 -march=native`,
-pinned with `taskset`. Throughput counts information bits K'. Command:
-`taskset -c 2 ./build/bench_ldpc`.
+2.8 GHz base, up to 3.9 GHz turbo), AVX2 path (32 lanes, chosen at run time;
+SSE4.1 16-lane path otherwise), GCC 15, `-O3 -march=native`, pinned with
+`taskset`. Throughput counts information bits K'. Command:
+`taskset -c 3 ./build/bench_ldpc`. Measured with another process running on
+the machine; will be re-measured idle.
 
 | Code | 10 fixed iterations | Early termination (avg iterations) |
 |---|---|---|
-| BG1 Z=384, rate 1/3 (K'=8448) | 37.5 Mbps | 41.8 Mbps (7.7) |
-| BG1 Z=384, rate 1/2 | 49.4 Mbps | 51.0 Mbps (9.0) |
-| BG1 Z=384, rate 8/9 | 120.9 Mbps | 238.4 Mbps (3.9) |
-| BG2 Z=384, rate 1/5 (K'=3840) | 30.0 Mbps | 29.1 Mbps (9.95) |
-| BG2 Z=384, rate 2/3 | 100.6 Mbps | 155.3 Mbps (4.9) |
-| BG2 Z=52, rate 1/3 (K'=500) | 28.2 Mbps | 48.0 Mbps (4.9) |
+| BG1 Z=384, rate 1/3 (K'=8448) | 52.6 Mbps | 60.9 Mbps (7.6) |
+| BG1 Z=384, rate 1/2 | 74.8 Mbps | 75.9 Mbps (9.0) |
+| BG1 Z=384, rate 8/9 | 165.6 Mbps | 260.9 Mbps (3.9) |
+| BG2 Z=384, rate 1/5 (K'=3840) | 34.2 Mbps | 39.1 Mbps (9.95) |
+| BG2 Z=384, rate 2/3 | 130.2 Mbps | 221.3 Mbps (5.3) |
+| BG2 Z=52, rate 1/3 (K'=500) | 32.1 Mbps | 58.1 Mbps (4.9) |
 
 The early-termination runs use SNRs close to the waterfall, so the
 average iteration count is high. At typical operating SNR it is lower and
@@ -40,22 +42,24 @@ throughput is higher.
 ### Against the state of the art (same machine, same core)
 
 **OCUDU** (formerly srsRAN Project) `ldpc_decoder_benchmark`, its AVX2
-decoder (32 lanes), against cpu-fec's SSE4.1 decoder (16 lanes). Same cases
-as OCUDU's benchmark: Z=384, 6 fixed iterations, random ±10 LLRs, Mbps on
-K = 22Z / 10Z. OCUDU reports the median; cpu-fec reports the mean.
+decoder, against cpu-fec. Same cases as OCUDU's benchmark: Z=384, 6 fixed
+iterations, random ±10 LLRs, Mbps on K = 22Z / 10Z. OCUDU reports the
+median; cpu-fec reports the mean. cpu-fec columns were run back to back
+(`CPUFEC_LANES=16` forces the SSE4.1 path).
 
-| Case | cpu-fec SSE4.1 | OCUDU AVX2 | Ratio |
-|---|---|---|---|
-| BG1, R=0.917 (4 core rows) | 182.0 Mbps | 132.0 Mbps | 1.38× |
-| BG1, R=1/3 (all 46 rows) | 55.1 Mbps | 29.3 Mbps | 1.88× |
-| BG2, R=0.833 | 191.8 Mbps | 120.5 Mbps | 1.59× |
-| BG2, R=1/5 | 43.6 Mbps | 20.3 Mbps | 2.15× |
+| Case | cpu-fec AVX2 | cpu-fec SSE4.1 | OCUDU AVX2 | cpu-fec AVX2 / OCUDU |
+|---|---|---|---|---|
+| BG1, R=0.917 (4 core rows) | 305.8 Mbps | 161.1 Mbps | 132.0 Mbps | 2.3× |
+| BG1, R=1/3 (all 46 rows) | 83.3 Mbps | 46.3 Mbps | 29.3 Mbps | 2.8× |
+| BG2, R=0.833 | 286.7 Mbps | 165.1 Mbps | 120.5 Mbps | 2.4× |
+| BG2, R=1/5 | 64.7 Mbps | 38.0 Mbps | 20.3 Mbps | 3.2× |
 
 **AFF3CT** v4.8.0: horizontal-layered offset min-sum on the NR BG1 Z=384
 matrix (`conf/dec/LDPC/5G/NR_1_1_384.qc`), 6 iterations, AVX2 inter-frame
 SIMD. Its 8-bit layered decoder refuses inter-frame mode, so this is
 16-bit, 16 frames in parallel. Decoder-only throughput from `--sim-stats`:
-**19.9 Mbps**, against **55.1 Mbps** for cpu-fec on the same graph (2.8×).
+**19.9 Mbps**, against **83.3 Mbps** for cpu-fec AVX2 on the same graph
+(4.2×; 46-55 Mbps with SSE4.1).
 
 Both baselines were built from source here with `-march=native`. OCUDU
 commit 04251f9; AFF3CT 4.8.0-3-g8980061. OpenAirInterface is still to do
@@ -64,17 +68,19 @@ once the code runs on hardware (qemu checks correctness only).
 
 ### Polar decoding
 
-CA-SCL decode time per block on the same core (`bench/bench_polar`):
+CA-SCL decode time per block on the same core (`bench/bench_polar`), with
+fast-SSCL special nodes (rate-0, repetition, rate-1, single parity check)
+and a cached code construction:
 
 | Case | L=1 (SC) | L=8 |
 |---|---|---|
-| PBCH (K=56, E=864) | 59.7 µs | 178 µs |
-| DCI A=40, E=216 | 30.9 µs | 127 µs |
-| UCI A=100, E=300 | 42.9 µs | 208 µs |
+| PBCH (K=56, E=864) | 11.6 µs | 35.3 µs |
+| DCI A=40, E=216 | 5.1 µs | 30.3 µs |
+| UCI A=20, E=100 | 2.4 µs | 14.3 µs |
+| UCI A=100, E=300 | 6.9 µs | 55.4 µs |
 
-The SNR is at reference level (below), but this decoder is a plain
-bit-by-bit list decoder. Fast-SSC special nodes, a cached code
-construction and SIMD f/g are the next step
+BLER is unchanged by the special nodes. L=8 still has room: SIMD f/g and
+fewer per-path copies are next
 ([#3](https://github.com/wrouwet/cpu-fec/issues/3)).
 
 ## SNR performance
@@ -111,12 +117,12 @@ statistical noise:
 
 ## How the LDPC decoder is fast
 
-- **16 checks per vector, int8.** Vectorised along the lifting size Z, with
-  saturating 8-bit arithmetic.
+- **16 or 32 checks per vector, int8.** Vectorised along the lifting size Z,
+  with saturating 8-bit arithmetic: 16 lanes on NEON and SSE4.1, 32 on AVX2.
 - **One kernel per row degree.** A row's variable-to-check messages stay in
   registers between the min pass and the update pass. The kernel is written
-  once against a small vector layer (`src/vec16.h`) and compiled for NEON
-  and SSE4.1.
+  once (`src/ldpc_kernel.inc`) against a small vector layer
+  (`src/vec16.h`, `src/vec32.h`) and instantiated for each width.
 - **Cheap circulant rotations.** Each edge's window crosses the end of its
   column in at most one 16-check chunk per layer. That chunk takes a cold
   path (two loads and a blend, two stores). Every other chunk is one load

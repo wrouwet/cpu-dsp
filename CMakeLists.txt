@@ -24,6 +24,10 @@ add_library(nr5g STATIC
   src/bits.c src/crc.c src/tables.c
   src/ldpc_graph.c src/ldpc_rm.c src/ldpc_enc.c src/ldpc_dec.c
   src/polar.c src/polar_dec.c src/polar_ctrl.c)
+if(CMAKE_SYSTEM_PROCESSOR MATCHES "x86_64|AMD64")
+  target_sources(nr5g PRIVATE src/ldpc_dec_avx2.c)
+  set_source_files_properties(src/ldpc_dec_avx2.c PROPERTIES COMPILE_OPTIONS "-mavx2")
+endif()
 target_include_directories(nr5g PUBLIC include PRIVATE src)
 
 find_package(Threads REQUIRED)

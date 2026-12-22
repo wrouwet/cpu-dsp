@@ -15,6 +15,8 @@
 #include <time.h>
 #include "nr5g/nr5g.h"
 
+extern int ldpc_simd_width_cap;   /* internal hook: CPUFEC_LANES=16 forces 16 lanes */
+
 static double now(void)
 {
     struct timespec t;
@@ -37,6 +39,8 @@ struct bcase { const char *name; int bg; uint32_t Kp, E; double snr; };
 int main(int argc, char **argv)
 {
     double secs = argc > 1 ? atof(argv[1]) : 1.0;
+    if (getenv("CPUFEC_LANES"))
+        ldpc_simd_width_cap = atoi(getenv("CPUFEC_LANES"));
     static const struct bcase cases[] = {
         {"BG1 Z=384 R=1/3", 1, 8448, 25344, -0.5},
         {"BG1 Z=384 R=1/2", 1, 8448, 16896, 1.5},

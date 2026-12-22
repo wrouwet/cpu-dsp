@@ -1,0 +1,219 @@
+/* LDPC decoder SIMD kernel template. Include after defining:
+ *   VW          lanes per vector (16 or 32)
+ *   vec, v_*    the vector type and ops (vec16.h / vec32.h)
+ *   KN(x)       name mangling for this width
+ *   STRADDLE(g) the graph's straddle table for VW
+ * See ldpc_dec.c for the arithmetic model and memory layout. */
+
+struct KN(row_ctx) {
+    int8_t *ptr[LDPC_MAX_ROWDEG];    /* column data + shift */
+    const int8_t *ch;                /* degree-1 column or NULL */
+    int8_t *h;                       /* degree-1 a posteriori out */
+    int8_t *c2v;                     /* [k][e][VW] */
+    const uint32_t *straddle;        /* per chunk, bit per edge */
+    int Z, nchunks;
+    vec off, cmax, last_mask;
+};
+
+/* One chunk of VW checks; p[] advanced to the next chunk. In a straddle
+ * chunk the lanes still inside the column number end[e] - p[e]. */
+static inline __attribute__((always_inline)) vec
+KN(chunk)(int8_t **p, int8_t *const *end, uint32_t st, const int8_t *ch, int8_t *h,
+      int8_t *restrict cv, int Z, vec off, vec cmax, vec live,
+      const int D, const int DEG1, const int LAST)
+{
+    vec v[LDPC_MAX_ROWDEG + 1], mag[LDPC_MAX_ROWDEG + 1];
+    vec m1 = v_dup(127), m2 = v_dup(127), S = v_dup(0);
+#pragma GCC unroll 20
+    for (int e = 0; e < D + DEG1; e++) {
+        vec a;
+        if (e < D) {
+            a = v_ld(p[e]);
+            if (__builtin_expect(st >> e & 1, 0)) {
+                a = v_sel(v_lanes_below(end[e] - p[e]), a, v_ld(p[e] - Z));
+            }
+            v[e] = v_qsub(a, v_ld(cv + VW * e));
+        } else {
+            v[e] = v_ld(ch);
+        }
+        mag[e] = v_qabs(v[e]);
+        if (e == 0) {
+            m1 = mag[0];
+            S = v[0];
+        } else {
+            m2 = v_min(m2, v_max(m1, mag[e]));
+            m1 = v_min(m1, mag[e]);
+            S = v_xor(S, v[e]);
+        }
+    }
+    vec o1 = v_uqsub(m1, off);
+    vec o2 = v_uqsub(m2, off);
+    o1 = v_min(o1, cmax);
+    o2 = v_min(o2, cmax);
+    if (LAST) {
+        o1 = v_and(o1, live);
+        o2 = v_and(o2, live);
+    }
+    vec hard = v_dup(0);
+#pragma GCC unroll 20
+    for (int e = 0; e < D + DEG1; e++) {
+        /* High-degree rows recompute |v| rather than hold D more registers. */
+        vec mag_e = D > 10 ? v_qabs(v[e]) : mag[e];
+        vec mg = v_sel(v_eq(mag_e, m1), o2, o1);
+        vec sm = v_signmask(v_xor(v[e], S));
+        vec cvn = v_sub(v_xor(mg, sm), sm);
+        vec an = v_qadd(v[e], cvn);
+        hard = v_xor(hard, an);
+        if (e < D) {
+            v_st(p[e], an);
+            v_st(cv + VW * e, cvn);
+            if (__builtin_expect(st >> e & 1, 0)) {
+                v_st(p[e] - Z, an);
+                p[e] += VW - Z;
+            } else {
+                p[e] += VW;
+            }
+        } else {
+            v_st(h, an);
+        }
+    }
+    return LAST ? v_and(hard, live) : hard;
+}
+
+/* One layer, D degree>1 edges, optional degree-1 edge. Returns OR of failing
+ * check lanes (sign bit). end[e] = column data + Z. */
+static inline __attribute__((always_inline)) vec
+KN(layer)(const struct KN(row_ctx) *x, int8_t *const *end, const int D, const int DEG1)
+{
+    int8_t *p[LDPC_MAX_ROWDEG];
+#pragma GCC unroll 20
+    for (int e = 0; e < D; e++)
+        p[e] = x->ptr[e];
+    const int Z = x->Z, nk = x->nchunks;
+    const vec off = x->off, cmax = x->cmax;
+    const int8_t *ch = x->ch;
+    int8_t *h = x->h;
+    const uint32_t *st = x->straddle;
+    int8_t *restrict cv = x->c2v;
+    vec fail = v_dup(0);
+    for (int k = 0; k < nk - 1; k++) {
+        fail = v_or(fail, KN(chunk)(p, end, st[k], ch, h, cv, Z, off, cmax, off, D, DEG1, 0));
+        cv += VW * D;
+        ch += VW;
+        h += VW;
+    }
+    return v_or(fail, KN(chunk)(p, end, st[nk - 1], ch, h, cv, Z, off, cmax, x->last_mask,
+                               D, DEG1, 1));
+}
+
+typedef vec (*KN(layer_fn))(const struct KN(row_ctx) *, int8_t *const *);
+#define LF(D, G) static vec KN(layer_##D##_##G)(const struct KN(row_ctx) *x, int8_t *const *end) \
+    { return KN(layer)(x, end, D, G); }
+LF(8, 0) LF(10, 0) LF(19, 0)
+LF(1, 1) LF(2, 1) LF(3, 1) LF(4, 1) LF(5, 1) LF(6, 1) LF(7, 1) LF(8, 1) LF(9, 1) LF(10, 1)
+static const KN(layer_fn) KN(layer_tab)[2][LDPC_MAX_ROWDEG + 1] = {
+    [0] = {[8] = KN(layer_8_0), [10] = KN(layer_10_0), [19] = KN(layer_19_0)},
+    [1] = {[1] = KN(layer_1_1), [2] = KN(layer_2_1), [3] = KN(layer_3_1), [4] = KN(layer_4_1),
+           [5] = KN(layer_5_1), [6] = KN(layer_6_1), [7] = KN(layer_7_1), [8] = KN(layer_8_1),
+           [9] = KN(layer_9_1), [10] = KN(layer_10_1)},
+};
+#undef LF
+
+/* Full syndrome from the stored APP and degree-1 values. */
+static int KN(syndrome_ok)(const struct nr5g_ldpc_dec *d, const struct ldpc_graph *g,
+                            int nrows, vec last_mask)
+{
+    const int Z = g->Z, zp = ZPADW(Z, VW), ast = AST(Z), nk = zp / VW;
+    for (int r = 0; r < nrows; r++) {
+        const struct ldpc_row *rw = &g->row[r];
+        const struct ldpc_edge *ed = &g->edge[rw->first];
+        const int8_t *h = rw->deg1_col >= 0 ? d->h1 + (rw->deg1_col - g->ncore) * zp : NULL;
+        vec bad = v_dup(0);
+        for (int k = 0; k < nk; k++) {
+            vec p = h ? v_ld(h + VW * k) : v_dup(0);
+            for (int e = 0; e < rw->d; e++) {
+                const int8_t *b = d->app + ed[e].col * ast + APP_OFF;
+                int q = (ed[e].shift + VW * k) % Z;
+                vec a = v_ld(b + q);
+                if (q > Z - VW)
+                    a = v_sel(v_lanes_below(Z - q), a, v_ld(b + q - Z));
+                p = v_xor(p, a);
+            }
+            bad = v_or(bad, k == nk - 1 ? v_and(p, last_mask) : p);
+        }
+        if (v_anyneg(bad))
+            return 0;
+    }
+    return 1;
+}
+
+static int KN(decode)(struct nr5g_ldpc_dec *d, const struct ldpc_graph *g,
+                       const struct nr5g_ldpc_dec_cfg *cfg, uint32_t n_rx,
+                       const int8_t *w, uint8_t *c)
+{
+    const int Z = g->Z, zp = ZPADW(Z, VW), ast = AST(Z), nchunks = zp / VW;
+    const int nrows = rows_used(g, n_rx);
+    /* APP init; degree-1 channel copy padded to ZPAD. */
+    for (int col = 0; col < g->ncore; col++) {
+        int8_t *b = d->app + col * ast + APP_OFF;
+        if (col < 2)
+            memset(b, 0, Z);
+        else
+            memcpy(b, w + (col - 2) * Z, Z);
+    }
+    for (int r = 4; r < nrows; r++) {
+        int col = g->row[r].deg1_col;
+        memcpy(d->ch1 + (col - g->ncore) * zp, w + (col - 2) * Z, Z);
+    }
+    size_t nc2v = 0;
+    for (int r = 0; r < nrows; r++)
+        nc2v += g->row[r].d;
+    memset(d->c2v, 0, nc2v * zp);
+
+    struct KN(row_ctx) x;
+    x.Z = Z;
+    x.nchunks = nchunks;
+    x.off = v_dup(cfg->offset);
+    x.cmax = v_dup(cmax_of(cfg));
+    int8_t lm[VW];
+    for (int i = 0; i < VW; i++)
+        lm[i] = (nchunks - 1) * VW + i < Z ? -1 : 0;
+    x.last_mask = v_ld(lm);
+
+    int it;
+    for (it = 1; it <= cfg->max_iter; it++) {
+        vec fail = v_dup(0);
+        int8_t *cv = d->c2v;
+        for (int r = 0; r < nrows; r++) {
+            const struct ldpc_row *rw = &g->row[r];
+            const struct ldpc_edge *ed = &g->edge[rw->first];
+            int8_t *end[LDPC_MAX_ROWDEG];
+            for (int e = 0; e < rw->d; e++) {
+                int8_t *b = d->app + ed[e].col * ast + APP_OFF;
+                x.ptr[e] = b + ed[e].shift;
+                end[e] = b + Z;
+            }
+            x.ch = rw->deg1_col >= 0 ? d->ch1 + (rw->deg1_col - g->ncore) * zp : NULL;
+            x.h = rw->deg1_col >= 0 ? d->h1 + (rw->deg1_col - g->ncore) * zp : NULL;
+            x.c2v = cv;
+            x.straddle = STRADDLE(g)[r];
+            fail = v_or(fail, KN(layer_tab)[rw->deg1_col >= 0][rw->d](&x, end));
+            cv += rw->d * zp;
+        }
+        if (!cfg->fixed_iter && !v_anyneg(fail) && KN(syndrome_ok)(d, g, nrows, x.last_mask))
+            break;
+    }
+    int conv = it <= cfg->max_iter;
+    if (!conv)
+        it = cfg->max_iter;
+    for (int col = 0; col < g->kb; col++) {
+        const int8_t *b = d->app + col * ast + APP_OFF;
+        uint8_t *o = c + col * Z;
+        int i = 0;
+        for (; i + VW <= Z; i += VW)
+            v_st(o + i, v_hard(v_ld(b + i)));
+        for (; i < Z; i++)
+            o[i] = b[i] < 0;
+    }
+    return conv ? it : -it;
+}

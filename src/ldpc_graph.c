@@ -109,12 +109,16 @@ static void build(struct ldpc_graph *g, int bg, int Z)
             }
     }
     solve_core(g);
-    int nk = (Z + 15) / 16;
-    for (int r = 0; Z >= 16 && r < g->rows; r++)
-        for (int e = 0; e < g->row[r].d; e++)
-            for (int k = 0; k < nk; k++)
-                if ((g->edge[g->row[r].first + e].shift + 16 * k) % Z >= Z - 16)
-                    g->straddle[r][k] |= 1u << e;
+    for (int r = 0; r < g->rows; r++)
+        for (int e = 0; e < g->row[r].d; e++) {
+            int sh = g->edge[g->row[r].first + e].shift;
+            for (int k = 0; Z >= 16 && k < (Z + 15) / 16; k++)
+                if ((sh + 16 * k) % Z >= Z - 16)
+                    g->straddle16[r][k] |= 1u << e;
+            for (int k = 0; Z >= 32 && k < (Z + 31) / 32; k++)
+                if ((sh + 32 * k) % Z >= Z - 32)
+                    g->straddle32[r][k] |= 1u << e;
+        }
 }
 
 static struct ldpc_graph *graphs[2][51];
