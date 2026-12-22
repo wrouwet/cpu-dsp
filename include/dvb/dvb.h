@@ -38,6 +38,29 @@ void dvb_ldpc_dec_free(struct dvb_ldpc_dec *d);
 int dvb_ldpc_decode(struct dvb_ldpc_dec *d, const struct dvb_code *code,
                     const struct nr5g_ldpc_dec_cfg *cfg, const int8_t *llr, uint8_t *info);
 
+/* Bit interleaver. Returns the number of columns for a MODCOD such as
+ * "8PSK 3/5" or "4+12APSK 26/45" (EN 302 307-2 names) and fills pat with
+ * the read-out order; 0 for QPSK/BPSK (no interleaving), -1 if unknown.
+ * frame: 0 normal, 1 short, 2 medium. */
+int dvb_bil_pattern(int std, int frame, const char *modcod, uint8_t *pat);
+/* N bits -> ceil(N/cols)*cols bits (zero padding for 128APSK). */
+void dvb_bit_interleave(const uint8_t *in, int N, int cols, const uint8_t *pat, uint8_t *out);
+void dvb_bit_deinterleave_llr(const int8_t *in, int N, int cols, const uint8_t *pat, int8_t *out);
+
+/* VL-SNR MODCODs (EN 302 307-2 Table 19a), e.g. "pi/2 BPSK 1/5 medium". */
+struct dvb_vlsnr_info {
+    const struct dvb_vlsnr *v;
+    const struct dvb_code *code;   /* underlying LDPC/BCH code */
+    uint32_t Kbch, Nbch;           /* after shortening */
+    uint32_t Ntx;                  /* transmitted bits */
+};
+int dvb_vlsnr_get(const char *modcod, struct dvb_vlsnr_info *vi);
+/* m[0..Kbch-1] -> tx[0..Ntx-1] (BCH, LDPC, shortening, puncturing). */
+void dvb_vlsnr_encode(const struct dvb_vlsnr_info *vi, const uint8_t *m, uint8_t *tx);
+/* llr[0..Ntx-1] -> m[0..Kbch-1]; returns the BCH result (corrected bits or -1). */
+int dvb_vlsnr_decode(struct dvb_ldpc_dec *d, const struct dvb_vlsnr_info *vi,
+                     const struct nr5g_ldpc_dec_cfg *cfg, const int8_t *llr, uint8_t *m);
+
 #ifdef __cplusplus
 }
 #endif

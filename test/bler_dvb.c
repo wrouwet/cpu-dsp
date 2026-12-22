@@ -31,8 +31,10 @@ static void *worker(void *arg)
 #define XS() (s ^= s << 13, s ^= s >> 7, s ^= s << 17, s)
         for (uint32_t k = 0; k < code->Kbch; k++)
             m[k] = XS() & 1;
-        dvb_bch_encode(code, m, b);
-        memset(b + code->Nbch, 0, code->K - code->Nbch);      /* VL-SNR shortening */
+        /* Codes with Nbch < K (VL-SNR) are shortened: the first K - Nbch
+         * information bits are zero. */
+        memset(b, 0, code->K - code->Nbch);
+        dvb_bch_encode(code, m, b + code->K - code->Nbch);
         dvb_ldpc_encode(code, b, cw);
         for (uint32_t k = 0; k < code->N; k++) {
             double u = ((XS() >> 11) + 1.0) / 9007199254740993.0, v = ((XS() >> 11) + 1.0) / 9007199254740993.0;
@@ -41,8 +43,9 @@ static void *worker(void *arg)
             llr[k] = q > 127 ? 127 : q < -127 ? -127 : q;
         }
         dvb_ldpc_decode(d, code, &cfg, llr, o);
-        int el = memcmp(o, b, code->Nbch) != 0;
-        int eb = dvb_bch_decode(code, o) < 0 || memcmp(o, m, code->Kbch) != 0;
+        uint8_t *ob = o + code->K - code->Nbch;
+        int el = memcmp(o, b, code->K) != 0;
+        int eb = dvb_bch_decode(code, ob) < 0 || memcmp(ob, m, code->Kbch) != 0;
         pthread_mutex_lock(&mu);
         err_ldpc += el;
         err_bch += eb;

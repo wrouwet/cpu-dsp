@@ -199,6 +199,45 @@ def bch_polys(txt):
             out[frame].append(mask)
     return out
 
+def bil_patterns(txt):
+    """S2X Tables 9a (normal/medium) and 9b (short): MODCOD -> read-out
+    order of the interleaver columns."""
+    out, frame = [], None
+    for line in txt.splitlines():
+        if 'Table 9a: Bit Interleaver Patterns' in line:
+            frame = 0
+            continue
+        if 'Table 9b: Bit Interleaver Patterns' in line:
+            frame = 1
+            continue
+        if frame is None:
+            continue
+        if re.match(r'^\s*(For |\d+\.\d)', line):
+            frame = None if frame == 1 else frame
+            continue
+        m = re.match(r'^\s*(\S.*?\S)\s{2,}([0-7]{3,8})\s*$', line)
+        if m:
+            name = re.sub(r'\s+', ' ', m.group(1).replace(',', '')).replace('APSK APSK', 'APSK')
+            pat = m.group(2)
+            assert sorted(pat) == [str(i) for i in range(len(pat))], (name, pat)
+            out.append((frame, name, pat))
+    return out
+
+def vlsnr(txt):
+    """S2X Table 19a: VL-SNR MODCOD -> (Xs, P, Xp)."""
+    out, on = [], False
+    for line in txt.splitlines():
+        if 'Table 19a: Shortening/Puncturing' in line:
+            on = True
+            continue
+        if on and 'Table 19b' in line:
+            break
+        m = re.match(r'^\s*(\S.*?(?:normal|medium|short(?: SF2)?))\s+(\d+)\s+(\d+)\s+([\d ]+?)\s*$', line) if on else None
+        if m:
+            out.append((m.group(1).replace('π/2 ', 'pi/2 '), int(m.group(2)), int(m.group(3)),
+                        int(m.group(4).replace(' ', ''))))
+    return out
+
 def gf2_mul(a, b):
     r = 0
     while b:
@@ -271,6 +310,18 @@ def main(s2, s2x, root):
         for i in range(0, len(addr), 14):
             f.write('    ' + ', '.join(map(str, addr[i:i + 14])) + ',\n')
         f.write('};\n\n')
+        pats = bil_patterns(t2)
+        assert len(pats) == 46, len(pats)   # Table 9a: 35, Table 9b: 11
+        f.write('const struct dvb_bil dvb_bil_tab[DVB_NBIL] = {\n')
+        for fr, name, pat in pats:
+            f.write('    {%d, "%s", "%s"},\n' % (fr, name, pat))
+        f.write('};\n\n')
+        vl = vlsnr(t2)
+        assert len(vl) == 9, vl
+        f.write('const struct dvb_vlsnr dvb_vlsnr_tab[DVB_NVLSNR] = {\n')
+        for name, xs, P, xp in vl:
+            f.write('    {"%s", %d, %d, %d},\n' % (name, xs, P, xp))
+        f.write('};\n\n')
         # g1 is the primitive polynomial of GF(2^m) for each frame size.
         f.write('const uint32_t dvb_bch_prim[3] = {0x%x, 0x%x, 0x%x};\n' % (
             polys[64800][0], polys[16200][0], polys[32400][0]))
@@ -304,6 +355,18 @@ extern const uint16_t dvb_addr[];
 /* BCH g1(x) per frame (normal, short, medium): the primitive polynomial of
  * GF(2^m), m = 16, 14, 15. */
 extern const uint32_t dvb_bch_prim[3];
+
+/* EN 302 307-2 Tables 9a/9b: bit interleaver read-out order per MODCOD
+ * (frame 0 = normal and medium, 1 = short). */
+#define DVB_NBIL 46
+struct dvb_bil { uint8_t frame; const char *modcod; const char *pattern; };
+extern const struct dvb_bil dvb_bil_tab[DVB_NBIL];
+
+/* EN 302 307-2 Table 19a: VL-SNR shortening (first Xs information bits)
+ * and puncturing (every P-th parity bit from p0, Xp bits). */
+#define DVB_NVLSNR 9
+struct dvb_vlsnr { const char *modcod; uint16_t Xs, P, Xp; };
+extern const struct dvb_vlsnr dvb_vlsnr_tab[DVB_NVLSNR];
 
 #endif
 ''' % len(codes))

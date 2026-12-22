@@ -56,9 +56,9 @@ static void bch_rem(const struct dvb_code *code, const uint8_t *bits, int n, int
     }
 }
 
-void dvb_bch_encode(const struct dvb_code *code, const uint8_t *m, uint8_t *c)
+static void bch_encode_len(const struct dvb_code *code, int K, const uint8_t *m, uint8_t *c)
 {
-    const int D = bch_deg(code), K = code->Kbch;
+    const int D = bch_deg(code);
     uint64_t r[3];
     bch_rem(code, m, K, 1, r);
     memcpy(c, m, K);
@@ -93,9 +93,15 @@ static void gf_init(int f)
         ;
 }
 
-int dvb_bch_decode(const struct dvb_code *code, uint8_t *c)
+void dvb_bch_encode(const struct dvb_code *code, const uint8_t *m, uint8_t *c)
 {
-    const int D = bch_deg(code), N = code->Nbch, t = code->t, f = code->frame;
+    bch_encode_len(code, code->Kbch, m, c);
+}
+
+/* Decode a (possibly shortened) word of N bits. */
+static int bch_decode_len(const struct dvb_code *code, int N, uint8_t *c)
+{
+    const int D = bch_deg(code), t = code->t, f = code->frame;
     const int m = f == 0 ? 16 : f == 1 ? 14 : 15, n = (1 << m) - 1;
     uint64_t r[3];
     bch_rem(code, c, N, 0, r);
@@ -158,6 +164,11 @@ int dvb_bch_decode(const struct dvb_code *code, uint8_t *c)
     for (int k = 0; k < found; k++)
         c[N - 1 - pos[k]] ^= 1;
     return found;
+}
+
+int dvb_bch_decode(const struct dvb_code *code, uint8_t *c)
+{
+    return bch_decode_len(code, code->Nbch, c);
 }
 
 /* ---- LDPC encoder ---- */
@@ -279,4 +290,147 @@ int dvb_ldpc_decode(struct dvb_ldpc_dec *d, const struct dvb_code *code,
 {
     dvb_qc_llr(code, llr, d->w);
     return ldpc_decode_graph(d->ldpc, dvb_graph(code), cfg, code->N, d->w, info);
+}
+
+/* ---- bit interleaver (EN 302 307-1 5.3.3, EN 302 307-2 5.3.3) ---- */
+
+static int mod_bits(const char *modcod)
+{
+    static const struct { const char *p; int b; } t[] = {
+        {"QPSK", 0}, {"BPSK", 0}, {"pi/2 BPSK", 0}, {"8PSK", 3}, {"2+4+2APSK", 3},
+        {"16APSK", 4}, {"4+12APSK", 4}, {"8+8APSK", 4}, {"32APSK", 5}, {"4+12+16rbAPSK", 5},
+        {"4+8+4+16APSK", 5}, {"64APSK", 6}, {"8+16+20+20APSK", 6}, {"16+16+16+16APSK", 6},
+        {"4+12+20+28APSK", 6}, {"128APSK", 7}, {"256APSK", 8},
+    };
+    for (unsigned i = 0; i < sizeof t / sizeof t[0]; i++) {
+        size_t n = strlen(t[i].p);
+        if (!strncmp(modcod, t[i].p, n) && modcod[n] == ' ')
+            return t[i].b;
+    }
+    return -1;
+}
+
+int dvb_bil_pattern(int std, int frame, const char *modcod, uint8_t *pat)
+{
+    int cols = mod_bits(modcod);
+    if (cols <= 0)
+        return cols;
+    if (std == 2) {
+        for (int i = 0; i < DVB_NBIL; i++)
+            if (dvb_bil_tab[i].frame == (frame == 1) && !strcmp(dvb_bil_tab[i].modcod, modcod)) {
+                for (int j = 0; j < cols; j++)
+                    pat[j] = dvb_bil_tab[i].pattern[j] - '0';
+                return cols;
+            }
+    }
+    /* EN 302 307-1: rows read left to right, except 8PSK 3/5 (right to left). */
+    int rev = !strcmp(modcod, "8PSK 3/5");
+    for (int j = 0; j < cols; j++)
+        pat[j] = rev ? cols - 1 - j : j;
+    return cols;
+}
+
+/* Written column-wise (column c holds in[c R .. c R + R - 1]), read
+ * row-wise in pattern order. N is padded with zeros to a multiple of cols
+ * (128APSK). out holds R * cols bits. */
+void dvb_bit_interleave(const uint8_t *in, int N, int cols, const uint8_t *pat, uint8_t *out)
+{
+    const int R = (N + cols - 1) / cols;
+    for (int r = 0; r < R; r++)
+        for (int j = 0; j < cols; j++) {
+            int k = pat[j] * R + r;
+            out[r * cols + j] = k < N ? in[k] : 0;
+        }
+}
+
+void dvb_bit_deinterleave_llr(const int8_t *in, int N, int cols, const uint8_t *pat, int8_t *out)
+{
+    const int R = (N + cols - 1) / cols;
+    for (int r = 0; r < R; r++)
+        for (int j = 0; j < cols; j++) {
+            int k = pat[j] * R + r;
+            if (k < N)
+                out[k] = in[r * cols + j];
+        }
+}
+
+/* ---- VL-SNR shortening and puncturing (EN 302 307-2 5.5.2.6) ---- */
+
+int dvb_vlsnr_get(const char *modcod, struct dvb_vlsnr_info *vi)
+{
+    for (int i = 0; i < DVB_NVLSNR; i++) {
+        const struct dvb_vlsnr *v = &dvb_vlsnr_tab[i];
+        if (strcmp(v->modcod, modcod))
+            continue;
+        int frame = strstr(modcod, "normal") ? 0 : strstr(modcod, "medium") ? 2 : 1;
+        int num, den;
+        const char *r = strchr(modcod, '/');
+        while (r && !(r[-1] >= '0' && r[-1] <= '9'))
+            r = strchr(r + 1, '/');
+        if (!r)
+            return -1;
+        const char *q = r;
+        while (q > modcod && q[-1] >= '0' && q[-1] <= '9')
+            q--;
+        num = atoi(q);
+        den = atoi(r + 1);
+        /* Short 1/5 and 1/3 VL-SNR use the DVB-S2 short 1/4 and 1/3 codes. */
+        const struct dvb_code *c = dvb_code_find(2, frame, num, den);
+        if (!c && frame == 1 && num == 1 && den == 5)
+            c = dvb_code_find(1, 1, 1, 4);
+        if (!c && frame == 1)
+            c = dvb_code_find(1, 1, num, den);
+        if (!c)
+            return -1;
+        vi->v = v;
+        vi->code = c;
+        vi->Nbch = c->K - v->Xs;
+        vi->Kbch = vi->Nbch - (c->Nbch - c->Kbch);
+        vi->Ntx = c->N - v->Xs - v->Xp;
+        return 0;
+    }
+    return -1;
+}
+
+/* Parity bit j is punctured iff j % P == 0 and j / P < Xp. */
+static inline int punctured(const struct dvb_vlsnr *v, uint32_t j)
+{
+    return j % v->P == 0 && j / v->P < v->Xp;
+}
+
+void dvb_vlsnr_encode(const struct dvb_vlsnr_info *vi, const uint8_t *m, uint8_t *tx)
+{
+    const struct dvb_code *c = vi->code;
+    uint8_t *info = malloc(c->K), *cw = malloc(c->N);
+    memset(info, 0, vi->v->Xs);
+    bch_encode_len(c, vi->Kbch, m, info + vi->v->Xs);
+    dvb_ldpc_encode(c, info, cw);
+    uint32_t n = 0;
+    for (uint32_t k = vi->v->Xs; k < c->K; k++)
+        tx[n++] = cw[k];
+    for (uint32_t j = 0; j < c->N - c->K; j++)
+        if (!punctured(vi->v, j))
+            tx[n++] = cw[c->K + j];
+    free(info);
+    free(cw);
+}
+
+int dvb_vlsnr_decode(struct dvb_ldpc_dec *d, const struct dvb_vlsnr_info *vi,
+                     const struct nr5g_ldpc_dec_cfg *cfg, const int8_t *llr, uint8_t *m)
+{
+    const struct dvb_code *c = vi->code;
+    int8_t *full = malloc(c->N);
+    uint8_t *info = malloc(c->K);
+    uint32_t n = 0;
+    memset(full, 127, vi->v->Xs);                 /* shortened: known zeros */
+    for (uint32_t k = vi->v->Xs; k < c->K; k++)
+        full[k] = llr[n++];
+    for (uint32_t j = 0; j < c->N - c->K; j++)
+        full[c->K + j] = punctured(vi->v, j) ? 0 : llr[n++];
+    dvb_ldpc_decode(d, c, cfg, full, info);
+    int r = bch_decode_len(c, vi->Nbch, info + vi->v->Xs);
+    memcpy(m, info + vi->v->Xs, vi->Kbch);
+    free(full);
+    free(info);
+    return r;
 }

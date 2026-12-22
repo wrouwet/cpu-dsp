@@ -109,6 +109,50 @@ int main(void)
         }
     }
     ldpc_simd_width_cap = 0;
+
+    /* VL-SNR: transmitted length matches Table 19b-d, noiseless round trip. */
+    static const uint32_t ntx_expect[DVB_NVLSNR] = {61560, 30780, 30780, 30780, 15390, 15390,
+                                                     14976, 14976, 14976};
+    for (int i = 0; i < DVB_NVLSNR; i++) {
+        struct dvb_vlsnr_info vi;
+        int r = dvb_vlsnr_get(dvb_vlsnr_tab[i].modcod, &vi);
+        CHECK(!r && vi.Ntx == ntx_expect[i], "vlsnr %s Ntx %u", dvb_vlsnr_tab[i].modcod, r ? 0 : vi.Ntx);
+        if (r)
+            continue;
+        for (uint32_t k = 0; k < vi.Kbch; k++)
+            m[k] = rnd() & 1;
+        dvb_vlsnr_encode(&vi, m, cw);
+        for (uint32_t k = 0; k < vi.Ntx; k++)
+            llr[k] = cw[k] ? -20 : 20;
+        r = dvb_vlsnr_decode(dec, &vi, &cfg, llr, o1);
+        CHECK(r == 0 && !memcmp(o1, m, vi.Kbch), "vlsnr %s round trip (%d)", dvb_vlsnr_tab[i].modcod, r);
+    }
+
+    /* Bit interleaver: inverse is exact; 8PSK 3/5 reads right to left; a
+     * table pattern is used for S2X. */
+    {
+        uint8_t pat[8];
+        int cols = dvb_bil_pattern(1, 0, "8PSK 3/5", pat);
+        CHECK(cols == 3 && pat[0] == 2 && pat[2] == 0, "bil 8PSK 3/5");
+        cols = dvb_bil_pattern(2, 0, "8PSK 25/36", pat);
+        CHECK(cols == 3 && pat[0] == 1 && pat[1] == 0 && pat[2] == 2, "bil 8PSK 25/36");
+        CHECK(dvb_bil_pattern(1, 0, "QPSK 1/2", pat) == 0, "bil QPSK");
+        cols = dvb_bil_pattern(2, 0, "128APSK 135/180", pat);
+        CHECK(cols == 7, "bil 128APSK");
+        for (int k = 0; k < 64800; k++)
+            cw[k] = rnd() & 1;
+        static uint8_t il[64806];
+        static int8_t ill[64806];
+        dvb_bit_interleave(cw, 64800, cols, pat, il);
+        for (int k = 0; k < 64806; k++)
+            ill[k] = il[k] ? -1 : 1;
+        dvb_bit_deinterleave_llr(ill, 64800, cols, pat, llr);
+        int bad = 0;
+        for (int k = 0; k < 64800; k++)
+            bad += (llr[k] < 0) != cw[k];
+        CHECK(!bad, "bil round trip 128APSK");
+    }
+
     printf("dvb: %d checks (%d bch, %d codes, %d simd==scalar), %s\n", runs, nb, DVB_NCODES, nex,
            fails ? "FAILED" : "all passed");
     dvb_ldpc_dec_free(dec);

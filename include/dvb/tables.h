@@ -28,4 +28,16 @@ extern const uint16_t dvb_addr[];
  * GF(2^m), m = 16, 14, 15. */
 extern const uint32_t dvb_bch_prim[3];
 
+/* EN 302 307-2 Tables 9a/9b: bit interleaver read-out order per MODCOD
+ * (frame 0 = normal and medium, 1 = short). */
+#define DVB_NBIL 46
+struct dvb_bil { uint8_t frame; const char *modcod; const char *pattern; };
+extern const struct dvb_bil dvb_bil_tab[DVB_NBIL];
+
+/* EN 302 307-2 Table 19a: VL-SNR shortening (first Xs information bits)
+ * and puncturing (every P-th parity bit from p0, Xp bits). */
+#define DVB_NVLSNR 9
+struct dvb_vlsnr { const char *modcod; uint16_t Xs, P, Xp; };
+extern const struct dvb_vlsnr dvb_vlsnr_tab[DVB_NVLSNR];
+
 #endif
