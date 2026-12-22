@@ -70,3 +70,23 @@ incremental syndrome check over the processed rows; optional CB-CRC check.
 NEON LDPC decoders in srsRAN Project and OpenAirInterface, measured on the
 same core, same Z/rate, both at fixed iterations and at fixed SNR with early
 termination.
+
+## Is hand-written assembly worth it on the A55? (2026-12-22)
+
+llvm-mca's Cortex-A55 model on the straight-line fast path of the
+degree-4 + degree-1 row kernel (one 16-check chunk):
+
+| Build | Instructions | Cycles | IPC | NEON-pipe bound |
+|---|---|---|---|---|
+| GCC 15 `-O3 -mcpu=cortex-a55` | 91 | 108 | 0.84 | 69 |
+| Clang 21 `-O3 -mcpu=cortex-a55` | 90 | 104 | 0.87 | 68 |
+| two chunks interleaved (Clang) | 191 | 231 | 0.83 | 137 |
+
+The model issues about one instruction per cycle, with the 128-bit NEON
+work occupying both FP pipes. A hand count of the minimum instruction
+sequence for this kernel is about 92, so the compiler is already at the
+bound. Interleaving independent chunks to hide latency doesn't help.
+Hand-written assembly would gain a few percent at most; the levers are
+fewer instructions per edge. To be revisited with measurements on real
+A55 hardware (load-use latency and store-buffer effects are outside the
+model).

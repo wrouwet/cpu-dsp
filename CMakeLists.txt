@@ -31,8 +31,13 @@ add_executable(bler_ldpc test/bler_ldpc.c)
 target_link_libraries(bler_ldpc nr5g m Threads::Threads)
 target_include_directories(bler_ldpc PRIVATE src)
 
+add_executable(bench_polar bench/bench_polar.c)
+target_link_libraries(bench_polar nr5g m)
 add_executable(bench_ldpc bench/bench_ldpc.c)
 target_link_libraries(bench_ldpc nr5g m)
+
+add_executable(bler_polar test/bler_polar.c)
+target_link_libraries(bler_polar nr5g m)
 
 enable_testing()
 foreach(t test_ldpc test_vectors test_polar)

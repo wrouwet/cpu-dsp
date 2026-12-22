@@ -8,7 +8,7 @@ Cortex-A55 first) and x86 (SSE4.1 today, AVX2/AVX-512 next).
 |---|---|---|---|---|
 | 5G NR (TS 38.212) | LDPC BG1/BG2, all 51 Z | yes | int8 layered offset min-sum | **working, verified** |
 | 5G NR | CRC, segmentation, rate matching, HARQ combining | yes | yes | **working, verified** |
-| 5G NR | Polar (PBCH, PDCCH, UCI) | | | planned, [#3](https://github.com/wrouwet/cpu-fec/issues/3) |
+| 5G NR | Polar (PBCH, DCI, UCI incl. PC bits, segmentation) | yes | CA-SCL, int16 | **working, verified**; speed work open, [#3](https://github.com/wrouwet/cpu-fec/issues/3) |
 | 5G NR | Small block codes (UCI 1-11 bits) | | | planned, [#7](https://github.com/wrouwet/cpu-fec/issues/7) |
 | LTE (TS 36.212) | Turbo | | | planned, [#1](https://github.com/wrouwet/cpu-fec/issues/1) |
 | DVB-S2 / DVB-S2X (EN 302 307) | LDPC + BCH | | | planned, [#2](https://github.com/wrouwet/cpu-fec/issues/2) |
@@ -37,10 +37,45 @@ The early-termination runs use SNRs close to the waterfall, so the
 average iteration count is high. At typical operating SNR it is lower and
 throughput is higher.
 
-Cortex-A55 numbers come once the code runs on hardware (qemu checks
-correctness only). Comparisons against AFF3CT, OCUDU (ex-srsRAN) and
-OpenAirInterface on the same machine are tracked in
-[#6](https://github.com/wrouwet/cpu-fec/issues/6).
+### Against the state of the art (same machine, same core)
+
+**OCUDU** (formerly srsRAN Project) `ldpc_decoder_benchmark`, its AVX2
+decoder (32 lanes), against cpu-fec's SSE4.1 decoder (16 lanes). Same cases
+as OCUDU's benchmark: Z=384, 6 fixed iterations, random ±10 LLRs, Mbps on
+K = 22Z / 10Z. OCUDU reports the median; cpu-fec reports the mean.
+
+| Case | cpu-fec SSE4.1 | OCUDU AVX2 | Ratio |
+|---|---|---|---|
+| BG1, R=0.917 (4 core rows) | 182.0 Mbps | 132.0 Mbps | 1.38× |
+| BG1, R=1/3 (all 46 rows) | 55.1 Mbps | 29.3 Mbps | 1.88× |
+| BG2, R=0.833 | 191.8 Mbps | 120.5 Mbps | 1.59× |
+| BG2, R=1/5 | 43.6 Mbps | 20.3 Mbps | 2.15× |
+
+**AFF3CT** v4.8.0: horizontal-layered offset min-sum on the NR BG1 Z=384
+matrix (`conf/dec/LDPC/5G/NR_1_1_384.qc`), 6 iterations, AVX2 inter-frame
+SIMD. Its 8-bit layered decoder refuses inter-frame mode, so this is
+16-bit, 16 frames in parallel. Decoder-only throughput from `--sim-stats`:
+**19.9 Mbps**, against **55.1 Mbps** for cpu-fec on the same graph (2.8×).
+
+Both baselines were built from source here with `-march=native`. OCUDU
+commit 04251f9; AFF3CT 4.8.0-3-g8980061. OpenAirInterface is still to do
+([#6](https://github.com/wrouwet/cpu-fec/issues/6)). Cortex-A55 numbers come
+once the code runs on hardware (qemu checks correctness only).
+
+### Polar decoding
+
+CA-SCL decode time per block on the same core (`bench/bench_polar`):
+
+| Case | L=1 (SC) | L=8 |
+|---|---|---|
+| PBCH (K=56, E=864) | 59.7 µs | 178 µs |
+| DCI A=40, E=216 | 30.9 µs | 127 µs |
+| UCI A=100, E=300 | 42.9 µs | 208 µs |
+
+The SNR is at reference level (below), but this decoder is a plain
+bit-by-bit list decoder. Fast-SSC special nodes, a cached code
+construction and SIMD f/g are the next step
+([#3](https://github.com/wrouwet/cpu-fec/issues/3)).
 
 ## SNR performance
 
@@ -61,6 +96,18 @@ interpolated on a 0.1 dB grid (`tools/snr_table.py`).
 The int8 decoder is within 0.35 dB of float BP everywhere and within
 0.25 dB except low-rate BG2. Settings: LLR scale 4 (1 LSB = 0.25), offset
 2, check-node clamp 31.
+
+**Polar**: CA-SCL (L=8) against Sionna's float SCL decoder (L=8), UCI
+A=100, E=300, BPSK/AWGN, 4000 frames per point. The two agree within
+statistical noise:
+
+| Es/N0 (dB) | cpu-fec BLER | Sionna BLER |
+|---|---|---|
+| -4.0 | 0.296 | 0.286 |
+| -3.5 | 0.109 | 0.113 |
+| -3.0 | 0.0315 | 0.0305 |
+| -2.5 | 0.0040 | 0.0065 |
+| -2.0 | 0.00075 | 0.0010 |
 
 ## How the LDPC decoder is fast
 
@@ -92,8 +139,12 @@ Tests require them to be bit-exact.
 - 3GPP tables are generated from the TS 38.212 .docx (`tools/gen_tables.py`).
 - Encoder output satisfies H·c = 0 for all 102 (BG, Z), checked against the
   spec table directly.
-- Encoder and rate matching match NVIDIA Sionna bit-exactly
+- LDPC encoder and rate matching match NVIDIA Sionna bit-exactly
   (`test/vectors`, `tools/gen_ldpc_vectors.py`).
+- Polar encoder chains match Sionna bit-exactly on 34 cases: the UCI chain,
+  and the DCI structure with a plain CRC24C (`tools/gen_polar_vectors.py`).
+  DCI with the all-ones CRC init and RNTI masking, PC bits and segmentation
+  follow the spec text and are covered by round-trip tests (`test_polar`).
 - SIMD == scalar on random noisy frames, including partially received
   buffers.
 - BLER is compared with floating-point layered belief propagation on the
