@@ -196,9 +196,10 @@ point, against the ideal quasi-error-free Es/N0 of EN 302 307-1 Table 13
 
 - **16 to 64 checks per vector, int8.** Vectorised along the lifting size Z,
   with saturating 8-bit arithmetic: 16 lanes on NEON and SSE4.1, 32 on AVX2
-  and 256-bit SVE, 64 on AVX-512BW and 512-bit SVE (chosen at run time;
-  the SVE and AVX-512 paths are verified under qemu at every vector length
-  and by the 64-lane SVE run respectively, not yet timed on hardware).
+  and 256-bit SVE, 64 on AVX-512BW and 512-bit SVE, chosen at run time.
+  The SVE kernels are tested under qemu at every vector length; the 64-lane
+  logic they share with AVX-512 is covered by the 512-bit SVE run. Neither
+  has been timed on hardware yet.
   Z < 16 uses one vector per column with the rotation as a byte shuffle.
 - **One kernel per row degree.** A row's variable-to-check messages stay in
   registers between the min pass and the update pass. The kernel is written
