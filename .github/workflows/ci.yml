@@ -6,7 +6,9 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: CPU
-        run: lscpu | grep -E 'Model name|Flags' | sed -E 's/Flags:.*/AVX2: '"$(grep -c avx2 /proc/cpuinfo)"', AVX-512BW: '"$(grep -c avx512bw /proc/cpuinfo)"'/'
+        run: |
+          grep -m1 'model name' /proc/cpuinfo
+          for f in avx2 avx512bw; do grep -q -w $f /proc/cpuinfo && echo "$f: yes" || echo "$f: no"; done
       - name: SSE4.1 build and test (AVX2 / AVX-512 kernels chosen at run time)
         run: |
           cmake -B build -DCPUFEC_NATIVE=OFF
