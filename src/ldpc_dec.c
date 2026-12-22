@@ -7,7 +7,7 @@
  *   min1, min2 = two smallest |v_e| (|-128| = 127),  S = XOR of all v_e
  *   m1 = min(max(min1 - offset, 0), cmax), m2 likewise from min2
  *   c2v_e = sign(v_e ^ S) * (|v_e| == min1 ? m2 : m1)
- *   a_new = sat(v_e + c2v_e);   check fails if XOR of new hard bits is 1
+ *   a_new = sat(v_e + c2v_e)
  *
  * Edges that repeat a column within a row (weight-2 circulants, DVB-S2)
  * update by delta instead: a_new = sat(a_current + (c2v_new - c2v_old)),
@@ -18,9 +18,8 @@
  * APP and c2v untouched.
  *
  * cmax keeps a saturated APP (127) from collapsing towards 0 when its own
- * c2v is subtracted. The per-row check is only a pre-filter for stopping:
- * a bit can flip after its row passed, so a full syndrome pass over the
- * final hard decisions confirms before the decoder stops.
+ * c2v is subtracted. With early termination the decoder stops after the
+ * first iteration whose final hard decisions satisfy every check.
  *
  * Kernels: one template (ldpc_kernel.inc), instantiated with W = 16 lanes
  * (NEON, SSE4.1; Z >= 16) and W = 32 (AVX2, chosen at run time; Z >= 32),
@@ -108,7 +107,6 @@ int ldpc_decode_scalar(const struct ldpc_graph *g, const struct nr5g_ldpc_dec_cf
         nc2v += g->row[r].d;
     memset(c2v, 0, nc2v * Z);
     for (it = 1; it <= cfg->max_iter; it++) {
-        int fail = 0;
         int8_t *cv = c2v;
         for (int r = 0; r < nrows; r++) {
             const struct ldpc_row *rw = &g->row[r];
@@ -136,7 +134,6 @@ int ldpc_decode_scalar(const struct ldpc_graph *g, const struct nr5g_ldpc_dec_cf
                         S[l] ^= v[l][e];
                     }
                 }
-                int hard[32] = {0};
                 for (int e = 0; e < rw->d + (ch != NULL); e++)
                     for (int l = 0; l < nl; l++) {
                         const int i = i0 + l;
@@ -148,27 +145,21 @@ int ldpc_decode_scalar(const struct ldpc_graph *g, const struct nr5g_ldpc_dec_cf
                         int cvn = ((v[l][e] ^ S[l]) & 0x80) ? -mag : mag;
                         if (e >= rw->d) {
                             int8_t an = sat8(v[l][e] + cvn);
-                            hard[l] ^= an < 0;
                             h1[(rw->deg1_col - g->ncore) * Z + i] = an;
                             continue;
                         }
                         int8_t *ap = &a[ed[e].col * Z + (i + ed[e].shift) % Z];
                         int8_t an = rw->dup >> e & 1 ? sat8(*ap + sat8(cvn - cv[e * Z + i]))
                                                      : sat8(v[l][e] + cvn);
-                        if (e == fixe && i == 0) {
-                            hard[l] ^= sat8(127 + cvn) < 0;
+                        if (e == fixe && i == 0)
                             continue;   /* APP and c2v untouched */
-                        }
-                        hard[l] ^= an < 0;
                         *ap = an;
                         cv[e * Z + i] = cvn;
                     }
-                for (int l = 0; l < nl; l++)
-                    fail |= hard[l];
             }
             cv += rw->d * Z;
         }
-        if (!cfg->fixed_iter && !fail && syndrome_ok_scalar(g, nrows, a, h1))
+        if (!cfg->fixed_iter && syndrome_ok_scalar(g, nrows, a, h1))
             break;
     }
     int conv = it <= cfg->max_iter;
@@ -208,7 +199,7 @@ struct small_row {
     v16 off, cmax, live;
 };
 
-static inline __attribute__((always_inline)) v16
+static inline __attribute__((always_inline)) void
 small_layer(const struct small_row *x, const int D, const int DEG1)
 {
     v16 v[LDPC_MAX_ROWDEG + 1], mag[LDPC_MAX_ROWDEG + 1];
@@ -230,7 +221,6 @@ small_layer(const struct small_row *x, const int D, const int DEG1)
     }
     v16 o1 = v_and(v_min(v_uqsub(m1, x->off), x->cmax), x->live);
     v16 o2 = v_and(v_min(v_uqsub(m2, x->off), x->cmax), x->live);
-    v16 hard = v_dup(0);
 #pragma GCC unroll 20
     for (int e = 0; e < D + DEG1; e++) {
         v16 mag_e = D > 10 ? v_qabs(v[e]) : mag[e];
@@ -238,7 +228,6 @@ small_layer(const struct small_row *x, const int D, const int DEG1)
         v16 sm = v_signmask(v_xor(v[e], S));
         v16 cvn = v_sub(v_xor(mg, sm), sm);
         v16 an = v_qadd(v[e], cvn);
-        hard = v_xor(hard, an);
         if (e < D) {
             v_st(x->col[e], v_tbl(an, v_ld(x->inv[e])));
             v_st(cv + 16 * e, cvn);
@@ -246,11 +235,10 @@ small_layer(const struct small_row *x, const int D, const int DEG1)
             v_st(x->h, an);
         }
     }
-    return v_and(hard, x->live);
 }
 
-typedef v16 (*small_fn)(const struct small_row *);
-#define SF(D, G) static v16 small_##D##_##G(const struct small_row *x) { return small_layer(x, D, G); }
+typedef void (*small_fn)(const struct small_row *);
+#define SF(D, G) static void small_##D##_##G(const struct small_row *x) { small_layer(x, D, G); }
 SF(1, 0) SF(2, 0) SF(3, 0) SF(4, 0) SF(5, 0) SF(6, 0) SF(7, 0) SF(8, 0) SF(9, 0) SF(10, 0)
 SF(11, 0) SF(12, 0) SF(13, 0) SF(14, 0) SF(15, 0) SF(16, 0) SF(17, 0) SF(18, 0) SF(19, 0)
 SF(20, 0) SF(1, 1) SF(2, 1) SF(3, 1) SF(4, 1) SF(5, 1) SF(6, 1) SF(7, 1) SF(8, 1) SF(9, 1)
@@ -308,7 +296,6 @@ static int decode_small(struct nr5g_ldpc_dec *d, const struct ldpc_graph *g,
     x.live = v_lanes_below(Z);
     int it;
     for (it = 1; it <= cfg->max_iter; it++) {
-        v16 fail = v_dup(0);
         int8_t *cv = d->c2v;
         for (int r = 0; r < nrows; r++) {
             const struct ldpc_row *rw = &g->row[r];
@@ -321,10 +308,10 @@ static int decode_small(struct nr5g_ldpc_dec *d, const struct ldpc_graph *g,
             x.ch = rw->deg1_col >= 0 ? d->ch1 + (rw->deg1_col - g->ncore) * 16 : NULL;
             x.h = rw->deg1_col >= 0 ? d->h1 + (rw->deg1_col - g->ncore) * 16 : NULL;
             x.c2v = cv;
-            fail = v_or(fail, small_tab[rw->deg1_col >= 0][rw->d](&x));
+            small_tab[rw->deg1_col >= 0][rw->d](&x);
             cv += rw->d * 16;
         }
-        if (cfg->fixed_iter || v_anyneg(fail))
+        if (cfg->fixed_iter)
             continue;
         /* Full syndrome on the stored values. */
         int ok = 1;
