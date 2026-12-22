@@ -22,7 +22,8 @@ add_compile_options(-Wall -Wextra -Wno-unused-parameter)
 
 add_library(nr5g STATIC
   src/bits.c src/crc.c src/tables.c
-  src/ldpc_graph.c src/ldpc_rm.c src/ldpc_enc.c src/ldpc_dec.c)
+  src/ldpc_graph.c src/ldpc_rm.c src/ldpc_enc.c src/ldpc_dec.c
+  src/polar.c src/polar_dec.c src/polar_ctrl.c)
 target_include_directories(nr5g PUBLIC include PRIVATE src)
 
 find_package(Threads REQUIRED)
@@ -34,7 +35,7 @@ add_executable(bench_ldpc bench/bench_ldpc.c)
 target_link_libraries(bench_ldpc nr5g m)
 
 enable_testing()
-foreach(t test_ldpc test_vectors)
+foreach(t test_ldpc test_vectors test_polar)
   add_executable(${t} test/${t}.c)
   target_link_libraries(${t} nr5g m)
   target_include_directories(${t} PRIVATE src)

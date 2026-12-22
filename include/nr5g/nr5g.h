@@ -98,6 +98,53 @@ struct nr5g_ldpc_dec_cfg {
 int nr5g_ldpc_decode(struct nr5g_ldpc_dec *d, const struct nr5g_ldpc_seg *s,
                      const struct nr5g_ldpc_dec_cfg *cfg, const int8_t *w, uint8_t *c);
 
+/* ---- Polar (TS 38.212 5.2.1, 5.3.1, 5.4.1, 6.3.1, 7.1, 7.3) ------------- */
+
+#define NR5G_POLAR_NMAX 1024
+
+/* Code construction for one polar code block. */
+struct nr5g_polar {
+    uint16_t K, E, N;
+    uint8_t n, nmax, i_il, i_bil, n_pc, n_pc_wm;
+    uint8_t mode;                        /* 0 repetition, 1 puncturing, 2 shortening */
+    uint8_t kind[NR5G_POLAR_NMAX];       /* per u index: 0 frozen, 1 info, 2 parity check */
+    uint16_t J[NR5G_POLAR_NMAX];         /* sub-block interleaver */
+    uint16_t pi[164];                    /* input interleaver (i_il) */
+};
+int nr5g_polar_setup(struct nr5g_polar *p, int K, int E, int nmax, int i_il, int i_bil,
+                     int n_pc, int n_pc_wm);
+/* c[0..K-1] -> f[0..E-1]: interleave, encode, sub-block interleave, bit
+ * selection, channel interleave. */
+void nr5g_polar_encode(const struct nr5g_polar *p, const uint8_t *c, uint8_t *f);
+/* Rate recovery: f-domain LLRs (int8) -> d-domain LLRs (int16, N). */
+void nr5g_polar_rate_recover(const struct nr5g_polar *p, const int8_t *f, int16_t *d);
+
+/* CA-SCL decoder. check(c, K, ctx) gets a candidate in c order (after
+ * de-interleaving) and returns nonzero if its CRC passes. */
+struct nr5g_polar_dec;
+struct nr5g_polar_dec *nr5g_polar_dec_new(int L);   /* L: list size, power of 2 <= 32 */
+void nr5g_polar_dec_free(struct nr5g_polar_dec *d);
+typedef int (*nr5g_polar_check_fn)(const uint8_t *c, int K, void *ctx);
+/* Returns 0 with c[0..K-1] from the best path passing check, else -1 with
+ * the best path in c. */
+int nr5g_polar_decode(struct nr5g_polar_dec *d, const struct nr5g_polar *p, const int16_t *llr,
+                      nr5g_polar_check_fn check, void *ctx, uint8_t *c);
+
+/* DCI (7.3): A payload bits (A >= 12; pad smaller DCI formats first),
+ * CRC24C over 24 leading ones, RNTI-scrambled CRC, E coded bits. */
+int nr5g_dci_encode(const uint8_t *a, int A, uint16_t rnti, int E, uint8_t *f);
+int nr5g_dci_decode(struct nr5g_polar_dec *d, const int8_t *llr, int A, uint16_t rnti, int E,
+                    uint8_t *a);
+/* PBCH (7.1.4/7.1.5): 32 payload bits after PBCH payload processing, E = 864. */
+int nr5g_pbch_encode(const uint8_t *a, uint8_t *f);
+int nr5g_pbch_decode(struct nr5g_polar_dec *d, const int8_t *llr, uint8_t *a);
+/* UCI with polar coding (6.3.1.2.1 - 6.3.1.5), A >= 12, on PUCCH/PUSCH:
+ * segmentation, CRC6/CRC11, PC bits, channel interleaving, concatenation
+ * into E_UCI bits. */
+int nr5g_uci_polar_encode(const uint8_t *a, int A, int E_uci, uint8_t *g);
+int nr5g_uci_polar_decode(struct nr5g_polar_dec *d, const int8_t *llr, int A, int E_uci,
+                          uint8_t *a);
+
 #ifdef __cplusplus
 }
 #endif

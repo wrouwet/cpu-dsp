@@ -47,10 +47,53 @@ static void ldpc_vectors(const char *dir)
     fclose(f);
 }
 
+/* Uplink: full UCI chain. Downlink: Sionna's DCI variant uses a plain
+ * CRC24C (no all-ones init, no RNTI), so the polar core is fed that. */
+static void polar_vectors(const char *dir)
+{
+    char path[512];
+    snprintf(path, sizeof path, "%s/polar_sionna.txt", dir);
+    FILE *f = fopen(path, "r");
+    if (!f) {
+        printf("FAIL: cannot open %s\n", path);
+        fails++;
+        return;
+    }
+    static char ch[8], ib[2000], cb[9000];
+    static uint8_t a[1100], e[9000];
+    unsigned k, n;
+    while (fscanf(f, "%7s %u %u %1999s %8999s", ch, &k, &n, ib, cb) == 5) {
+        total++;
+        for (unsigned i = 0; i < k; i++)
+            a[i] = ib[i] - '0';
+        int r;
+        if (!strcmp(ch, "ul")) {
+            r = nr5g_uci_polar_encode(a, k, n, e);
+        } else {
+            struct nr5g_polar p;
+            nr5g_crc_attach(NR5G_CRC24C, a, k);
+            r = nr5g_polar_setup(&p, k + 24, n, 9, 1, 0, 0, 0);
+            if (!r)
+                nr5g_polar_encode(&p, a, e);
+        }
+        unsigned bad = 0, first = 0;
+        for (unsigned i = 0; !r && i < n; i++)
+            if (e[i] != cb[i] - '0' && !bad++)
+                first = i;
+        if (r || bad) {
+            printf("FAIL: polar %s k=%u n=%u: %s %u bits differ, first %u\n", ch, k, n,
+                   r ? "setup failed," : "", bad, first);
+            fails++;
+        }
+    }
+    fclose(f);
+}
+
 int main(int argc, char **argv)
 {
     const char *dir = argc > 1 ? argv[1] : "test/vectors";
     ldpc_vectors(dir);
+    polar_vectors(dir);
     printf("reference vectors: %d cases, %s\n", total, fails ? "FAILED" : "all bit-exact");
     return fails != 0;
 }
