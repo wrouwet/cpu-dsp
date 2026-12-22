@@ -4,8 +4,9 @@
 #include "ldpc_int.h"
 
 #define ZPADW(Z, W) (((Z) + (W) - 1) / (W) * (W))
-#define APP_OFF 32                       /* scratch before each APP column */
-#define AST(Z) (APP_OFF + ZPADW(Z, 32) + 32)
+#define LDPC_MAX_VW 64                   /* widest vector, lanes */
+#define APP_OFF LDPC_MAX_VW              /* scratch before each APP column */
+#define AST(Z) (APP_OFF + ZPADW(Z, LDPC_MAX_VW) + LDPC_MAX_VW)
 
 struct nr5g_ldpc_dec {
     int8_t *app;     /* ncore columns, stride AST(Z); column c at app + c*AST + APP_OFF */
@@ -38,6 +39,9 @@ int ldpc_decode_v16(struct nr5g_ldpc_dec *d, const struct ldpc_graph *g,
 int ldpc_decode_v32(struct nr5g_ldpc_dec *d, const struct ldpc_graph *g,
                     const struct nr5g_ldpc_dec_cfg *cfg, uint32_t n_rx,
                     const int8_t *w, uint8_t *c);
+int ldpc_decode_v64(struct nr5g_ldpc_dec *d, const struct ldpc_graph *g,
+                    const struct nr5g_ldpc_dec_cfg *cfg, uint32_t n_rx,
+                    const int8_t *w, uint8_t *c);
 /* Decode on any graph; w holds the transmitted columns (from npunct on),
  * column-major, Z LLRs each. */
 int ldpc_decode_graph(struct nr5g_ldpc_dec *d, const struct ldpc_graph *g,
@@ -48,7 +52,7 @@ int ldpc_decode_scalar(const struct ldpc_graph *g, const struct nr5g_ldpc_dec_cf
                        int8_t *h1, int W);
 /* Lanes (chunk width W) the decoder will use for this Z. */
 int ldpc_simd_width(int Z);
-/* Test hook: 16 caps the SIMD width at 16 lanes, 0 = widest available. */
+/* Test hook: caps the SIMD width at this many lanes; 0 = widest available. */
 extern int ldpc_simd_width_cap;
 
 #endif

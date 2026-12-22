@@ -98,7 +98,8 @@ int main(void)
         dvb_qc_llr(c, llr, w);
         const struct ldpc_graph *g = dvb_graph(c);
         struct nr5g_ldpc_dec_cfg cf = {.max_iter = 6, .offset = 2};
-        for (int cap = 16; cap >= 0; cap -= 16) {
+        for (int ci = 0; ci < 3; ci++) {           /* 16, 32 lanes, then widest */
+            int cap = (const int[]){16, 32, 0}[ci];
             ldpc_simd_width_cap = cap;
             int W = ldpc_simd_width(g->Z);
             int r1 = ldpc_decode_graph(ld, g, &cf, c->N, w, o1);

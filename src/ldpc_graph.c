@@ -135,6 +135,9 @@ void ldpc_graph_finish(struct ldpc_graph *g)
             for (int k = 0; Z >= 32 && k < (Z + 31) / 32; k++)
                 if ((sh + 32 * k) % Z >= Z - 32)
                     g->straddle32[r][k] |= 1u << e;
+            for (int k = 0; Z >= 64 && k < (Z + 63) / 64; k++)
+                if ((sh + 64 * k) % Z >= Z - 64)
+                    g->straddle64[r][k] |= 1u << e;
         }
 }
 

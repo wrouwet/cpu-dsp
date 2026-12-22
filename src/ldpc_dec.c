@@ -23,7 +23,8 @@
  * final hard decisions confirms before the decoder stops.
  *
  * Kernels: one template (ldpc_kernel.inc), instantiated with W = 16 lanes
- * (NEON, SSE4.1; Z >= 16) and W = 32 (AVX2, chosen at run time; Z >= 32),
+ * (NEON, SSE4.1; Z >= 16), W = 32 (AVX2; Z >= 32) and W = 64 (AVX-512BW;
+ * Z >= 64), the wider ones chosen at run time,
  * plus a one-vector-per-column kernel for Z < 16 (decode_small).
  *
  * Layout: each degree>1 column is stored at app + col*AST + APP_OFF with 32
@@ -46,15 +47,15 @@ struct nr5g_ldpc_dec *nr5g_ldpc_dec_new(void)
     if (!d)
         return NULL;
     d->app = aligned_alloc(64, LDPC_MAX_COLS * AST(384));
-    d->ch1 = aligned_alloc(64, 42 * ZPADW(384, 32) + 64);
-    d->h1 = aligned_alloc(64, 42 * ZPADW(384, 32) + 64);
-    d->c2v_size = (size_t)LDPC_MAX_EDGES * ZPADW(384, 32);
+    d->ch1 = aligned_alloc(64, 42 * ZPADW(384, LDPC_MAX_VW) + 64);
+    d->h1 = aligned_alloc(64, 42 * ZPADW(384, LDPC_MAX_VW) + 64);
+    d->c2v_size = (size_t)LDPC_MAX_EDGES * ZPADW(384, LDPC_MAX_VW);
     d->c2v = aligned_alloc(64, d->c2v_size);
     if (!d->app || !d->ch1 || !d->h1 || !d->c2v) {
         nr5g_ldpc_dec_free(d);
         return NULL;
     }
-    memset(d->ch1, 0, 42 * ZPADW(384, 32) + 64);
+    memset(d->ch1, 0, 42 * ZPADW(384, LDPC_MAX_VW) + 64);
     return d;
 }
 
@@ -117,8 +118,8 @@ int ldpc_decode_scalar(const struct ldpc_graph *g, const struct nr5g_ldpc_dec_cf
             const int fixe = r == g->fix_row ? g->fix_edge : -1;
             for (int i0 = 0; i0 < Z; i0 += W) {
                 const int nl = Z - i0 < W ? Z - i0 : W;
-                int8_t v[32][LDPC_MAX_ROWDEG + 1];
-                int m1[32], m2[32], S[32];
+                int8_t v[LDPC_MAX_VW][LDPC_MAX_ROWDEG + 1];
+                int m1[LDPC_MAX_VW], m2[LDPC_MAX_VW], S[LDPC_MAX_VW];
                 for (int l = 0; l < nl; l++) {
                     const int i = i0 + l;
                     int n = rw->d;
@@ -136,7 +137,7 @@ int ldpc_decode_scalar(const struct ldpc_graph *g, const struct nr5g_ldpc_dec_cf
                         S[l] ^= v[l][e];
                     }
                 }
-                int hard[32] = {0};
+                int hard[LDPC_MAX_VW] = {0};
                 for (int e = 0; e < rw->d + (ch != NULL); e++)
                     for (int l = 0; l < nl; l++) {
                         const int i = i0 + l;
@@ -355,11 +356,15 @@ int ldpc_simd_width_cap;
 
 int ldpc_simd_width(int Z)
 {
+    int lim = ldpc_simd_width_cap > 0 ? ldpc_simd_width_cap : LDPC_MAX_VW;
 #if defined(__x86_64__) && NR5G_SSE
-    if (Z >= 32 && ldpc_simd_width_cap != 16 && __builtin_cpu_supports("avx2"))
+    if (Z >= 64 && lim >= 64 && __builtin_cpu_supports("avx512bw"))
+        return 64;
+    if (Z >= 32 && lim >= 32 && __builtin_cpu_supports("avx2"))
         return 32;
 #endif
     (void)Z;
+    (void)lim;
     return 16;      /* 16-lane SIMD, or the scalar model with W = 16 */
 }
 
@@ -368,8 +373,10 @@ int ldpc_decode_graph(struct nr5g_ldpc_dec *d, const struct ldpc_graph *g,
                       const int8_t *w, uint8_t *c)
 {
 #if defined(__x86_64__) && NR5G_SSE
-    if (ldpc_simd_width(g->Z) == 32)
-        return ldpc_decode_v32(d, g, cfg, n_rx, w, c);
+    switch (ldpc_simd_width(g->Z)) {
+    case 64: return ldpc_decode_v64(d, g, cfg, n_rx, w, c);
+    case 32: return ldpc_decode_v32(d, g, cfg, n_rx, w, c);
+    }
 #endif
 #if NR5G_SIMD
     if (g->Z >= 16)

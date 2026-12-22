@@ -44,6 +44,7 @@ struct ldpc_graph {
      * (shift + Wk) mod Z >= Z - W; the next chunk wraps to 0. */
     uint32_t straddle16[LDPC_MAX_ROWS][24];  /* Z >= 16 */
     uint32_t straddle32[LDPC_MAX_ROWS][12];  /* Z >= 32 */
+    uint32_t straddle64[LDPC_MAX_ROWS][6];   /* Z >= 64 */
 };
 
 const struct ldpc_graph *ldpc_graph(int bg, int Z);

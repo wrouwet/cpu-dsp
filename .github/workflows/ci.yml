@@ -5,7 +5,9 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: SSE4.1 build and test
+      - name: CPU
+        run: lscpu | grep -E 'Model name|Flags' | sed -E 's/Flags:.*/AVX2: '"$(grep -c avx2 /proc/cpuinfo)"', AVX-512BW: '"$(grep -c avx512bw /proc/cpuinfo)"'/'
+      - name: SSE4.1 build and test (AVX2 / AVX-512 kernels chosen at run time)
         run: |
           cmake -B build -DCPUFEC_NATIVE=OFF
           cmake --build build -j

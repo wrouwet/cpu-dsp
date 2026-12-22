@@ -27,9 +27,11 @@ add_library(nr5g STATIC
   src/lte_tables.c src/lte_turbo.c src/lte_turbo_dec.c
   src/dvb_tables.c src/dvb.c)
 if(CMAKE_SYSTEM_PROCESSOR MATCHES "x86_64|AMD64")
-  target_sources(nr5g PRIVATE src/ldpc_dec_avx2.c src/lte_turbo_dec_avx2.c)
+  target_sources(nr5g PRIVATE src/ldpc_dec_avx2.c src/lte_turbo_dec_avx2.c src/ldpc_dec_avx512.c)
   set_source_files_properties(src/ldpc_dec_avx2.c src/lte_turbo_dec_avx2.c
                               PROPERTIES COMPILE_OPTIONS "-mavx2")
+  set_source_files_properties(src/ldpc_dec_avx512.c
+                              PROPERTIES COMPILE_OPTIONS "-mavx512f;-mavx512bw")
 endif()
 target_include_directories(nr5g PUBLIC include PRIVATE src)
 

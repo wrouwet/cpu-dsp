@@ -6,12 +6,7 @@
 #include <string.h>
 #include "nr5g/nr5g.h"
 #include "nr5g/tables.h"
-#include "ldpc_int.h"
-
-extern int ldpc_simd_width_cap;
-int ldpc_decode_scalar(const struct ldpc_graph *g, const struct nr5g_ldpc_dec_cfg *cfg,
-                       uint32_t n_rx, const int8_t *w, uint8_t *c, int8_t *a, int8_t *c2v,
-                       int8_t *h1, int W);
+#include "ldpc_dec_int.h"
 
 static int fails;
 #define CHECK(cond, ...) do { if (!(cond)) { fails++; printf("FAIL: " __VA_ARGS__); printf("\n"); } } while (0)
@@ -119,7 +114,8 @@ int main(void)
                 struct nr5g_ldpc_dec_cfg cf = {.max_iter = 8, .offset = 3, .n_rx = n_rx};
                 static uint8_t o1[8448], o2[8448];
                 int r2 = ldpc_decode_scalar(g, &cf, n_rx ? n_rx : s.N, w, o2, a, c2v, h1, 16);
-                for (int cap = 16; cap >= 0; cap -= 16) {   /* 16 lanes, then widest */
+                for (int ci = 0; ci < 3; ci++) {   /* 16, 32 lanes, then widest */
+                    int cap = (const int[]){16, 32, 0}[ci];
                     ldpc_simd_width_cap = cap;
                     int r1 = nr5g_ldpc_decode(dec, &s, &cf, w, o1);
                     CHECK(r1 == r2 && !memcmp(o1, o2, s.K), "exact bg%d Z=%d rep%d cap%d it %d/%d",
@@ -166,8 +162,8 @@ int main(void)
             }
     }
 
-    printf("encoder parity %d, packed %d, noiseless %d, simd==scalar %d, rate-match %d: %s\n",
-           nenc, npk, ndec, nexact, nrm, fails ? "FAILED" : "all passed");
+    printf("encoder parity %d, packed %d, noiseless %d, simd==scalar %d (widest W=%d), rate-match %d: %s\n",
+           nenc, npk, ndec, nexact, ldpc_simd_width(384), nrm, fails ? "FAILED" : "all passed");
     nr5g_ldpc_dec_free(dec);
     return fails != 0;
 }
