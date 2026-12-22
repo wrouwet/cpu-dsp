@@ -121,7 +121,23 @@ KN(layer)(const struct KN(row_ctx) *x, int8_t *const *end, const int D, const in
     const uint32_t *st = x->straddle;
     const uint32_t dup = x->dup;
     int8_t *restrict cv = x->c2v;
-    for (int k = 0; k < nk - 1; k++) {
+    int k = 0;
+#ifdef LAYER_ASM
+    /* The assembly kernel loads chunk k+1 before it stores chunk k: with two
+     * chunks the last one's dead lanes would read chunk 0 stale. */
+    if (FAST && LAYER_ASM_OK(D, DEG1) && nk > 2) {
+        LAYER_ASM(D, DEG1)(p, st, cv, ch, h, nk, -Z, off, cmax, x->last_mask);
+        return;
+    }
+    if (FAST && LAYER_ASM_OK(D, DEG1) && nk == 2) {
+        LAYER_ASM(D, DEG1)(p, st, cv, ch, h, 1, -Z, off, cmax, v_dup(-1));
+        k = 1;
+        cv += VW * D;
+        ch += VW;
+        h += VW;
+    }
+#endif
+    for (; k < nk - 1; k++) {
         KN(chunk)(p, end, st[k], dup, ch, h, cv, Z, off, cmax, off, D, DEG1, 0, FAST);
         cv += VW * D;
         ch += VW;
