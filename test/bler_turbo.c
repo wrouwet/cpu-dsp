@@ -1,5 +1,5 @@
 /* LTE turbo BLER, rate 1/3 (all 3K+12 bits), BPSK/AWGN, LLR scale 4.
- * bler_turbo <K> <snr_lo> <snr_hi> <step> <frames> [iterations] */
+ * bler_turbo <K> <snr_lo> <snr_hi> <step> <frames> [iterations] [bits] */
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -21,11 +21,13 @@ int main(int argc, char **argv)
         return 1;
     }
     int K = atoi(argv[1]), frames = atoi(argv[5]), iters = argc > 6 ? atoi(argv[6]) : 6;
+    int bits = argc > 7 ? atoi(argv[7]) : 16;
     double lo = atof(argv[2]), hi = atof(argv[3]), step = atof(argv[4]);
     struct lte_turbo_dec *dec = lte_turbo_dec_new();
+    lte_turbo_dec_set_bits(dec, bits);
     static uint8_t c[6144], d[3 * 6148], o[6144];
     static int8_t w[3 * 6148];
-    printf("# K=%d rate 1/3 iterations=%d frames=%d\n# EsN0_dB  BLER\n", K, iters, frames);
+    printf("# K=%d rate 1/3 iterations=%d bits=%d frames=%d\n# EsN0_dB  BLER\n", K, iters, bits, frames);
     for (double snr = lo; snr <= hi + 1e-9; snr += step) {
         double sigma = sqrt(1.0 / (2 * pow(10, snr / 10)));
         int err = 0;

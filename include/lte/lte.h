@@ -47,6 +47,9 @@ void lte_turbo_rate_recover(const struct lte_rm *rm, const int8_t *e, int8_t *w)
 struct lte_turbo_dec;
 struct lte_turbo_dec *lte_turbo_dec_new(void);
 void lte_turbo_dec_free(struct lte_turbo_dec *d);
+/* Metric precision: 16 (default) or 8 (twice the windows per vector;
+ * inputs are used as LLR/2 clamped to +-31). */
+void lte_turbo_dec_set_bits(struct lte_turbo_dec *d, int bits);
 typedef int (*lte_check_fn)(const uint8_t *c, int K, void *ctx);
 /* w: soft buffer [3][K+4]. Decodes up to max_iter full iterations; stops
  * early when check (if given) passes on the hard decisions. Returns the

@@ -1,7 +1,14 @@
 /* LTE turbo SISO kernel template (max-log-MAP over W parallel windows).
  * Include after defining:
- *   TW          lanes per vector = windows (8 or 16)
- *   tv, t_*     int16 vector type and ops (see lte_turbo_dec.c)
+ *   TW          lanes per vector = windows
+ *   TT          metric type (int16_t or int8_t)
+ *   T_MINV      most negative metric used as -infinity in max (-32767, -127)
+ *   T_LE        extrinsic clamp
+ *   TNORM       normalize state metrics every TNORM steps (8 for int16, 1 for int8)
+ *   T_NARROW    1 for int8: normalize to the largest state (metrics <= 0, so
+ *               only unlikely states saturate) and form the LLR as
+ *               (m0 >> 1) - (m1 >> 1), which cannot saturate
+ *   tv, t_*     vector type and ops (see lte_turbo_dec.c)
  *   TN(x)       name mangling
  * Data are in window-transposed layout: index j*TW + w is step j of
  * window w (bit k = w*M + j). See lte_turbo_dec.c for the model. */
@@ -9,13 +16,13 @@
 /* One constituent decoder pass. A = Ls + La, B = Lp (transposed, M steps).
  * ainit/binit: [TW][8] boundary metrics (in/out, updated for the next
  * iteration). alpha: scratch [(M + 1) * 8 * TW]. Le: extrinsic out. */
-static void TN(siso)(const int16_t *A, const int16_t *B, int M, int16_t *ainit, int16_t *binit,
-                     int16_t *alpha, int16_t *Le)
+static void TN(siso)(const TT *A, const TT *B, int M, TT *ainit, TT *binit,
+                     TT *alpha, TT *Le)
 {
     tv a[8], b[8];
     /* Load boundary metrics: lane w of state s. */
     for (int s = 0; s < 8; s++) {
-        int16_t la[TW], lb[TW];
+        TT la[TW], lb[TW];
         for (int w = 0; w < TW; w++) {
             la[w] = ainit[w * 8 + s];
             lb[w] = binit[w * 8 + s];
@@ -48,8 +55,10 @@ static void TN(siso)(const int16_t *A, const int16_t *B, int M, int16_t *ainit, 
         n[3] = FW(6, 1, 1, 7, 0, 0);
         n[7] = FW(6, 0, 0, 7, 1, 1);
 #undef FW
-        if ((j + 1) % 8 == 0) {
-            tv z = n[0];
+        if ((j + 1) % TNORM == 0) {
+            tv z = T_NARROW ? t_max(t_max(t_max(n[0], n[1]), t_max(n[2], n[3])),
+                                    t_max(t_max(n[4], n[5]), t_max(n[6], n[7])))
+                            : n[0];
             for (int s = 0; s < 8; s++)
                 n[s] = t_qsub(n[s], z);
         }
@@ -62,8 +71,8 @@ static void TN(siso)(const int16_t *A, const int16_t *B, int M, int16_t *ainit, 
     for (int j = M - 1; j >= 0; j--) {
         tv x = t_ld(A + j * TW), y = t_ld(B + j * TW);
         tv g0 = t_qadd(x, y), g1 = t_qsub(x, y);
-        const int16_t *al = alpha + j * 8 * TW;
-        tv m0 = t_dup(-32767), m1 = t_dup(-32767), nb[8];
+        const TT *al = alpha + j * 8 * TW;
+        tv m0 = t_dup(T_MINV), m1 = t_dup(T_MINV), nb[8];
         /* For state s: u = 0 goes to N0 with parity P0, u = 1 to N1 with
          * parity !P0 (verified against the encoder; decode tests catch errors). */
 #define BW(S, N0, P0, N1)                                                                    \
@@ -84,21 +93,24 @@ static void TN(siso)(const int16_t *A, const int16_t *B, int M, int16_t *ainit, 
         BW(6, 7, 0, 3);
         BW(7, 3, 0, 7);
 #undef BW
-        if ((M - j) % 8 == 0) {
-            tv z = nb[0];
+        if ((M - j) % TNORM == 0) {
+            tv z = T_NARROW ? t_max(t_max(t_max(nb[0], nb[1]), t_max(nb[2], nb[3])),
+                                    t_max(t_max(nb[4], nb[5]), t_max(nb[6], nb[7])))
+                            : nb[0];
             for (int s = 0; s < 8; s++)
                 nb[s] = t_qsub(nb[s], z);
         }
         for (int s = 0; s < 8; s++)
             b[s] = nb[s];
-        tv l = t_qsub(t_sra1(t_qsub(m0, m1)), x);
+        tv l = T_NARROW ? t_qsub(t_qsub(t_sra1(m0), t_sra1(m1)), x)
+                        : t_qsub(t_sra1(t_qsub(m0, m1)), x);
         l = t_qsub(l, t_sra2(l));
-        l = t_min(t_max(l, t_dup(-LTE_LE_MAX)), t_dup(LTE_LE_MAX));
+        l = t_min(t_max(l, t_dup(-T_LE)), t_dup(T_LE));
         t_st(Le + j * TW, l);
     }
     /* Boundaries for the next iteration: window w starts where window w-1
      * ended (alpha), ends where window w+1 started (beta). */
-    int16_t ae[8][TW], bs[8][TW];
+    TT ae[8][TW], bs[8][TW];
     for (int s = 0; s < 8; s++) {
         t_st(ae[s], t_qsub(t_ld(alpha + (M * 8 + s) * TW), t_ld(alpha + M * 8 * TW)));
         t_st(bs[s], t_qsub(b[s], b[0]));

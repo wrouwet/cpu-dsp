@@ -21,11 +21,13 @@ int main(int argc, char **argv)
     int iters = argc > 2 ? atoi(argv[2]) : 6;
     if (getenv("CPUFEC_TURBO_W8") && atoi(getenv("CPUFEC_TURBO_W8")))
         lte_turbo_mode = 2;
+    int bits = getenv("CPUFEC_TURBO_BITS") ? atoi(getenv("CPUFEC_TURBO_BITS")) : 16;
     static const int Ks[] = {40, 512, 1024, 2048, 4096, 6144};
     struct lte_turbo_dec *dec = lte_turbo_dec_new();
+    lte_turbo_dec_set_bits(dec, bits);
     static uint8_t c[6144], d[3 * 6148], o[6144];
     static int8_t w[3 * 6148];
-    printf("%d full iterations (%d half)\n%-8s %10s %10s\n", iters, 2 * iters, "K", "us/CB", "Mbps");
+    printf("%d full iterations, %d-bit metrics\n%-8s %10s %10s\n", iters, bits, "K", "us/CB", "Mbps");
     for (unsigned i = 0; i < sizeof Ks / sizeof Ks[0]; i++) {
         int K = Ks[i];
         for (int k = 0; k < K; k++)

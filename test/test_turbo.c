@@ -59,8 +59,12 @@ int main(void)
                 el[j] = e[j] ? -20 : 20;
             lte_turbo_rate_recover(&rm, el, w);
         }
-        int it = lte_turbo_decode(dec, K, w, 8, crc_ok, NULL, out);
-        CHECK(it > 0 && !memcmp(out, c, K), "noiseless K=%d it=%d", K, it);
+        for (int bits = 16; bits >= 8; bits -= 8) {
+            lte_turbo_dec_set_bits(dec, bits);
+            int it = lte_turbo_decode(dec, K, w, 8, crc_ok, NULL, out);
+            CHECK(it > 0 && !memcmp(out, c, K), "noiseless K=%d bits=%d it=%d", K, bits, it);
+        }
+        lte_turbo_dec_set_bits(dec, 16);
         nk++;
     }
 
@@ -80,13 +84,17 @@ int main(void)
                 w[j] = q > 127 ? 127 : q < -127 ? -127 : q;
             }
             static uint8_t o_ref[6144], o_simd[6144];
-            for (int w8 = 0; w8 <= 2; w8 += 2) {
-                lte_turbo_mode = 1 | w8;
-                int r1 = lte_turbo_decode(dec, K, w, 6, NULL, NULL, o_ref);
-                lte_turbo_mode = w8;
-                int r2 = lte_turbo_decode(dec, K, w, 6, NULL, NULL, o_simd);
-                CHECK(r1 == r2 && !memcmp(o_ref, o_simd, K), "simd==ref K=%d rep=%d w8=%d", K, rep, w8);
-            }
+            for (int bits = 16; bits >= 8; bits -= 8)
+                for (int w8 = 0; w8 <= 2; w8 += 2) {
+                    lte_turbo_dec_set_bits(dec, bits);
+                    lte_turbo_mode = 1 | w8;
+                    int r1 = lte_turbo_decode(dec, K, w, 6, NULL, NULL, o_ref);
+                    lte_turbo_mode = w8;
+                    int r2 = lte_turbo_decode(dec, K, w, 6, NULL, NULL, o_simd);
+                    CHECK(r1 == r2 && !memcmp(o_ref, o_simd, K), "simd==ref K=%d rep=%d bits=%d narrow=%d",
+                          K, rep, bits, w8);
+                }
+            lte_turbo_dec_set_bits(dec, 16);
             nex++;
         }
     lte_turbo_mode = 0;
