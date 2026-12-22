@@ -23,7 +23,8 @@
  * final hard decisions confirms before the decoder stops.
  *
  * Kernels: one template (ldpc_kernel.inc), instantiated with W = 16 lanes
- * (NEON, SSE4.1; Z >= 16) and W = 32 (AVX2, chosen at run time; Z >= 32).
+ * (NEON, SSE4.1; Z >= 16) and W = 32 (AVX2, chosen at run time; Z >= 32),
+ * plus a one-vector-per-column kernel for Z < 16 (decode_small).
  *
  * Layout: each degree>1 column is stored at app + col*AST + APP_OFF with 32
  * bytes of scratch on either side. The rotated view of check chunk k is one
@@ -191,6 +192,163 @@ int ldpc_decode_v16(struct nr5g_ldpc_dec *d, const struct ldpc_graph *g,
 {
     return decode_v16(d, g, cfg, n_rx, w, c);
 }
+
+/* ---- Z < 16: the whole column in one vector ------------------------------
+ * Column c lives in lanes 0..Z-1 of the vector at app + c*AST + APP_OFF.
+ * The rotated view of an edge with shift s is one byte shuffle,
+ * lane i = col[(i + s) mod Z]; the update is stored back through the
+ * inverse shuffle (shift Z - s). Lanes Z..15 are dead: their c2v is 0 and
+ * what they write lands in the column's padding. With one chunk per row
+ * this is the scalar model with W >= Z. */
+struct small_row {
+    int8_t *col[LDPC_MAX_ROWDEG];
+    const int8_t *fwd[LDPC_MAX_ROWDEG], *inv[LDPC_MAX_ROWDEG];
+    const int8_t *ch;
+    int8_t *h, *c2v;
+    v16 off, cmax, live;
+};
+
+static inline __attribute__((always_inline)) v16
+small_layer(const struct small_row *x, const int D, const int DEG1)
+{
+    v16 v[LDPC_MAX_ROWDEG + 1], mag[LDPC_MAX_ROWDEG + 1];
+    v16 m1 = v_dup(127), m2 = v_dup(127), S = v_dup(0);
+    int8_t *cv = x->c2v;
+#pragma GCC unroll 20
+    for (int e = 0; e < D + DEG1; e++) {
+        v[e] = e < D ? v_qsub(v_tbl(v_ld(x->col[e]), v_ld(x->fwd[e])), v_ld(cv + 16 * e))
+                     : v_ld(x->ch);
+        mag[e] = v_qabs(v[e]);
+        if (e == 0) {
+            m1 = mag[0];
+            S = v[0];
+        } else {
+            m2 = v_min(m2, v_max(m1, mag[e]));
+            m1 = v_min(m1, mag[e]);
+            S = v_xor(S, v[e]);
+        }
+    }
+    v16 o1 = v_and(v_min(v_uqsub(m1, x->off), x->cmax), x->live);
+    v16 o2 = v_and(v_min(v_uqsub(m2, x->off), x->cmax), x->live);
+    v16 hard = v_dup(0);
+#pragma GCC unroll 20
+    for (int e = 0; e < D + DEG1; e++) {
+        v16 mag_e = D > 10 ? v_qabs(v[e]) : mag[e];
+        v16 mg = v_sel(v_eq(mag_e, m1), o2, o1);
+        v16 sm = v_signmask(v_xor(v[e], S));
+        v16 cvn = v_sub(v_xor(mg, sm), sm);
+        v16 an = v_qadd(v[e], cvn);
+        hard = v_xor(hard, an);
+        if (e < D) {
+            v_st(x->col[e], v_tbl(an, v_ld(x->inv[e])));
+            v_st(cv + 16 * e, cvn);
+        } else {
+            v_st(x->h, an);
+        }
+    }
+    return v_and(hard, x->live);
+}
+
+typedef v16 (*small_fn)(const struct small_row *);
+#define SF(D, G) static v16 small_##D##_##G(const struct small_row *x) { return small_layer(x, D, G); }
+SF(1, 0) SF(2, 0) SF(3, 0) SF(4, 0) SF(5, 0) SF(6, 0) SF(7, 0) SF(8, 0) SF(9, 0) SF(10, 0)
+SF(11, 0) SF(12, 0) SF(13, 0) SF(14, 0) SF(15, 0) SF(16, 0) SF(17, 0) SF(18, 0) SF(19, 0)
+SF(20, 0) SF(1, 1) SF(2, 1) SF(3, 1) SF(4, 1) SF(5, 1) SF(6, 1) SF(7, 1) SF(8, 1) SF(9, 1)
+SF(10, 1)
+#define S0(D) [D] = small_##D##_0
+#define S1(D) [D] = small_##D##_1
+static const small_fn small_tab[2][21] = {
+    {S0(1), S0(2), S0(3), S0(4), S0(5), S0(6), S0(7), S0(8), S0(9), S0(10), S0(11), S0(12),
+     S0(13), S0(14), S0(15), S0(16), S0(17), S0(18), S0(19), S0(20)},
+    {S1(1), S1(2), S1(3), S1(4), S1(5), S1(6), S1(7), S1(8), S1(9), S1(10)},
+};
+#undef S0
+#undef S1
+#undef SF
+
+static int small_ok(const struct ldpc_graph *g)
+{
+    if (g->Z >= 16 || g->fix_row >= 0)
+        return 0;
+    for (int r = 0; r < g->rows; r++)
+        if (g->row[r].dup || g->row[r].d > 20 || (g->row[r].deg1_col >= 0 && g->row[r].d > 10))
+            return 0;
+    return 1;
+}
+
+static int decode_small(struct nr5g_ldpc_dec *d, const struct ldpc_graph *g,
+                        const struct nr5g_ldpc_dec_cfg *cfg, uint32_t n_rx,
+                        const int8_t *w, uint8_t *c)
+{
+    const int Z = g->Z, ast = AST(Z), nrows = rows_used(g, n_rx);
+    int8_t rot[16][16] NR5G_ALIGN(16);           /* rot[s][i] = (i + s) mod Z */
+    for (int s = 0; s < Z; s++)
+        for (int i = 0; i < 16; i++)
+            rot[s][i] = (int8_t)(i < Z ? (i + s) % Z : i);
+    for (int col = 0; col < g->ncore; col++) {
+        int8_t *b = d->app + col * ast + APP_OFF;
+        if (col < g->npunct)
+            memset(b, 0, Z);
+        else
+            memcpy(b, w + (col - g->npunct) * Z, Z);
+    }
+    for (int r = 0; r < nrows; r++) {
+        int col = g->row[r].deg1_col;
+        if (col >= 0)
+            memcpy(d->ch1 + (col - g->ncore) * 16, w + (col - g->npunct) * Z, Z);
+    }
+    size_t nc2v = 0;
+    for (int r = 0; r < nrows; r++)
+        nc2v += g->row[r].d;
+    memset(d->c2v, 0, nc2v * 16);
+
+    struct small_row x;
+    x.off = v_dup(cfg->offset);
+    x.cmax = v_dup(cmax_of(cfg));
+    x.live = v_lanes_below(Z);
+    int it;
+    for (it = 1; it <= cfg->max_iter; it++) {
+        v16 fail = v_dup(0);
+        int8_t *cv = d->c2v;
+        for (int r = 0; r < nrows; r++) {
+            const struct ldpc_row *rw = &g->row[r];
+            const struct ldpc_edge *ed = &g->edge[rw->first];
+            for (int e = 0; e < rw->d; e++) {
+                x.col[e] = d->app + ed[e].col * ast + APP_OFF;
+                x.fwd[e] = rot[ed[e].shift];
+                x.inv[e] = rot[ed[e].shift ? Z - ed[e].shift : 0];
+            }
+            x.ch = rw->deg1_col >= 0 ? d->ch1 + (rw->deg1_col - g->ncore) * 16 : NULL;
+            x.h = rw->deg1_col >= 0 ? d->h1 + (rw->deg1_col - g->ncore) * 16 : NULL;
+            x.c2v = cv;
+            fail = v_or(fail, small_tab[rw->deg1_col >= 0][rw->d](&x));
+            cv += rw->d * 16;
+        }
+        if (cfg->fixed_iter || v_anyneg(fail))
+            continue;
+        /* Full syndrome on the stored values. */
+        int ok = 1;
+        for (int r = 0; r < nrows && ok; r++) {
+            const struct ldpc_row *rw = &g->row[r];
+            const struct ldpc_edge *ed = &g->edge[rw->first];
+            v16 p = rw->deg1_col >= 0 ? v_ld(d->h1 + (rw->deg1_col - g->ncore) * 16) : v_dup(0);
+            for (int e = 0; e < rw->d; e++)
+                p = v_xor(p, v_tbl(v_ld(d->app + ed[e].col * ast + APP_OFF), v_ld(rot[ed[e].shift])));
+            ok = !v_anyneg(v_and(p, x.live));
+        }
+        if (ok)
+            break;
+    }
+    int conv = it <= cfg->max_iter;
+    if (!conv)
+        it = cfg->max_iter;
+    for (int col = 0; col < g->kb; col++) {
+        const int8_t *b = d->app + col * ast + APP_OFF;
+        for (int i = 0; i < Z; i++)
+            c[col * Z + i] = b[i] < 0;
+    }
+    return conv ? it : -it;
+}
 #endif
 
 int ldpc_simd_width_cap;
@@ -216,6 +374,8 @@ int ldpc_decode_graph(struct nr5g_ldpc_dec *d, const struct ldpc_graph *g,
 #if NR5G_SIMD
     if (g->Z >= 16)
         return ldpc_decode_v16(d, g, cfg, n_rx, w, c);
+    if (small_ok(g))
+        return decode_small(d, g, cfg, n_rx, w, c);
 #endif
     return ldpc_decode_scalar(g, cfg, n_rx, w, c, d->app, d->c2v, d->h1, 16);
 }

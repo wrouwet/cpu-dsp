@@ -22,11 +22,17 @@ Per layer, per lane:
 
 ## Vectorisation: intra-frame along Z
 
-Each core column's APP is stored twice (2Z bytes) so the shifted view
-`APP[(k + s) mod Z]` is a single unaligned load at offset s. Z ≥ 16 maps
-cleanly onto 16-lane vectors (tail handled by masking or padding to 16).
-For Z < 16, several code blocks are packed per register (inter-frame), where
-the 16× state growth is harmless.
+Each core column's APP is stored once with scratch on either side; the
+shifted view `APP[(k + s) mod Z]` of a chunk of 16 (or 32) checks is one
+unaligned load, except in the one chunk per edge whose window crosses Z
+("straddle"), which blends two loads and stores twice. The last chunk is
+masked when Z is not a multiple of the width.
+
+For Z < 16 a whole column fits in one vector: the rotation is a single byte
+shuffle (`tbl` on NEON, `pshufb` on x86) and the update is stored back
+through the inverse shuffle. Lanes Z..15 idle, but the 5G codes with Z < 16
+carry at most 330 bits, so that is cheap: 7-42x the scalar decoder, about
+2 us per iteration for BG1 on one x86 core.
 
 Why not inter-frame everywhere: state for one BG1 Z=384 low-rate code block
 is ~10 KB APP + ~100 KB compressed c2v; 16 interleaved code blocks is

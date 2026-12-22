@@ -25,6 +25,7 @@ typedef int8x16_t v16;
 #define v_signmask(a)  vshrq_n_s8(a, 7)
 #define v_anyneg(a)    (vminvq_s8(a) < 0)
 #define v_hard(a)      vreinterpretq_s8_u8(vshrq_n_u8(vreinterpretq_u8_s8(a), 7))
+#define v_tbl(a, idx)  vqtbl1q_s8(a, vreinterpretq_u8_s8(idx))             /* a[idx[i]], idx < 16 */
 static inline v16 v_lanes_below(int n)
 {
     static const int8_t iota[16] = {0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15};
@@ -50,6 +51,7 @@ typedef __m128i v16;
 #define v_signmask(a)  _mm_cmpgt_epi8(_mm_setzero_si128(), a)
 #define v_anyneg(a)    (_mm_movemask_epi8(a) != 0)
 #define v_hard(a)      _mm_and_si128(_mm_cmpgt_epi8(_mm_setzero_si128(), a), _mm_set1_epi8(1))
+#define v_tbl(a, idx)  _mm_shuffle_epi8(a, idx)
 static inline v16 v_lanes_below(int n)
 {
     return _mm_cmpgt_epi8(_mm_set1_epi8(n),
