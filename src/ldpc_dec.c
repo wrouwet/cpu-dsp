@@ -195,12 +195,22 @@ int ldpc_decode_v16(struct nr5g_ldpc_dec *d, const struct ldpc_graph *g,
 
 int ldpc_simd_width_cap;
 
+int ldpc_simd_width(int Z)
+{
+#if defined(__x86_64__) && NR5G_SSE
+    if (Z >= 32 && ldpc_simd_width_cap != 16 && __builtin_cpu_supports("avx2"))
+        return 32;
+#endif
+    (void)Z;
+    return 16;      /* 16-lane SIMD, or the scalar model with W = 16 */
+}
+
 int ldpc_decode_graph(struct nr5g_ldpc_dec *d, const struct ldpc_graph *g,
                       const struct nr5g_ldpc_dec_cfg *cfg, uint32_t n_rx,
                       const int8_t *w, uint8_t *c)
 {
 #if defined(__x86_64__) && NR5G_SSE
-    if (g->Z >= 32 && ldpc_simd_width_cap != 16 && __builtin_cpu_supports("avx2"))
+    if (ldpc_simd_width(g->Z) == 32)
         return ldpc_decode_v32(d, g, cfg, n_rx, w, c);
 #endif
 #if NR5G_SIMD

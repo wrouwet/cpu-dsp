@@ -46,6 +46,8 @@ int ldpc_decode_graph(struct nr5g_ldpc_dec *d, const struct ldpc_graph *g,
 int ldpc_decode_scalar(const struct ldpc_graph *g, const struct nr5g_ldpc_dec_cfg *cfg,
                        uint32_t n_rx, const int8_t *w, uint8_t *c, int8_t *a, int8_t *c2v,
                        int8_t *h1, int W);
+/* Lanes (chunk width W) the decoder will use for this Z. */
+int ldpc_simd_width(int Z);
 /* Test hook: 16 caps the SIMD width at 16 lanes, 0 = widest available. */
 extern int ldpc_simd_width_cap;
 

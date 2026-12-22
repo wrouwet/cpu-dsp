@@ -100,7 +100,7 @@ int main(void)
         struct nr5g_ldpc_dec_cfg cf = {.max_iter = 6, .offset = 2};
         for (int cap = 16; cap >= 0; cap -= 16) {
             ldpc_simd_width_cap = cap;
-            int W = cap == 16 ? 16 : (__builtin_cpu_supports("avx2") ? 32 : 16);
+            int W = ldpc_simd_width(g->Z);
             int r1 = ldpc_decode_graph(ld, g, &cf, c->N, w, o1);
             int r2 = ldpc_decode_scalar(g, &cf, c->N, w, o2, a, c2v, NULL, W);
             CHECK(r1 == r2 && !memcmp(o1, o2, c->K), "simd==scalar S2%s %d/%d N=%u W=%d it %d/%d",
