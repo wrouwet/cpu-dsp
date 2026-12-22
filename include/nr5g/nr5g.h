@@ -59,6 +59,10 @@ void nr5g_ldpc_cb_get(const struct nr5g_ldpc_seg *s, const uint8_t *b, int r, ui
 /* Systematic encoder: c[0..K-1] -> d[0..N-1] (first 2Z columns punctured,
  * filler positions are output as 0). */
 void nr5g_ldpc_encode(const struct nr5g_ldpc_seg *s, const uint8_t *c, uint8_t *d);
+/* Same on packed bits (MSB first, 8 per byte): c[0..K/8), d[0..N/8), both
+ * rounded up to whole bytes; d's padding bits are cleared. About 4-8x faster
+ * than the byte version. */
+void nr5g_ldpc_encode_packed(const struct nr5g_ldpc_seg *s, const uint8_t *c, uint8_t *d);
 
 /* Rate matching parameters for one code block (5.4.2). */
 struct nr5g_ldpc_rm {

@@ -76,7 +76,7 @@ int main(void)
         CHECK(nr5g_crc(t, m, 70 + L) == 0, "crc type %d", t);
     }
 
-    int nenc = 0, ndec = 0, nexact = 0;
+    int nenc = 0, ndec = 0, nexact = 0, npk = 0;
     for (int bg = 1; bg <= 2; bg++)
         for (int zi = 0; zi < NZ; zi++) {
             struct nr5g_ldpc_seg s;
@@ -87,6 +87,15 @@ int main(void)
                 nr5g_ldpc_encode(&s, c, d);
                 CHECK(parity_ok(&s, c, d), "parity bg%d Z=%d", bg, s.Z);
                 nenc++;
+                /* Packed encoder == byte encoder, padding bits cleared. */
+                static uint8_t cp[8448 / 8 + 1], dp[68 * 384 / 8 + 2], dq[68 * 384 / 8 + 2];
+                nr5g_pack(c, cp, s.K);
+                memset(dp, 0xa5, sizeof dp);
+                nr5g_ldpc_encode_packed(&s, cp, dp);
+                nr5g_pack(d, dq, s.N);
+                CHECK(!memcmp(dp, dq, (s.N + 7) / 8) && dp[(s.N + 7) / 8] == 0xa5,
+                      "packed bg%d Z=%d", bg, s.Z);
+                npk++;
             }
             /* Noiseless: punctured columns start at 0, so up to two iterations. */
             for (uint32_t i = 0; i < s.N; i++)
@@ -157,8 +166,8 @@ int main(void)
             }
     }
 
-    printf("encoder parity %d, noiseless %d, simd==scalar %d, rate-match %d: %s\n",
-           nenc, ndec, nexact, nrm, fails ? "FAILED" : "all passed");
+    printf("encoder parity %d, packed %d, noiseless %d, simd==scalar %d, rate-match %d: %s\n",
+           nenc, npk, ndec, nexact, nrm, fails ? "FAILED" : "all passed");
     nr5g_ldpc_dec_free(dec);
     return fails != 0;
 }

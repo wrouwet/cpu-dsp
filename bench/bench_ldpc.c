@@ -7,6 +7,7 @@
  * Table 2 mirrors OCUDU's ldpc_decoder_benchmark (ex-srsRAN): Z=384, code
  * block lengths 24Z/66Z (BG1) and 12Z/50Z (BG2), random +-10 LLRs, fixed
  * iterations (default 6), throughput counted on K = 22Z / 10Z.
+ * Table 3: encoder, bit-per-byte and packed, throughput counted on K.
  */
 #include <math.h>
 #include <stdio.h>
@@ -120,6 +121,37 @@ int main(int argc, char **argv)
             snprintf(name, sizeof name, "BG%d LS=384 cb_len=%u R=%.3f", bg, cb, (double)s.K / cb);
             printf("%-28s %12.1f %10.1f\n", name, us, s.K / us);
         }
+
+    printf("\nEncoder\n%-18s %12s %10s | %12s %10s\n", "case", "us/CB bytes", "Mbps",
+           "us/CB packed", "Mbps");
+    static const int ez[][2] = {{1, 384}, {1, 104}, {1, 15}, {2, 384}, {2, 52}};
+    for (unsigned k = 0; k < sizeof ez / sizeof ez[0]; k++) {
+        struct nr5g_ldpc_seg s;
+        nr5g_ldpc_segment(ez[k][0] == 1 ? 22 * ez[k][1] : 10 * ez[k][1], ez[k][0], &s);
+        static uint8_t cp[8448 / 8], dp[68 * 384 / 8 + 1];
+        for (int i = 0; i < s.K; i++)
+            c[i] = rand() & 1;
+        nr5g_pack(c, cp, s.K);
+        double us[2];
+        for (int packed = 0; packed < 2; packed++) {
+            long n = 0;
+            double t0 = now(), t;
+            do {
+                for (int f = 0; f < 64; f++, n++) {
+                    if (packed)
+                        nr5g_ldpc_encode_packed(&s, cp, dp);
+                    else
+                        nr5g_ldpc_encode(&s, c, d);
+                }
+                t = now() - t0;
+            } while (t < secs);
+            us[packed] = t / n * 1e6;
+        }
+        char name[32];
+        snprintf(name, sizeof name, "BG%d Z=%d", s.bg, s.Z);
+        printf("%-18s %12.2f %10.0f | %12.2f %10.0f\n", name, us[0], s.K / us[0], us[1],
+               s.K / us[1]);
+    }
     free(w);
     nr5g_ldpc_dec_free(dec);
     return 0;
