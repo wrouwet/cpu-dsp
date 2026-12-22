@@ -87,6 +87,7 @@ void nr5g_ldpc_dec_free(struct nr5g_ldpc_dec *d);
 struct nr5g_ldpc_dec_cfg {
     int max_iter;      /* iteration cap */
     int offset;        /* min-sum offset in LLR LSBs */
+    int c2v_max;       /* check-to-variable magnitude clamp, 0 = default */
     uint32_t n_rx;     /* highest soft-buffer index that holds energy + 1
                           (Ncb, or E + k0 for a first transmission); rows whose
                           parity lies beyond it are skipped. 0 = N. */

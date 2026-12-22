@@ -9,7 +9,8 @@
 #include "ldpc_int.h"
 
 int ldpc_decode_scalar(const struct ldpc_graph *g, const struct nr5g_ldpc_dec_cfg *cfg,
-                       uint32_t n_rx, const int8_t *w, uint8_t *c, int8_t *a, int8_t *c2v);
+                       uint32_t n_rx, const int8_t *w, uint8_t *c, int8_t *a, int8_t *c2v,
+                       int8_t *h1);
 
 static int fails;
 #define CHECK(cond, ...) do { if (!(cond)) { fails++; printf("FAIL: " __VA_ARGS__); printf("\n"); } } while (0)
@@ -62,7 +63,7 @@ static const int zlist[] = {2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 
 int main(void)
 {
     static uint8_t c[8448], d[68 * 384], out[8448];
-    static int8_t w[68 * 384 + 64], a[26 * 384], c2v[316 * 384];
+    static int8_t w[68 * 384 + 64], a[26 * 384], c2v[316 * 384], h1[42 * 384];
     struct nr5g_ldpc_dec *dec = nr5g_ldpc_dec_new();
 
     /* CRC sanity: CRC of message + its CRC is zero. */
@@ -108,7 +109,7 @@ int main(void)
                 struct nr5g_ldpc_dec_cfg cf = {.max_iter = 8, .offset = 3, .n_rx = n_rx};
                 static uint8_t o1[8448], o2[8448];
                 int r1 = nr5g_ldpc_decode(dec, &s, &cf, w, o1);
-                int r2 = ldpc_decode_scalar(g, &cf, n_rx ? n_rx : s.N, w, o2, a, c2v);
+                int r2 = ldpc_decode_scalar(g, &cf, n_rx ? n_rx : s.N, w, o2, a, c2v, h1);
                 CHECK(r1 == r2 && !memcmp(o1, o2, s.K), "exact bg%d Z=%d rep%d it %d/%d",
                       bg, s.Z, rep, r1, r2);
                 nexact++;

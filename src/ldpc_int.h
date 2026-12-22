@@ -8,6 +8,7 @@
 #define LDPC_MAX_COLS 68
 #define LDPC_MAX_EDGES 316
 #define LDPC_MAX_ROWDEG 19      /* non-degree-1 edges per row */
+#define NR5G_LDPC_C2V_MAX_DEFAULT 127
 
 struct ldpc_edge {
     uint8_t col;

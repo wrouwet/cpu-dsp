@@ -18,6 +18,11 @@ add_library(nr5g STATIC
   src/ldpc_graph.c src/ldpc_rm.c src/ldpc_enc.c src/ldpc_dec.c)
 target_include_directories(nr5g PUBLIC include PRIVATE src)
 
+find_package(Threads REQUIRED)
+add_executable(bler_ldpc test/bler_ldpc.c)
+target_link_libraries(bler_ldpc nr5g m Threads::Threads)
+target_include_directories(bler_ldpc PRIVATE src)
+
 enable_testing()
 foreach(t test_ldpc test_vectors)
   add_executable(${t} test/${t}.c)
