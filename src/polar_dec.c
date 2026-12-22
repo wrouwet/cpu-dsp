@@ -13,6 +13,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include "nr5g/nr5g.h"
+#include "simd.h"
 
 #define LMAX 32
 #define SMAX 10
@@ -149,6 +150,53 @@ static inline int16_t g_op(int16_t a, int16_t b, uint8_t u)
 {
     int v = u ? b - a : b + a;
     return v > 32767 ? 32767 : v < -32767 ? -32767 : v;
+}
+
+/* o[j] = f(in[j], in[j+h]) and o[j] = g(in[j], in[j+h], u[j]) for j < h;
+ * 8 int16 lanes per step where available (same arithmetic as f_op/g_op:
+ * |-32767..32767| inputs, saturating g). */
+static void f_vec(const int16_t *in, int16_t *o, int h)
+{
+    int j = 0;
+#if NR5G_NEON
+    for (; j + 8 <= h; j += 8) {
+        int16x8_t a = vld1q_s16(in + j), b = vld1q_s16(in + j + h);
+        int16x8_t m = vminq_s16(vabsq_s16(a), vabsq_s16(b));
+        int16x8_t sm = vshrq_n_s16(veorq_s16(a, b), 15);
+        vst1q_s16(o + j, vsubq_s16(veorq_s16(m, sm), sm));
+    }
+#elif NR5G_SSE
+    for (; j + 8 <= h; j += 8) {
+        __m128i a = _mm_loadu_si128((const __m128i *)(in + j)), b = _mm_loadu_si128((const __m128i *)(in + j + h));
+        __m128i m = _mm_min_epi16(_mm_abs_epi16(a), _mm_abs_epi16(b));
+        __m128i sm = _mm_srai_epi16(_mm_xor_si128(a, b), 15);
+        _mm_storeu_si128((__m128i *)(o + j), _mm_sub_epi16(_mm_xor_si128(m, sm), sm));
+    }
+#endif
+    for (; j < h; j++)
+        o[j] = f_op(in[j], in[j + h]);
+}
+
+static void g_vec(const int16_t *in, const uint8_t *u, int16_t *o, int h)
+{
+    int j = 0;
+#if NR5G_NEON
+    for (; j + 8 <= h; j += 8) {
+        int16x8_t a = vld1q_s16(in + j), b = vld1q_s16(in + j + h);
+        int16x8_t mu = vnegq_s16(vreinterpretq_s16_u16(vmovl_u8(vld1_u8(u + j))));
+        int16x8_t r = vqaddq_s16(b, vsubq_s16(veorq_s16(a, mu), mu));
+        vst1q_s16(o + j, vmaxq_s16(r, vdupq_n_s16(-32767)));
+    }
+#elif NR5G_SSE
+    for (; j + 8 <= h; j += 8) {
+        __m128i a = _mm_loadu_si128((const __m128i *)(in + j)), b = _mm_loadu_si128((const __m128i *)(in + j + h));
+        __m128i mu = _mm_sub_epi16(_mm_setzero_si128(), _mm_cvtepu8_epi16(_mm_loadl_epi64((const __m128i *)(u + j))));
+        __m128i r = _mm_adds_epi16(b, _mm_sub_epi16(_mm_xor_si128(a, mu), mu));
+        _mm_storeu_si128((__m128i *)(o + j), _mm_max_epi16(r, _mm_set1_epi16(-32767)));
+    }
+#endif
+    for (; j < h; j++)
+        o[j] = g_op(in[j], in[j + h], u[j]);
 }
 
 static inline int32_t penalty(int16_t llr, int u)
@@ -457,10 +505,7 @@ static void node(struct nr5g_polar_dec *d, int s, int off)
     const int h = 1 << (s - 1);
     for (int a = 0; a < d->nact; a++) {
         int p = d->act[a];
-        const int16_t *in = alpha_r(d, s, p);
-        int16_t *o = alpha_w(d, s - 1, p);
-        for (int j = 0; j < h; j++)
-            o[j] = f_op(in[j], in[j + h]);
+        f_vec(alpha_r(d, s, p), alpha_w(d, s - 1, p), h);
     }
     node(d, s - 1, off);
     for (int a = 0; a < d->nact; a++) {
@@ -468,10 +513,7 @@ static void node(struct nr5g_polar_dec *d, int s, int off)
         const uint8_t *bl = beta_r(d, s - 1, p);
         uint8_t *bs = beta_w(d, s, p, 0);
         memcpy(bs, bl, h);
-        const int16_t *in = alpha_r(d, s, p);
-        int16_t *o = alpha_w(d, s - 1, p);
-        for (int j = 0; j < h; j++)
-            o[j] = g_op(in[j], in[j + h], bs[j]);
+        g_vec(alpha_r(d, s, p), bs, alpha_w(d, s - 1, p), h);
     }
     node(d, s - 1, off + h);
     for (int a = 0; a < d->nact; a++) {

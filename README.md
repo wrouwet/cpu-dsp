@@ -9,9 +9,9 @@ Cortex-A55 first) and x86 (SSE4.1 and AVX2 today, AVX-512 next).
 | 5G NR (TS 38.212) | LDPC BG1/BG2, all 51 Z | yes | int8 layered offset min-sum | **working, verified** |
 | 5G NR | CRC, segmentation, rate matching, HARQ combining | yes | yes | **working, verified** |
 | 5G NR | Polar (PBCH, DCI, UCI incl. PC bits, segmentation) | yes | fast-SSCL (CA-SCL), int16 | **working, verified** |
-| 5G NR | Small block codes (UCI 1-11 bits) | | | planned, [#7](https://github.com/wrouwet/cpu-fec/issues/7) |
-| LTE (TS 36.212) | Turbo: segmentation, QPP, rate matching | yes | windowed max-log-MAP, int16 | **working, verified** |
-| DVB-S2 / DVB-S2X (EN 302 307-1/-2) | LDPC (all 55 codes) + BCH | yes | int8 layered OMS + BCH (BM/Chien) | **working, verified** |
+| 5G NR | Small block codes (UCI 1-11 bits) | yes | ML | **working** |
+| LTE (TS 36.212) | Turbo: segmentation, QPP, rate matching | yes | windowed max-log-MAP, int16 or int8 | **working, verified** |
+| DVB-S2 / DVB-S2X (EN 302 307-1/-2) | LDPC (all 55 codes) + BCH, bit interleaver, VL-SNR shortening/puncturing | yes | int8 layered OMS + BCH (BM/Chien) | **working, verified** |
 
 Contributions from people and AI agents are welcome: see
 [CONTRIBUTING.md](CONTRIBUTING.md), [AGENTS.md](AGENTS.md) and the
@@ -77,17 +77,20 @@ iterations, decoder-only throughput on the same core:
 
 ### LTE turbo decoding
 
-Max-log-MAP over 16 windows (AVX2) or 8 windows (SSE4.1, NEON), int16,
-6 full iterations, `bench/bench_turbo`:
+Max-log-MAP over parallel windows, 6 full iterations, `bench/bench_turbo`.
+The QPP interleaver maps every lane of an interleaved step to one
+de-interleaved row (only the window changes), so interleaving is one byte
+shuffle per row (NEON `tbl`, SSE `pshufb`, AVX2 two `pshufb` + blend).
 
-| K | cpu-fec AVX2 | cpu-fec SSE4.1 |
+| K = 6144 | int16 metrics | int8 metrics (opt-in) |
 |---|---|---|
-| 1024 | 36.5 Mbps | 26.4 Mbps |
-| 6144 | 36.6 Mbps | 27.3 Mbps |
+| AVX2 (16 / 32 windows) | 42.6 Mbps | 60.8 Mbps |
+| SSE4.1 (8 / 16 windows) | 30.0 Mbps | 39.6 Mbps |
 
 AFF3CT's turbo decoder (LTE interleaver, FAST implementation, AVX2
 inter-frame, 6 iterations, scaling 0.75) on K = 6144: 26.7 Mbps with 8-bit
-and 14.9 Mbps with 16-bit arithmetic.
+and 14.9 Mbps with 16-bit arithmetic. int8 costs about 0.15-0.2 dB against
+int16 (normalized to the largest state every step).
 
 ### DVB-S2 / S2X LDPC decoding
 
@@ -104,20 +107,27 @@ and 14.9 Mbps with 16-bit arithmetic.
 
 ### Polar decoding
 
-CA-SCL decode time per block on the same core (`bench/bench_polar`), with
-fast-SSCL special nodes (rate-0, repetition, rate-1, single parity check)
-and a cached code construction:
+Fast-SSCL (rate-0, repetition, rate-1, single parity check nodes), cached
+code construction, SIMD f/g; time per block including CRC check
+(`bench/bench_polar`). OCUDU's SC decoder (rate dematching + decoding)
+timed on the same core with a local harness:
 
-| Case | L=1 (SC) | L=8 |
-|---|---|---|
-| PBCH (K=56, E=864) | 11.6 µs | 35.3 µs |
-| DCI A=40, E=216 | 5.1 µs | 30.3 µs |
-| UCI A=20, E=100 | 2.4 µs | 14.3 µs |
-| UCI A=100, E=300 | 6.9 µs | 55.4 µs |
+| Case | cpu-fec SC | OCUDU SC | cpu-fec CA-SCL L=8 |
+|---|---|---|---|
+| PBCH (K=56, E=864) | 8.4 µs | 12.5 µs | 28.8 µs |
+| DCI A=40, E=216 | 3.6 µs | 8.0 µs | 24.1 µs |
+| UCI A=20, E=100 | 2.1 µs | 4.7 µs | 12.0 µs |
+| UCI A=100, E=300 | 6.0 µs | 14.7 µs | 48.0 µs |
 
-BLER is unchanged by the special nodes. L=8 still has room: SIMD f/g and
-fewer per-path copies are next
-([#3](https://github.com/wrouwet/cpu-fec/issues/3)).
+### Cortex-A55 (model)
+
+Until the hardware arrives, llvm-mca's Cortex-A55 model gives per-step costs
+for the NEON kernels (see docs/design.md). LDPC: about 104 cycles per 16
+checks for a degree-5 row. Turbo: about 18 cycles per bit and half-iteration
+with int16 (8 windows) and about 11 with int8 (16 windows; int8 shifts and
+the interleaver shuffle are single NEON instructions). Rough expectation at
+1.8 GHz, one core: a few tens of Mbps for 10 LDPC iterations, 5-10 Mbps for
+6 turbo iterations. Measurements will replace these.
 
 ## SNR performance
 
