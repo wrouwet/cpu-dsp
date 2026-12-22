@@ -4,6 +4,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include "nr5g/nr5g.h"
+#include "lte/lte.h"
 
 static int fails, total;
 
@@ -89,11 +90,58 @@ static void polar_vectors(const char *dir)
     fclose(f);
 }
 
+/* Sionna emits x_k z_k z'_k per information bit, then the 12 termination
+ * bits. The K triplets are compared bit-exactly; the tail is compared as
+ * TS 36.212 orders it (d0, d1, d2 interleaved per position K..K+3). */
+static void turbo_vectors(const char *dir)
+{
+    char path[512];
+    snprintf(path, sizeof path, "%s/turbo_sionna.txt", dir);
+    FILE *f = fopen(path, "r");
+    if (!f) {
+        printf("FAIL: cannot open %s\n", path);
+        fails++;
+        return;
+    }
+    static char ib[6200], cb[18600];
+    static uint8_t c[6144], d[3 * 6148];
+    unsigned K;
+    while (fscanf(f, "%u %6199s %18599s", &K, ib, cb) == 3) {
+        total++;
+        for (unsigned i = 0; i < K; i++)
+            c[i] = ib[i] - '0';
+        if (lte_turbo_encode(K, c, d)) {
+            printf("FAIL: turbo K=%u encode\n", K);
+            fails++;
+            continue;
+        }
+        unsigned D = K + 4, bad = 0;
+        for (unsigned k = 0; k < K; k++)
+            for (int s = 0; s < 3; s++)
+                bad += d[s * D + k] != cb[3 * k + s] - '0';
+        unsigned tbad = 0;
+        for (unsigned t = 0; t < 4; t++)
+            for (int s = 0; s < 3; s++)
+                tbad += d[s * D + K + t] != cb[3 * K + 3 * t + s] - '0';
+        if (bad || tbad) {
+            printf("FAIL: turbo K=%u: %u main bits, %u tail bits differ\n", K, bad, tbad);
+            printf("  ours tail  :");
+            for (unsigned t = 0; t < 4; t++)
+                for (int s = 0; s < 3; s++)
+                    printf("%d", d[s * D + K + t]);
+            printf("\n  sionna tail: %.12s\n", cb + 3 * K);
+            fails++;
+        }
+    }
+    fclose(f);
+}
+
 int main(int argc, char **argv)
 {
     const char *dir = argc > 1 ? argv[1] : "test/vectors";
     ldpc_vectors(dir);
     polar_vectors(dir);
+    turbo_vectors(dir);
     printf("reference vectors: %d cases, %s\n", total, fails ? "FAILED" : "all bit-exact");
     return fails != 0;
 }

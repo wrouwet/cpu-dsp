@@ -1,0 +1,111 @@
+/* LTE turbo SISO kernel template (max-log-MAP over W parallel windows).
+ * Include after defining:
+ *   TW          lanes per vector = windows (8 or 16)
+ *   tv, t_*     int16 vector type and ops (see lte_turbo_dec.c)
+ *   TN(x)       name mangling
+ * Data are in window-transposed layout: index j*TW + w is step j of
+ * window w (bit k = w*M + j). See lte_turbo_dec.c for the model. */
+
+/* One constituent decoder pass. A = Ls + La, B = Lp (transposed, M steps).
+ * ainit/binit: [TW][8] boundary metrics (in/out, updated for the next
+ * iteration). alpha: scratch [(M + 1) * 8 * TW]. Le: extrinsic out. */
+static void TN(siso)(const int16_t *A, const int16_t *B, int M, int16_t *ainit, int16_t *binit,
+                     int16_t *alpha, int16_t *Le)
+{
+    tv a[8], b[8];
+    /* Load boundary metrics: lane w of state s. */
+    for (int s = 0; s < 8; s++) {
+        int16_t la[TW], lb[TW];
+        for (int w = 0; w < TW; w++) {
+            la[w] = ainit[w * 8 + s];
+            lb[w] = binit[w * 8 + s];
+        }
+        a[s] = t_ld(la);
+        b[s] = t_ld(lb);
+    }
+    /* Forward. */
+    for (int s = 0; s < 8; s++)
+        t_st(alpha + s * TW, a[s]);
+    for (int j = 0; j < M; j++) {
+        tv x = t_ld(A + j * TW), y = t_ld(B + j * TW);
+        tv g0 = t_qadd(x, y), g1 = t_qsub(x, y);
+        tv n[8];
+        /* next[s'] = max over its two predecessors (state, u, parity) of
+         * a[s] + gamma(u, parity); verified against the encoder; decode tests catch errors. */
+#define FW(S1, U1, P1, S2, U2, P2)                                                        \
+        t_max(U1 ? (P1 ? t_qsub(a[S1], g0) : t_qsub(a[S1], g1))                          \
+                 : (P1 ? t_qadd(a[S1], g1) : t_qadd(a[S1], g0)),                         \
+              U2 ? (P2 ? t_qsub(a[S2], g0) : t_qsub(a[S2], g1))                          \
+                 : (P2 ? t_qadd(a[S2], g1) : t_qadd(a[S2], g0)))
+        /* Butterflies: states 2i, 2i+1 feed i and i+4, so each old pair
+         * dies right away (16 vector registers on x86). */
+        n[0] = FW(0, 0, 0, 1, 1, 1);
+        n[4] = FW(0, 1, 1, 1, 0, 0);
+        n[1] = FW(2, 1, 0, 3, 0, 1);
+        n[5] = FW(2, 0, 1, 3, 1, 0);
+        n[2] = FW(4, 0, 1, 5, 1, 0);
+        n[6] = FW(4, 1, 0, 5, 0, 1);
+        n[3] = FW(6, 1, 1, 7, 0, 0);
+        n[7] = FW(6, 0, 0, 7, 1, 1);
+#undef FW
+        if ((j + 1) % 8 == 0) {
+            tv z = n[0];
+            for (int s = 0; s < 8; s++)
+                n[s] = t_qsub(n[s], z);
+        }
+        for (int s = 0; s < 8; s++) {
+            a[s] = n[s];
+            t_st(alpha + ((j + 1) * 8 + s) * TW, a[s]);
+        }
+    }
+    /* Backward with LLRs. */
+    for (int j = M - 1; j >= 0; j--) {
+        tv x = t_ld(A + j * TW), y = t_ld(B + j * TW);
+        tv g0 = t_qadd(x, y), g1 = t_qsub(x, y);
+        const int16_t *al = alpha + j * 8 * TW;
+        tv m0 = t_dup(-32767), m1 = t_dup(-32767), nb[8];
+        /* For state s: u = 0 goes to N0 with parity P0, u = 1 to N1 with
+         * parity !P0 (verified against the encoder; decode tests catch errors). */
+#define BW(S, N0, P0, N1)                                                                    \
+        do {                                                                                 \
+            tv c0 = P0 ? t_qadd(b[N0], g1) : t_qadd(b[N0], g0);                              \
+            tv c1 = P0 ? t_qsub(b[N1], g1) : t_qsub(b[N1], g0);                              \
+            tv as = t_ld(al + S * TW);                                                       \
+            m0 = t_max(m0, t_qadd(as, c0));                                                  \
+            m1 = t_max(m1, t_qadd(as, c1));                                                  \
+            nb[S] = t_max(c0, c1);                                                           \
+        } while (0)
+        BW(0, 0, 0, 4);
+        BW(1, 4, 0, 0);
+        BW(2, 5, 1, 1);
+        BW(3, 1, 1, 5);
+        BW(4, 2, 1, 6);
+        BW(5, 6, 1, 2);
+        BW(6, 7, 0, 3);
+        BW(7, 3, 0, 7);
+#undef BW
+        if ((M - j) % 8 == 0) {
+            tv z = nb[0];
+            for (int s = 0; s < 8; s++)
+                nb[s] = t_qsub(nb[s], z);
+        }
+        for (int s = 0; s < 8; s++)
+            b[s] = nb[s];
+        tv l = t_qsub(t_sra1(t_qsub(m0, m1)), x);
+        l = t_qsub(l, t_sra2(l));
+        l = t_min(t_max(l, t_dup(-LTE_LE_MAX)), t_dup(LTE_LE_MAX));
+        t_st(Le + j * TW, l);
+    }
+    /* Boundaries for the next iteration: window w starts where window w-1
+     * ended (alpha), ends where window w+1 started (beta). */
+    int16_t ae[8][TW], bs[8][TW];
+    for (int s = 0; s < 8; s++) {
+        t_st(ae[s], t_qsub(t_ld(alpha + (M * 8 + s) * TW), t_ld(alpha + M * 8 * TW)));
+        t_st(bs[s], t_qsub(b[s], b[0]));
+    }
+    for (int w = 1; w < TW; w++)
+        for (int s = 0; s < 8; s++) {
+            ainit[w * 8 + s] = ae[s][w - 1];
+            binit[(w - 1) * 8 + s] = bs[s][w];
+        }
+}
