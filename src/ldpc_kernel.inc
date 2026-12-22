@@ -11,6 +11,7 @@ struct KN(row_ctx) {
     int8_t *h;                       /* degree-1 a posteriori out */
     int8_t *c2v;                     /* [k][e][VW] */
     const uint32_t *straddle;        /* per chunk, bit per edge */
+    uint32_t dup;                    /* bit per edge: delta update (weight-2 circulant) */
     int Z, nchunks;
     vec off, cmax, last_mask;
 };
@@ -18,7 +19,7 @@ struct KN(row_ctx) {
 /* One chunk of VW checks; p[] advanced to the next chunk. In a straddle
  * chunk the lanes still inside the column number end[e] - p[e]. */
 static inline __attribute__((always_inline)) vec
-KN(chunk)(int8_t **p, int8_t *const *end, uint32_t st, const int8_t *ch, int8_t *h,
+KN(chunk)(int8_t **p, int8_t *const *end, uint32_t st, uint32_t dup, const int8_t *ch, int8_t *h,
       int8_t *restrict cv, int Z, vec off, vec cmax, vec live,
       const int D, const int DEG1, const int LAST)
 {
@@ -62,7 +63,17 @@ KN(chunk)(int8_t **p, int8_t *const *end, uint32_t st, const int8_t *ch, int8_t 
         vec mg = v_sel(v_eq(mag_e, m1), o2, o1);
         vec sm = v_signmask(v_xor(v[e], S));
         vec cvn = v_sub(v_xor(mg, sm), sm);
-        vec an = v_qadd(v[e], cvn);
+        vec an;
+        if (e < D && __builtin_expect(dup >> e & 1, 0)) {
+            /* Repeated column: add this edge's change to the APP as it is
+             * now, after the row's earlier edges were stored. */
+            vec cur = v_ld(p[e]);
+            if (st >> e & 1)
+                cur = v_sel(v_lanes_below(end[e] - p[e]), cur, v_ld(p[e] - Z));
+            an = v_qadd(cur, v_qsub(cvn, v_ld(cv + VW * e)));
+        } else {
+            an = v_qadd(v[e], cvn);
+        }
         hard = v_xor(hard, an);
         if (e < D) {
             v_st(p[e], an);
@@ -94,29 +105,39 @@ KN(layer)(const struct KN(row_ctx) *x, int8_t *const *end, const int D, const in
     const int8_t *ch = x->ch;
     int8_t *h = x->h;
     const uint32_t *st = x->straddle;
+    const uint32_t dup = x->dup;
     int8_t *restrict cv = x->c2v;
     vec fail = v_dup(0);
     for (int k = 0; k < nk - 1; k++) {
-        fail = v_or(fail, KN(chunk)(p, end, st[k], ch, h, cv, Z, off, cmax, off, D, DEG1, 0));
+        fail = v_or(fail, KN(chunk)(p, end, st[k], dup, ch, h, cv, Z, off, cmax, off, D, DEG1, 0));
         cv += VW * D;
         ch += VW;
         h += VW;
     }
-    return v_or(fail, KN(chunk)(p, end, st[nk - 1], ch, h, cv, Z, off, cmax, x->last_mask,
+    return v_or(fail, KN(chunk)(p, end, st[nk - 1], dup, ch, h, cv, Z, off, cmax, x->last_mask,
                                D, DEG1, 1));
 }
 
 typedef vec (*KN(layer_fn))(const struct KN(row_ctx) *, int8_t *const *);
 #define LF(D, G) static vec KN(layer_##D##_##G)(const struct KN(row_ctx) *x, int8_t *const *end) \
     { return KN(layer)(x, end, D, G); }
-LF(8, 0) LF(10, 0) LF(19, 0)
+#define LF0(D) LF(D, 0)
+LF0(1) LF0(2) LF0(3) LF0(4) LF0(5) LF0(6) LF0(7) LF0(8) LF0(9) LF0(10) LF0(11) LF0(12) LF0(13)
+LF0(14) LF0(15) LF0(16) LF0(17) LF0(18) LF0(19) LF0(20) LF0(21) LF0(22) LF0(23) LF0(24)
+LF0(25) LF0(26) LF0(27) LF0(28) LF0(29) LF0(30) LF0(31) LF0(32)
 LF(1, 1) LF(2, 1) LF(3, 1) LF(4, 1) LF(5, 1) LF(6, 1) LF(7, 1) LF(8, 1) LF(9, 1) LF(10, 1)
+#define E0(D) [D] = KN(layer_##D##_0)
 static const KN(layer_fn) KN(layer_tab)[2][LDPC_MAX_ROWDEG + 1] = {
-    [0] = {[8] = KN(layer_8_0), [10] = KN(layer_10_0), [19] = KN(layer_19_0)},
+    [0] = {E0(1), E0(2), E0(3), E0(4), E0(5), E0(6), E0(7), E0(8), E0(9), E0(10), E0(11),
+           E0(12), E0(13), E0(14), E0(15), E0(16), E0(17), E0(18), E0(19), E0(20), E0(21),
+           E0(22), E0(23), E0(24), E0(25), E0(26), E0(27), E0(28), E0(29), E0(30), E0(31),
+           E0(32)},
     [1] = {[1] = KN(layer_1_1), [2] = KN(layer_2_1), [3] = KN(layer_3_1), [4] = KN(layer_4_1),
            [5] = KN(layer_5_1), [6] = KN(layer_6_1), [7] = KN(layer_7_1), [8] = KN(layer_8_1),
            [9] = KN(layer_9_1), [10] = KN(layer_10_1)},
 };
+#undef E0
+#undef LF0
 #undef LF
 
 /* Full syndrome from the stored APP and degree-1 values. */
@@ -137,6 +158,8 @@ static int KN(syndrome_ok)(const struct nr5g_ldpc_dec *d, const struct ldpc_grap
                 vec a = v_ld(b + q);
                 if (q > Z - VW)
                     a = v_sel(v_lanes_below(Z - q), a, v_ld(b + q - Z));
+                if (k == 0 && r == g->fix_row && e == g->fix_edge)
+                    a = v_sel(v_lanes_below(1), v_dup(0), a);   /* no check 0 */
                 p = v_xor(p, a);
             }
             bad = v_or(bad, k == nk - 1 ? v_and(p, last_mask) : p);
@@ -156,14 +179,15 @@ static int KN(decode)(struct nr5g_ldpc_dec *d, const struct ldpc_graph *g,
     /* APP init; degree-1 channel copy padded to ZPAD. */
     for (int col = 0; col < g->ncore; col++) {
         int8_t *b = d->app + col * ast + APP_OFF;
-        if (col < 2)
+        if (col < g->npunct)
             memset(b, 0, Z);
         else
-            memcpy(b, w + (col - 2) * Z, Z);
+            memcpy(b, w + (col - g->npunct) * Z, Z);
     }
-    for (int r = 4; r < nrows; r++) {
+    for (int r = 0; r < nrows; r++) {
         int col = g->row[r].deg1_col;
-        memcpy(d->ch1 + (col - g->ncore) * zp, w + (col - 2) * Z, Z);
+        if (col >= 0)
+            memcpy(d->ch1 + (col - g->ncore) * zp, w + (col - g->npunct) * Z, Z);
     }
     size_t nc2v = 0;
     for (int r = 0; r < nrows; r++)
@@ -197,7 +221,21 @@ static int KN(decode)(struct nr5g_ldpc_dec *d, const struct ldpc_graph *g,
             x.h = rw->deg1_col >= 0 ? d->h1 + (rw->deg1_col - g->ncore) * zp : NULL;
             x.c2v = cv;
             x.straddle = STRADDLE(g)[r];
-            fail = v_or(fail, KN(layer_tab)[rw->deg1_col >= 0][rw->d](&x, end));
+            x.dup = rw->dup;
+            if (r != g->fix_row) {
+                fail = v_or(fail, KN(layer_tab)[rw->deg1_col >= 0][rw->d](&x, end));
+            } else {
+                /* Edge fix_edge lacks check 0: present v = +127 there, then
+                 * undo the APP and c2v writes of that lane. */
+                const struct ldpc_edge *fe = &ed[g->fix_edge];
+                int8_t *ap = d->app + fe->col * ast + APP_OFF + fe->shift;
+                int8_t save = *ap;
+                *ap = 127;
+                cv[VW * g->fix_edge] = 0;
+                fail = v_or(fail, KN(layer_tab)[rw->deg1_col >= 0][rw->d](&x, end));
+                *ap = save;
+                cv[VW * g->fix_edge] = 0;
+            }
             cv += rw->d * zp;
         }
         if (!cfg->fixed_iter && !v_anyneg(fail) && KN(syndrome_ok)(d, g, nrows, x.last_mask))

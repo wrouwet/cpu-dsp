@@ -85,6 +85,8 @@ static void build(struct ldpc_graph *g, int bg, int Z)
     g->cols = bg == 1 ? NR5G_BG1_COLS : NR5G_BG2_COLS;
     g->kb = bg == 1 ? 22 : 10;
     g->ncore = g->kb + 4;
+    g->npunct = 2;
+    g->fix_row = -1;
     int n = 0;
     for (int r = 0; r < g->rows; r++) {
         struct ldpc_row *rw = &g->row[r];
@@ -109,6 +111,21 @@ static void build(struct ldpc_graph *g, int bg, int Z)
             }
     }
     solve_core(g);
+    ldpc_graph_finish(g);
+}
+
+/* Duplicate masks and straddle tables, for any graph. */
+void ldpc_graph_finish(struct ldpc_graph *g)
+{
+    const int Z = g->Z;
+    for (int r = 0; r < g->rows; r++) {
+        struct ldpc_row *rw = &g->row[r];
+        rw->dup = 0;
+        for (int e = 0; e < rw->d; e++)
+            for (int f = 0; f < e; f++)
+                if (g->edge[rw->first + f].col == g->edge[rw->first + e].col)
+                    rw->dup |= 1u << e;
+    }
     for (int r = 0; r < g->rows; r++)
         for (int e = 0; e < g->row[r].d; e++) {
             int sh = g->edge[g->row[r].first + e].shift;

@@ -11,7 +11,7 @@
 extern int ldpc_simd_width_cap;
 int ldpc_decode_scalar(const struct ldpc_graph *g, const struct nr5g_ldpc_dec_cfg *cfg,
                        uint32_t n_rx, const int8_t *w, uint8_t *c, int8_t *a, int8_t *c2v,
-                       int8_t *h1);
+                       int8_t *h1, int W);
 
 static int fails;
 #define CHECK(cond, ...) do { if (!(cond)) { fails++; printf("FAIL: " __VA_ARGS__); printf("\n"); } } while (0)
@@ -109,7 +109,7 @@ int main(void)
                     memset(w + n_rx, 0, s.N - n_rx);
                 struct nr5g_ldpc_dec_cfg cf = {.max_iter = 8, .offset = 3, .n_rx = n_rx};
                 static uint8_t o1[8448], o2[8448];
-                int r2 = ldpc_decode_scalar(g, &cf, n_rx ? n_rx : s.N, w, o2, a, c2v, h1);
+                int r2 = ldpc_decode_scalar(g, &cf, n_rx ? n_rx : s.N, w, o2, a, c2v, h1, 16);
                 for (int cap = 16; cap >= 0; cap -= 16) {   /* 16 lanes, then widest */
                     ldpc_simd_width_cap = cap;
                     int r1 = nr5g_ldpc_decode(dec, &s, &cf, w, o1);

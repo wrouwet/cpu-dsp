@@ -24,5 +24,8 @@ struct dvb_code {
 extern const struct dvb_code dvb_codes[DVB_NCODES];
 extern const uint32_t dvb_row_off[];
 extern const uint16_t dvb_addr[];
+/* BCH g1(x) per frame (normal, short, medium): the primitive polynomial of
+ * GF(2^m), m = 16, 14, 15. */
+extern const uint32_t dvb_bch_prim[3];
 
 #endif

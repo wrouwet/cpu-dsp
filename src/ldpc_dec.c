@@ -9,6 +9,14 @@
  *   c2v_e = sign(v_e ^ S) * (|v_e| == min1 ? m2 : m1)
  *   a_new = sat(v_e + c2v_e);   check fails if XOR of new hard bits is 1
  *
+ * Edges that repeat a column within a row (weight-2 circulants, DVB-S2)
+ * update by delta instead: a_new = sat(a_current + (c2v_new - c2v_old)),
+ * reading the APP after the row's earlier edges in the same chunk of W
+ * checks were stored. Results then depend on W, so the scalar model takes
+ * W too; without such edges (5G) they do not. A row may lack check 0 on one
+ * edge (DVB staircase): that edge contributes v = +127 there and leaves the
+ * APP and c2v untouched.
+ *
  * cmax keeps a saturated APP (127) from collapsing towards 0 when its own
  * c2v is subtracted. The per-row check is only a pre-filter for stopping:
  * a bit can flip after its row passed, so a full syndrome pass over the
@@ -36,7 +44,7 @@ struct nr5g_ldpc_dec *nr5g_ldpc_dec_new(void)
     struct nr5g_ldpc_dec *d = calloc(1, sizeof *d);
     if (!d)
         return NULL;
-    d->app = aligned_alloc(64, 26 * AST(384));
+    d->app = aligned_alloc(64, LDPC_MAX_COLS * AST(384));
     d->ch1 = aligned_alloc(64, 42 * ZPADW(384, 32) + 64);
     d->h1 = aligned_alloc(64, 42 * ZPADW(384, 32) + 64);
     d->c2v_size = (size_t)LDPC_MAX_EDGES * ZPADW(384, 32);
@@ -77,7 +85,8 @@ static int syndrome_ok_scalar(const struct ldpc_graph *g, int nrows, const int8_
         for (int i = 0; i < Z; i++) {
             int p = rw->deg1_col >= 0 ? h1[(rw->deg1_col - g->ncore) * Z + i] < 0 : 0;
             for (int e = 0; e < rw->d; e++)
-                p ^= a[ed[e].col * Z + (i + ed[e].shift) % Z] < 0;
+                if (!(r == g->fix_row && e == g->fix_edge && i == 0))
+                    p ^= a[ed[e].col * Z + (i + ed[e].shift) % Z] < 0;
             if (p)
                 return 0;
         }
@@ -87,12 +96,12 @@ static int syndrome_ok_scalar(const struct ldpc_graph *g, int nrows, const int8_
 
 int ldpc_decode_scalar(const struct ldpc_graph *g, const struct nr5g_ldpc_dec_cfg *cfg,
                        uint32_t n_rx, const int8_t *w, uint8_t *c, int8_t *a, int8_t *c2v,
-                       int8_t *h1)
+                       int8_t *h1, int W)
 {
     const int cmax = cmax_of(cfg);
     int Z = g->Z, nrows = rows_used(g, n_rx), it;
-    memset(a, 0, 2 * Z);
-    memcpy(a + 2 * Z, w, (size_t)(g->ncore - 2) * Z);
+    memset(a, 0, (size_t)g->npunct * Z);
+    memcpy(a + g->npunct * Z, w, (size_t)(g->ncore - g->npunct) * Z);
     size_t nc2v = 0;
     for (int r = 0; r < nrows; r++)
         nc2v += g->row[r].d;
@@ -103,38 +112,58 @@ int ldpc_decode_scalar(const struct ldpc_graph *g, const struct nr5g_ldpc_dec_cf
         for (int r = 0; r < nrows; r++) {
             const struct ldpc_row *rw = &g->row[r];
             const struct ldpc_edge *ed = &g->edge[rw->first];
-            const int8_t *ch = rw->deg1_col >= 0 ? w + (rw->deg1_col - 2) * Z : NULL;
-            for (int i = 0; i < Z; i++) {
-                int8_t v[LDPC_MAX_ROWDEG + 1];
-                int n = rw->d, m1 = 127, m2 = 127, S = 0;
-                for (int e = 0; e < n; e++)
-                    v[e] = sat8(a[ed[e].col * Z + (i + ed[e].shift) % Z] - cv[e * Z + i]);
-                if (ch)
-                    v[n++] = ch[i];
-                for (int e = 0; e < n; e++) {
-                    int m = abs8(v[e]);
-                    m2 = m < m2 ? (m < m1 ? m1 : m) : m2;
-                    m1 = m < m1 ? m : m1;
-                    S ^= v[e];
-                }
-                int o1 = m1 > cfg->offset ? m1 - cfg->offset : 0;
-                int o2 = m2 > cfg->offset ? m2 - cfg->offset : 0;
-                o1 = o1 < cmax ? o1 : cmax;
-                o2 = o2 < cmax ? o2 : cmax;
-                int hard = 0;
-                for (int e = 0; e < n; e++) {
-                    int mag = abs8(v[e]) == m1 ? o2 : o1;
-                    int cvn = ((v[e] ^ S) & 0x80) ? -mag : mag;
-                    int8_t an = sat8(v[e] + cvn);
-                    hard ^= an < 0;
-                    if (e < rw->d) {
-                        a[ed[e].col * Z + (i + ed[e].shift) % Z] = an;
-                        cv[e * Z + i] = cvn;
-                    } else {
-                        h1[(rw->deg1_col - g->ncore) * Z + i] = an;
+            const int8_t *ch = rw->deg1_col >= 0 ? w + (rw->deg1_col - g->npunct) * Z : NULL;
+            const int fixe = r == g->fix_row ? g->fix_edge : -1;
+            for (int i0 = 0; i0 < Z; i0 += W) {
+                const int nl = Z - i0 < W ? Z - i0 : W;
+                int8_t v[32][LDPC_MAX_ROWDEG + 1];
+                int m1[32], m2[32], S[32];
+                for (int l = 0; l < nl; l++) {
+                    const int i = i0 + l;
+                    int n = rw->d;
+                    m1[l] = m2[l] = 127;
+                    S[l] = 0;
+                    for (int e = 0; e < n; e++)
+                        v[l][e] = e == fixe && i == 0 ? 127
+                                : sat8(a[ed[e].col * Z + (i + ed[e].shift) % Z] - cv[e * Z + i]);
+                    if (ch)
+                        v[l][n++] = ch[i];
+                    for (int e = 0; e < n; e++) {
+                        int m = abs8(v[l][e]);
+                        m2[l] = m < m2[l] ? (m < m1[l] ? m1[l] : m) : m2[l];
+                        m1[l] = m < m1[l] ? m : m1[l];
+                        S[l] ^= v[l][e];
                     }
                 }
-                fail |= hard;
+                int hard[32] = {0};
+                for (int e = 0; e < rw->d + (ch != NULL); e++)
+                    for (int l = 0; l < nl; l++) {
+                        const int i = i0 + l;
+                        int o1 = m1[l] > cfg->offset ? m1[l] - cfg->offset : 0;
+                        int o2 = m2[l] > cfg->offset ? m2[l] - cfg->offset : 0;
+                        o1 = o1 < cmax ? o1 : cmax;
+                        o2 = o2 < cmax ? o2 : cmax;
+                        int mag = abs8(v[l][e]) == m1[l] ? o2 : o1;
+                        int cvn = ((v[l][e] ^ S[l]) & 0x80) ? -mag : mag;
+                        if (e >= rw->d) {
+                            int8_t an = sat8(v[l][e] + cvn);
+                            hard[l] ^= an < 0;
+                            h1[(rw->deg1_col - g->ncore) * Z + i] = an;
+                            continue;
+                        }
+                        int8_t *ap = &a[ed[e].col * Z + (i + ed[e].shift) % Z];
+                        int8_t an = rw->dup >> e & 1 ? sat8(*ap + sat8(cvn - cv[e * Z + i]))
+                                                     : sat8(v[l][e] + cvn);
+                        if (e == fixe && i == 0) {
+                            hard[l] ^= sat8(127 + cvn) < 0;
+                            continue;   /* APP and c2v untouched */
+                        }
+                        hard[l] ^= an < 0;
+                        *ap = an;
+                        cv[e * Z + i] = cvn;
+                    }
+                for (int l = 0; l < nl; l++)
+                    fail |= hard[l];
             }
             cv += rw->d * Z;
         }
@@ -166,11 +195,10 @@ int ldpc_decode_v16(struct nr5g_ldpc_dec *d, const struct ldpc_graph *g,
 
 int ldpc_simd_width_cap;
 
-int nr5g_ldpc_decode(struct nr5g_ldpc_dec *d, const struct nr5g_ldpc_seg *s,
-                     const struct nr5g_ldpc_dec_cfg *cfg, const int8_t *w, uint8_t *c)
+int ldpc_decode_graph(struct nr5g_ldpc_dec *d, const struct ldpc_graph *g,
+                      const struct nr5g_ldpc_dec_cfg *cfg, uint32_t n_rx,
+                      const int8_t *w, uint8_t *c)
 {
-    const struct ldpc_graph *g = ldpc_graph(s->bg, s->Z);
-    uint32_t n_rx = cfg->n_rx ? cfg->n_rx : s->N;
 #if defined(__x86_64__) && NR5G_SSE
     if (g->Z >= 32 && ldpc_simd_width_cap != 16 && __builtin_cpu_supports("avx2"))
         return ldpc_decode_v32(d, g, cfg, n_rx, w, c);
@@ -179,5 +207,12 @@ int nr5g_ldpc_decode(struct nr5g_ldpc_dec *d, const struct nr5g_ldpc_seg *s,
     if (g->Z >= 16)
         return ldpc_decode_v16(d, g, cfg, n_rx, w, c);
 #endif
-    return ldpc_decode_scalar(g, cfg, n_rx, w, c, d->app, d->c2v, d->h1);
+    return ldpc_decode_scalar(g, cfg, n_rx, w, c, d->app, d->c2v, d->h1, 16);
+}
+
+int nr5g_ldpc_decode(struct nr5g_ldpc_dec *d, const struct nr5g_ldpc_seg *s,
+                     const struct nr5g_ldpc_dec_cfg *cfg, const int8_t *w, uint8_t *c)
+{
+    const struct ldpc_graph *g = ldpc_graph(s->bg, s->Z);
+    return ldpc_decode_graph(d, g, cfg, cfg->n_rx ? cfg->n_rx : s->N, w, c);
 }

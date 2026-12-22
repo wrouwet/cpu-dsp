@@ -24,7 +24,8 @@ add_library(nr5g STATIC
   src/bits.c src/crc.c src/tables.c
   src/ldpc_graph.c src/ldpc_rm.c src/ldpc_enc.c src/ldpc_dec.c
   src/polar.c src/polar_dec.c src/polar_ctrl.c
-  src/lte_tables.c src/lte_turbo.c src/lte_turbo_dec.c)
+  src/lte_tables.c src/lte_turbo.c src/lte_turbo_dec.c
+  src/dvb_tables.c src/dvb.c)
 if(CMAKE_SYSTEM_PROCESSOR MATCHES "x86_64|AMD64")
   target_sources(nr5g PRIVATE src/ldpc_dec_avx2.c src/lte_turbo_dec_avx2.c)
   set_source_files_properties(src/ldpc_dec_avx2.c src/lte_turbo_dec_avx2.c
@@ -37,6 +38,8 @@ add_executable(bler_ldpc test/bler_ldpc.c)
 target_link_libraries(bler_ldpc nr5g m Threads::Threads)
 target_include_directories(bler_ldpc PRIVATE src)
 
+add_executable(bench_dvb bench/bench_dvb.c)
+target_link_libraries(bench_dvb nr5g m)
 add_executable(bench_turbo bench/bench_turbo.c)
 target_link_libraries(bench_turbo nr5g m)
 add_executable(bench_polar bench/bench_polar.c)
@@ -44,13 +47,16 @@ target_link_libraries(bench_polar nr5g m)
 add_executable(bench_ldpc bench/bench_ldpc.c)
 target_link_libraries(bench_ldpc nr5g m)
 
+add_executable(bler_dvb test/bler_dvb.c)
+target_link_libraries(bler_dvb nr5g m Threads::Threads)
+target_include_directories(bler_dvb PRIVATE src)
 add_executable(bler_turbo test/bler_turbo.c)
 target_link_libraries(bler_turbo nr5g m)
 add_executable(bler_polar test/bler_polar.c)
 target_link_libraries(bler_polar nr5g m)
 
 enable_testing()
-foreach(t test_ldpc test_vectors test_polar test_turbo)
+foreach(t test_ldpc test_vectors test_polar test_turbo test_dvb)
   add_executable(${t} test/${t}.c)
   target_link_libraries(${t} nr5g m)
   target_include_directories(${t} PRIVATE src)

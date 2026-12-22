@@ -4,10 +4,12 @@
 #include <stdint.h>
 #include "nr5g/nr5g.h"
 
-#define LDPC_MAX_ROWS 46
-#define LDPC_MAX_COLS 68
-#define LDPC_MAX_EDGES 316
-#define LDPC_MAX_ROWDEG 19      /* non-degree-1 edges per row */
+/* Sized for 5G NR (46 x 68, 316 edges) and DVB-S2/S2X (up to 140 row
+ * groups, 180 column groups, row degree 30, Z = 360). */
+#define LDPC_MAX_ROWS 140
+#define LDPC_MAX_COLS 180
+#define LDPC_MAX_EDGES 1024
+#define LDPC_MAX_ROWDEG 32      /* non-degree-1 edges per row */
 #define NR5G_LDPC_C2V_MAX_DEFAULT 31   /* tuned for LLR scale 4 (1 LSB = 0.25), offset 2 */
 
 struct ldpc_edge {
@@ -18,15 +20,20 @@ struct ldpc_edge {
 struct ldpc_row {
     uint16_t first;              /* index of first edge in edges[] */
     uint8_t d;                   /* edges to columns of degree > 1 */
-    int8_t deg1_col;             /* the degree-1 column of this row, or -1 */
+    int16_t deg1_col;            /* the degree-1 column of this row, or -1 */
+    uint32_t dup;                /* bit e: edge e repeats a column of an earlier
+                                    edge of this row (weight-2 circulant) */
 };
 
 struct ldpc_graph {
     uint8_t bg, i_ls;
     uint16_t Z;
     uint8_t rows, cols;
-    uint8_t kb;                  /* information columns: 22 or 10 */
-    uint8_t ncore;               /* columns with degree > 1: kb + 4 */
+    uint8_t kb;                  /* information columns: 22 or 10 (5G), K/Z */
+    uint8_t ncore;               /* columns with degree > 1 (APP columns) */
+    uint8_t npunct;              /* leading columns not transmitted (LLR 0) */
+    int16_t fix_row;             /* row with one missing circulant entry, or -1: */
+    uint8_t fix_edge;            /* its edge lacks check 0 (DVB staircase) */
     struct ldpc_row row[LDPC_MAX_ROWS];
     struct ldpc_edge edge[LDPC_MAX_EDGES];   /* per row: d core edges, then deg-1 edge */
     /* Core parity solution, see ldpc_graph.c. */
@@ -40,6 +47,7 @@ struct ldpc_graph {
 };
 
 const struct ldpc_graph *ldpc_graph(int bg, int Z);
+void ldpc_graph_finish(struct ldpc_graph *g);
 int ldpc_lift_index(int Z);
 
 #endif
