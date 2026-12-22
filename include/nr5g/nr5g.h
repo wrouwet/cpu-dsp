@@ -1,0 +1,102 @@
+/* nr5g: 3GPP TS 38.212 channel coding for Arm Cortex-A55 NEON.
+ *
+ * Conventions
+ *   bits   one bit per byte (0/1), unless a function says "packed"
+ *          (packed = MSB first, 8 bits per byte)
+ *   LLRs   int8_t, positive means bit 0, range -127..127
+ */
+#ifndef NR5G_H
+#define NR5G_H
+
+#include <stddef.h>
+#include <stdint.h>
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+/* ---- CRC (TS 38.212 5.1) ------------------------------------------------ */
+
+enum nr5g_crc_type {
+    NR5G_CRC24A, NR5G_CRC24B, NR5G_CRC24C, NR5G_CRC16, NR5G_CRC11, NR5G_CRC6,
+};
+
+/* CRC of n bits; returns the L parity bits right-aligned. */
+uint32_t nr5g_crc(enum nr5g_crc_type t, const uint8_t *bits, size_t n);
+/* Same over n_bytes packed bytes (n_bytes * 8 bits). */
+uint32_t nr5g_crc_packed(enum nr5g_crc_type t, const uint8_t *bytes, size_t n_bytes);
+/* Append L CRC bits to bits[0..n-1] at bits[n..n+L-1]; returns L. */
+int nr5g_crc_attach(enum nr5g_crc_type t, uint8_t *bits, size_t n);
+int nr5g_crc_len(enum nr5g_crc_type t);
+
+void nr5g_pack(const uint8_t *bits, uint8_t *bytes, size_t nbits);
+void nr5g_unpack(const uint8_t *bytes, uint8_t *bits, size_t nbits);
+
+/* ---- LDPC (TS 38.212 5.2.2, 5.3.2, 5.4.2) ------------------------------- */
+
+/* Base graph selection, TS 38.212 7.2.2 / 6.2.2: A = TB size, R = target code
+ * rate (x1024 as in the MCS tables). */
+int nr5g_ldpc_select_bg(uint32_t A, uint32_t R_x1024);
+
+/* Code block segmentation result (5.2.2). B = TB size + TB CRC length. */
+struct nr5g_ldpc_seg {
+    uint8_t  bg;       /* 1 or 2 */
+    uint16_t Z;        /* lifting size */
+    uint8_t  i_ls;     /* lifting set index */
+    uint16_t C;        /* number of code blocks */
+    uint16_t K;        /* bits per code block incl. CB CRC and filler (22Z / 10Z) */
+    uint16_t K_prime;  /* bits per code block incl. CB CRC, excl. filler */
+    uint16_t F;        /* filler bits per code block = K - K_prime */
+    uint8_t  L;        /* CB CRC length (24 when C > 1, else 0) */
+    uint32_t N;        /* encoded bits per code block (66Z / 50Z) */
+};
+int nr5g_ldpc_segment(uint32_t B, int bg, struct nr5g_ldpc_seg *s);
+
+/* Split TB+CRC bits b[0..B-1] into code block r (K bits: data, CB CRC24B,
+ * filler as 0) at c. */
+void nr5g_ldpc_cb_get(const struct nr5g_ldpc_seg *s, const uint8_t *b, int r, uint8_t *c);
+
+/* Systematic encoder: c[0..K-1] -> d[0..N-1] (first 2Z columns punctured,
+ * filler positions are output as 0). */
+void nr5g_ldpc_encode(const struct nr5g_ldpc_seg *s, const uint8_t *c, uint8_t *d);
+
+/* Rate matching parameters for one code block (5.4.2). */
+struct nr5g_ldpc_rm {
+    uint32_t E;        /* rate-matched length of this code block */
+    uint32_t Ncb;      /* circular buffer length */
+    uint32_t k0;       /* start position for rv */
+    uint8_t  Qm;       /* modulation order */
+};
+/* N_ref = 0 means no limited buffer (Ncb = N). */
+void nr5g_ldpc_rm_params(const struct nr5g_ldpc_seg *s, int rv, uint32_t E,
+                         int Qm, uint32_t N_ref, struct nr5g_ldpc_rm *rm);
+/* Bit selection + bit interleaving: d[0..N-1] -> e[0..E-1]. */
+void nr5g_ldpc_rate_match(const struct nr5g_ldpc_seg *s, const struct nr5g_ldpc_rm *rm,
+                          const uint8_t *d, uint8_t *e);
+/* Inverse: deinterleave LLRs e[0..E-1] and add into soft buffer w[0..N-1]
+ * (saturating; set w to 0 before the first transmission). Filler positions
+ * are set to +127. */
+void nr5g_ldpc_rate_recover(const struct nr5g_ldpc_seg *s, const struct nr5g_ldpc_rm *rm,
+                            const int8_t *e, int8_t *w);
+
+/* Decoder. One context per thread; reusable for any (bg, Z). */
+struct nr5g_ldpc_dec;
+struct nr5g_ldpc_dec *nr5g_ldpc_dec_new(void);
+void nr5g_ldpc_dec_free(struct nr5g_ldpc_dec *d);
+
+struct nr5g_ldpc_dec_cfg {
+    int max_iter;      /* iteration cap */
+    int offset;        /* min-sum offset in LLR LSBs */
+    uint32_t n_rx;     /* highest soft-buffer index that holds energy + 1
+                          (Ncb, or E + k0 for a first transmission); rows whose
+                          parity lies beyond it are skipped. 0 = N. */
+};
+/* Decode soft buffer w[0..N-1] into K hard bits c (filler positions
+ * included). Returns iterations used, negated if parity did not converge. */
+int nr5g_ldpc_decode(struct nr5g_ldpc_dec *d, const struct nr5g_ldpc_seg *s,
+                     const struct nr5g_ldpc_dec_cfg *cfg, const int8_t *w, uint8_t *c);
+
+#ifdef __cplusplus
+}
+#endif
+#endif

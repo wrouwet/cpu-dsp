@@ -1,13 +1,27 @@
 cmake_minimum_required(VERSION 3.16)
-project(nr_ldpc_neon C)
+project(nr5g C)
 
 set(CMAKE_C_STANDARD 11)
 set(CMAKE_C_STANDARD_REQUIRED ON)
 if(NOT CMAKE_BUILD_TYPE)
   set(CMAKE_BUILD_TYPE Release)
 endif()
+set(CMAKE_C_FLAGS_RELEASE "-O3")
 
 if(CMAKE_SYSTEM_PROCESSOR MATCHES "aarch64|arm64")
   add_compile_options(-mcpu=cortex-a55)
 endif()
-add_compile_options(-Wall -Wextra)
+add_compile_options(-Wall -Wextra -Wno-unused-parameter)
+
+add_library(nr5g STATIC
+  src/bits.c src/crc.c src/tables.c
+  src/ldpc_graph.c src/ldpc_rm.c src/ldpc_enc.c src/ldpc_dec.c)
+target_include_directories(nr5g PUBLIC include PRIVATE src)
+
+enable_testing()
+foreach(t test_ldpc test_vectors)
+  add_executable(${t} test/${t}.c)
+  target_link_libraries(${t} nr5g m)
+  target_include_directories(${t} PRIVATE src)
+  add_test(NAME ${t} COMMAND ${t} ${CMAKE_SOURCE_DIR}/test/vectors)
+endforeach()

@@ -1,0 +1,43 @@
+/* Internal: compiled LDPC graph for one (base graph, Z). */
+#ifndef NR5G_LDPC_INT_H
+#define NR5G_LDPC_INT_H
+#include <stdint.h>
+#include "nr5g/nr5g.h"
+
+#define LDPC_MAX_ROWS 46
+#define LDPC_MAX_COLS 68
+#define LDPC_MAX_EDGES 316
+#define LDPC_MAX_ROWDEG 19      /* non-degree-1 edges per row */
+
+struct ldpc_edge {
+    uint8_t col;
+    uint16_t shift;              /* V mod Z: check i touches VN (i + shift) mod Z */
+};
+
+struct ldpc_row {
+    uint16_t first;              /* index of first edge in edges[] */
+    uint8_t d;                   /* edges to columns of degree > 1 */
+    int8_t deg1_col;             /* the degree-1 column of this row, or -1 */
+};
+
+struct ldpc_graph {
+    uint8_t bg, i_ls;
+    uint16_t Z;
+    uint8_t rows, cols;
+    uint8_t kb;                  /* information columns: 22 or 10 */
+    uint8_t ncore;               /* columns with degree > 1: kb + 4 */
+    struct ldpc_row row[LDPC_MAX_ROWS];
+    struct ldpc_edge edge[LDPC_MAX_EDGES];   /* per row: d core edges, then deg-1 edge */
+    /* Core parity solution, see ldpc_graph.c. */
+    uint16_t p0_shift;           /* sum of rows 0..3 = rot(p_kb, p0_shift) */
+    uint8_t solve_row[3], solve_col[3];
+    /* Decoder, Z >= 16: bit e of straddle[r][k] is set when the 16-lane
+     * window of edge e in check chunk k reaches the end of its column,
+     * i.e. (shift + 16k) mod Z >= Z - 16; the next chunk wraps to 0. */
+    uint32_t straddle[LDPC_MAX_ROWS][24];
+};
+
+const struct ldpc_graph *ldpc_graph(int bg, int Z);
+int ldpc_lift_index(int Z);
+
+#endif
