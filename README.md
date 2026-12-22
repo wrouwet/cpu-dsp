@@ -122,8 +122,8 @@ timed on the same core with a local harness:
 ### Cortex-A55 (model)
 
 Until the hardware arrives, llvm-mca's Cortex-A55 model gives per-step costs
-for the NEON kernels (see docs/design.md). LDPC: about 104 cycles per 16
-checks for a degree-5 row. Turbo: about 18 cycles per bit and half-iteration
+for the NEON kernels (see docs/design.md). LDPC: about 65 cycles per 16
+checks for a degree-5 row (generated assembly, tools/gen_ldpc_a55.py). Turbo: about 18 cycles per bit and half-iteration
 with int16 (8 windows) and about 11 with int8 (16 windows; int8 shifts and
 the interleaver shuffle are single NEON instructions). Rough expectation at
 1.8 GHz, one core: a few tens of Mbps for 10 LDPC iterations, 5-10 Mbps for
@@ -200,9 +200,9 @@ point, against the ideal quasi-error-free Es/N0 of EN 302 307-1 Table 13
   they stay as read-only channel LLRs. Rows whose parity was never
   transmitted are skipped, which at high code rate leaves only the 4 core
   rows.
-- **Cheap, safe early termination.** A per-row parity check runs inside the
-  layer pass. When it passes, one full syndrome pass confirms before the
-  decoder stops.
+- **Cheap, safe early termination.** A full syndrome pass after each
+  iteration, stopping at the first failing chunk; the kernels spend nothing
+  on it.
 - **Saturation control.** Check-node messages are clamped (31 at the
   recommended LLR scale), so saturated values can't collapse.
 
