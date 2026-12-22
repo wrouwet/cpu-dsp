@@ -8,10 +8,10 @@ Cortex-A55 first) and x86 (SSE4.1 and AVX2 today, AVX-512 next).
 |---|---|---|---|---|
 | 5G NR (TS 38.212) | LDPC BG1/BG2, all 51 Z | yes | int8 layered offset min-sum | **working, verified** |
 | 5G NR | CRC, segmentation, rate matching, HARQ combining | yes | yes | **working, verified** |
-| 5G NR | Polar (PBCH, DCI, UCI incl. PC bits, segmentation) | yes | CA-SCL, int16 | **working, verified**; speed work open, [#3](https://github.com/wrouwet/cpu-fec/issues/3) |
+| 5G NR | Polar (PBCH, DCI, UCI incl. PC bits, segmentation) | yes | fast-SSCL (CA-SCL), int16 | **working, verified** |
 | 5G NR | Small block codes (UCI 1-11 bits) | | | planned, [#7](https://github.com/wrouwet/cpu-fec/issues/7) |
-| LTE (TS 36.212) | Turbo | | | planned, [#1](https://github.com/wrouwet/cpu-fec/issues/1) |
-| DVB-S2 / DVB-S2X (EN 302 307) | LDPC + BCH | | | planned, [#2](https://github.com/wrouwet/cpu-fec/issues/2) |
+| LTE (TS 36.212) | Turbo: segmentation, QPP, rate matching | yes | windowed max-log-MAP, int16 | **working, verified** |
+| DVB-S2 / DVB-S2X (EN 302 307-1/-2) | LDPC (all 55 codes) + BCH | yes | int8 layered OMS + BCH (BM/Chien) | **working, verified** |
 
 Contributions from people and AI agents are welcome: see
 [CONTRIBUTING.md](CONTRIBUTING.md), [AGENTS.md](AGENTS.md) and the
@@ -66,6 +66,42 @@ commit 04251f9; AFF3CT 4.8.0-3-g8980061. OpenAirInterface is still to do
 ([#6](https://github.com/wrouwet/cpu-fec/issues/6)). Cortex-A55 numbers come
 once the code runs on hardware (qemu checks correctness only).
 
+**AFF3CT on DVB-S2** (the five matrices it ships), same settings, 10 fixed
+iterations, decoder-only throughput on the same core:
+
+| DVB-S2 normal frame | cpu-fec AVX2 | AFF3CT AVX2 (16-bit inter-frame) | Ratio |
+|---|---|---|---|
+| rate 1/2 | 96.1 Mbps | 31.1 Mbps | 3.1× |
+| rate 3/4 | 133.0 Mbps | 48.6 Mbps | 2.7× |
+| rate 9/10 | 191.7 Mbps | 62.0 Mbps | 3.1× |
+
+### LTE turbo decoding
+
+Max-log-MAP over 16 windows (AVX2) or 8 windows (SSE4.1, NEON), int16,
+6 full iterations, `bench/bench_turbo`:
+
+| K | cpu-fec AVX2 | cpu-fec SSE4.1 |
+|---|---|---|
+| 1024 | 36.5 Mbps | 26.4 Mbps |
+| 6144 | 36.6 Mbps | 27.3 Mbps |
+
+AFF3CT's turbo decoder (LTE interleaver, FAST implementation, AVX2
+inter-frame, 6 iterations, scaling 0.75) on K = 6144: 26.7 Mbps with 8-bit
+and 14.9 Mbps with 16-bit arithmetic.
+
+### DVB-S2 / S2X LDPC decoding
+
+10 fixed iterations, information bits K per second, `bench/bench_dvb`:
+
+| Code | AVX2 |
+|---|---|
+| S2 1/2, normal | 96.1 Mbps |
+| S2 3/4, normal | 133.0 Mbps |
+| S2 9/10, normal | 191.7 Mbps |
+| S2 1/2, short | 100.7 Mbps |
+| S2X 13/45, normal | 58.0 Mbps |
+| S2X 154/180, normal | 122.9 Mbps |
+
 ### Polar decoding
 
 CA-SCL decode time per block on the same core (`bench/bench_polar`), with
@@ -115,6 +151,29 @@ statistical noise:
 | -2.5 | 0.0040 | 0.0065 |
 | -2.0 | 0.00075 | 0.0010 |
 
+**LTE turbo**: windowed int16 max-log-MAP with extrinsic scaling 0.75,
+K = 1024, rate 1/3, 6 iterations, BPSK/AWGN, against Sionna's float
+decoders on the same code:
+
+| Es/N0 (dB) | cpu-fec | Sionna max-log | Sionna log-MAP |
+|---|---|---|---|
+| -4.2 | 0.318 | 0.531 | 0.076 |
+| -4.0 | 0.094 | 0.218 | 0.018 |
+| -3.8 | 0.012 | 0.061 | 0.002 |
+| -3.6 | 0.0015 | 0.0055 | 0 |
+
+About 0.15 dB better than plain max-log and 0.2 dB from exact log-MAP.
+
+**DVB-S2**: full chain (BCH + LDPC), QPSK, 30 iterations, 200 frames per
+point, against the ideal quasi-error-free Es/N0 of EN 302 307-1 Table 13
+(computed with 50 iterations):
+
+| QPSK code (normal) | Table 13 QEF | cpu-fec: 0/200 frame errors at |
+|---|---|---|
+| 1/2 | 1.00 dB | 1.00 dB |
+| 3/4 | 4.03 dB | 4.10 dB (FER 0.005 at 4.00) |
+| 9/10 | 6.42 dB | 6.40 dB |
+
 ## How the LDPC decoder is fast
 
 - **16 or 32 checks per vector, int8.** Vectorised along the lifting size Z,
@@ -142,7 +201,17 @@ Tests require them to be bit-exact.
 
 ## Verification
 
-- 3GPP tables are generated from the TS 38.212 .docx (`tools/gen_tables.py`).
+- 3GPP tables are generated from the TS 38.212 and TS 36.212 .docx files
+  (`tools/gen_tables.py`, `tools/gen_lte_tables.py`); equation text is
+  recovered from the embedded WMF images (`tools/docx_text.py`).
+- DVB-S2/S2X tables are generated from the ETSI PDFs
+  (`tools/gen_dvb_tables.py`): every table must split into exactly K/360
+  rows, addresses below N-K, BCH Kbch = Nbch - m t. The five DVB-S2
+  matrices AFF3CT ships are reproduced edge for edge
+  (`tools/check_dvb_vs_alist.py`).
+- LTE turbo encoder matches Sionna bit-exactly including the tail bits
+  (12 block sizes); turbo SIMD kernels are bit-exact with the scalar
+  reference.
 - Encoder output satisfies H·c = 0 for all 102 (BG, Z), checked against the
   spec table directly.
 - LDPC encoder and rate matching match NVIDIA Sionna bit-exactly
