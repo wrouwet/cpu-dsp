@@ -14,6 +14,12 @@ AVX-512BW).
 | LTE (TS 36.212) | Turbo: segmentation, QPP, rate matching | yes | windowed max-log-MAP, int16 or int8 | **working, verified** |
 | DVB-S2 / DVB-S2X (EN 302 307-1/-2) | LDPC (all 55 codes) + BCH, bit interleaver, VL-SNR shortening/puncturing | yes | int8 layered OMS + BCH (BM/Chien) | **working, verified** |
 
+**Using it in a stack:** a plain C API (`nr5g/nr5g.h`, `lte/lte.h`,
+`dvb/dvb.h`); SIMD and assembly kernels are picked at run time and give
+identical results everywhere. Installs as a CMake package (`cpufec::nr5g`)
+and pkg-config module. See the [integration guide](docs/api.md) and
+[examples/nr_chains.c](examples/nr_chains.c).
+
 Contributions from people and AI agents are welcome: see
 [CONTRIBUTING.md](CONTRIBUTING.md), [AGENTS.md](AGENTS.md) and the
 [issues](https://github.com/wrouwet/cpu-fec/issues).
@@ -289,6 +295,7 @@ Tests require them to be bit-exact.
 ## Build
 
 ```
+cmake -B build && cmake --build build && cmake --install build --prefix /opt/cpufec   # library + CMake package
 cmake -B build && cmake --build build && ctest --test-dir build        # x86, portable (SSE4.2 + run-time AVX2/AVX-512)
 cmake -B build-native -DCPUFEC_NATIVE=ON                               # x86 tuned for this machine (benchmarks)
 cmake -B build-a64 -DCMAKE_TOOLCHAIN_FILE=cmake/aarch64-linux-gnu.cmake

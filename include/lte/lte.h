@@ -12,6 +12,9 @@
 #ifdef __cplusplus
 extern "C" {
 #endif
+#if defined(__GNUC__)
+#pragma GCC visibility push(default)   /* the library builds with -fvisibility=hidden */
+#endif
 
 /* Code block segmentation (5.1.2). B = TB size + 24 (CRC24A). */
 struct lte_seg {
@@ -57,6 +60,9 @@ typedef int (*lte_check_fn)(const uint8_t *c, int K, void *ctx);
 int lte_turbo_decode(struct lte_turbo_dec *d, int K, const int8_t *w, int max_iter,
                      lte_check_fn check, void *ctx, uint8_t *c);
 
+#if defined(__GNUC__)
+#pragma GCC visibility pop
+#endif
 #ifdef __cplusplus
 }
 #endif

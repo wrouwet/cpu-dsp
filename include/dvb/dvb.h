@@ -15,6 +15,9 @@
 #ifdef __cplusplus
 extern "C" {
 #endif
+#if defined(__GNUC__)
+#pragma GCC visibility push(default)   /* the library builds with -fvisibility=hidden */
+#endif
 
 /* std: 1 = DVB-S2, 2 = DVB-S2X; frame: 0 normal, 1 short, 2 medium.
  * Returns NULL if the code does not exist. */
@@ -61,6 +64,9 @@ void dvb_vlsnr_encode(const struct dvb_vlsnr_info *vi, const uint8_t *m, uint8_t
 int dvb_vlsnr_decode(struct dvb_ldpc_dec *d, const struct dvb_vlsnr_info *vi,
                      const struct nr5g_ldpc_dec_cfg *cfg, const int8_t *llr, uint8_t *m);
 
+#if defined(__GNUC__)
+#pragma GCC visibility pop
+#endif
 #ifdef __cplusplus
 }
 #endif

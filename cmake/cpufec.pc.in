@@ -1,0 +1,10 @@
+prefix=${pcfiledir}/../..
+libdir=${prefix}/@CMAKE_INSTALL_LIBDIR@
+includedir=${prefix}/@CMAKE_INSTALL_INCLUDEDIR@
+
+Name: cpufec
+Description: 5G NR, LTE and DVB-S2 channel coding (LDPC, polar, turbo, BCH) for Arm and x86
+Version: @PROJECT_VERSION@
+Libs: -L${libdir} -lnr5g
+Libs.private: -lm
+Cflags: -I${includedir}

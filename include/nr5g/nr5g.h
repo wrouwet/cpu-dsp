@@ -1,8 +1,11 @@
 /* nr5g: 3GPP TS 38.212 channel coding for Arm Cortex-A55 NEON.
  *
  * Conventions
- *   bits   one bit per byte (0/1), unless a function says "packed"
- *          (packed = MSB first, 8 bits per byte)
+ *   bits   one bit per byte, unless a function says "packed" (packed = MSB
+ *          first, 8 bits per byte). Each byte must be exactly 0 or 1.
+ *   API    every function here is plain C and selects its SIMD/assembly
+ *          kernels at run time; results are identical on every target.
+ *          Decoder contexts: one per thread. See docs/api.md.
  *   LLRs   int8_t, positive means bit 0, range -127..127
  */
 #ifndef NR5G_H
@@ -13,6 +16,9 @@
 
 #ifdef __cplusplus
 extern "C" {
+#endif
+#if defined(__GNUC__)
+#pragma GCC visibility push(default)   /* the library builds with -fvisibility=hidden */
 #endif
 
 /* ---- CRC (TS 38.212 5.1) ------------------------------------------------ */
@@ -166,6 +172,9 @@ int nr5g_uci_small_encode(const uint8_t *a, int A, int Qm, int E, uint8_t *f);
  * as the position before it (the caller resolves scrambling). */
 int nr5g_uci_small_decode(const int8_t *llr, int A, int Qm, int E, uint8_t *a);
 
+#if defined(__GNUC__)
+#pragma GCC visibility pop
+#endif
 #ifdef __cplusplus
 }
 #endif

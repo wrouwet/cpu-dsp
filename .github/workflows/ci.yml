@@ -14,6 +14,13 @@ jobs:
           cmake -B build -DCPUFEC_NATIVE=OFF
           cmake --build build -j
           ctest --test-dir build --output-on-failure
+      - name: install, then build the example against the installed package
+        run: |
+          cmake --install build --prefix $PWD/inst
+          cmake -S examples -B build-ex -DCMAKE_PREFIX_PATH=$PWD/inst
+          cmake --build build-ex
+          build-ex/nr_chains
+          nm -g --defined-only inst/lib/libnr5g.a | awk 'NF==3{print $3}' | grep -vE '^(nr5g_|lte_|dvb_)' && exit 1 || echo "only API symbols exported"
       - name: scalar build and test
         run: |
           cmake -B build-scalar -DCPUFEC_NATIVE=OFF -DCMAKE_C_FLAGS=-DNR5G_NO_SIMD

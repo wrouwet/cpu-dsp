@@ -2,6 +2,9 @@
 #ifndef LTE_TABLES_H
 #define LTE_TABLES_H
 #include <stdint.h>
+#if defined(__GNUC__)
+#pragma GCC visibility push(default)   /* the library builds with -fvisibility=hidden */
+#endif
 
 #define LTE_TURBO_NK 188
 /* Table 5.1.3-3: block size K and QPP coefficients f1, f2. */
@@ -10,4 +13,7 @@ extern const struct lte_qpp lte_qpp_tab[LTE_TURBO_NK];
 /* Table 5.1.4-1: sub-block interleaver inter-column permutation. */
 extern const uint8_t lte_subblock_pi[32];
 
+#if defined(__GNUC__)
+#pragma GCC visibility pop
+#endif
 #endif

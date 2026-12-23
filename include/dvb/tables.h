@@ -2,6 +2,9 @@
 #ifndef DVB_TABLES_H
 #define DVB_TABLES_H
 #include <stdint.h>
+#if defined(__GNUC__)
+#pragma GCC visibility push(default)   /* the library builds with -fvisibility=hidden */
+#endif
 
 #define DVB_NCODES 55
 
@@ -40,4 +43,7 @@ extern const struct dvb_bil dvb_bil_tab[DVB_NBIL];
 struct dvb_vlsnr { const char *modcod; uint16_t Xs, P, Xp; };
 extern const struct dvb_vlsnr dvb_vlsnr_tab[DVB_NVLSNR];
 
+#if defined(__GNUC__)
+#pragma GCC visibility pop
+#endif
 #endif
