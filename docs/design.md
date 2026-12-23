@@ -130,9 +130,9 @@ scheduling plus simulated annealing against that model. Cycles per chunk:
 
 | Row | fca11f0 clang | fca11f0 gcc | generated |
 |---|---|---|---|
-| degree 4 + degree-1 | 131 | 143 | 65 |
+| degree 4 + degree-1 | 131 | 143 | 64 |
 | degree 8 + degree-1 | 237 | 257 | 121 |
-| degree 19 | 667 | 611 | 270 |
+| degree 19 | 667 | 611 | 266 |
 
 The q-form op count of the degree 4 + 1 chunk is 63 (6 of them shifts), so
 about 60 cycles is the floor of this arithmetic. Whether real silicon

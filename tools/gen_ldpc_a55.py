@@ -41,6 +41,7 @@ DEBUG = False
 LOOPPRIO = True
 SLACK = 0
 SEARCH = int(os.environ.get("GEN_SEARCH", 300))   # annealing steps per instruction
+ROUNDS = 2
 
 
 class Op:
@@ -79,13 +80,15 @@ def vop(b, mn, d, *srcs):
     return b.add(Op(mn, fmt, [d], list(srcs)))
 
 
-def build_chunk_ops(b, D, G, do_p2, do_p1, keep_mag, W=99, K=0, live_off=0):
+def build_chunk_ops(b, D, G, do_p2, do_p1, keep_mag, W=99, K=0, live_off=0,
+                    sp='p', np='q', movback=True):
     """Emit ops finishing chunk k (phase 2) and/or starting chunk k+1 (phase 1).
-    Loop-carried values: V<e>, M<e> (|v|, if keep_mag), m1, m2, S. The first K
-    edges compute their next pointer into q<e>, so their next loads need not
-    wait for this chunk's stores; the others step p<e> in place.
-    Offsets: stores at [p, xs] (16k), loads at [p, xl] (16(k+1); 0 in the
-    prologue); c2v of chunk k at cv."""
+    Loop-carried values: V<e>, M<e> (|v|, if keep_mag), m1, m2, S.
+    Pointers: chunk k is stored through <sp><e>; the first K edges write the
+    next pointer to <np><e>, so their next loads need not wait for this
+    chunk's stores (movback: copy it back to p<e> at the end); the others
+    step p<e> in place. Offsets: stores at [ptr, xs] (16k), loads at
+    [ptr, xl] (16(k+1); 0 in the prologue); c2v of chunk k at cv."""
     E = D + G
     uses_old = {}    # loop-carried value -> ops reading the old instance
 
@@ -93,22 +96,26 @@ def build_chunk_ops(b, D, G, do_p2, do_p1, keep_mag, W=99, K=0, live_off=0):
         for v in vals:
             uses_old.setdefault(v, []).append(op)
 
+    def sptr(e):
+        return (sp if e < K else 'p') + str(e)
+
     tail = []        # ops that must follow phase 1 in list order (redefinitions)
+    first, last = [], []
     if do_p2:
-        o1 = vop(b, 'uqsub', 'o1a', 'm1', 'off'); use(o1, 'm1')
-        o2 = vop(b, 'uqsub', 'o2a', 'm2', 'off'); use(o2, 'm2')
+        m1, m2, S = 'm1', 'm2', 'S'
+        o1 = vop(b, 'uqsub', 'o1a', m1, 'off'); use(o1, m1)
+        o2 = vop(b, 'uqsub', 'o2a', m2, 'off'); use(o2, m2)
         vop(b, 'smin', 'o1b', 'o1a', 'cmax')
         vop(b, 'smin', 'o2b', 'o2a', 'cmax')
         if not do_p1:   # last chunk of the call: lanes past Z get c2v = 0
             b.add(Op('ldr', 'ldr\tq{d0n}, [sp, #%d]' % live_off, ['live'], [], lat=3, ld=1))
             vop(b, 'and', 'o1m', 'o1b', 'live')
             vop(b, 'and', 'o2m', 'o2b', 'live')
-        sS = vop(b, 'sshr', 'sS', 'S'); use(sS, 'S')
+        sS = vop(b, 'sshr', 'sS', S); use(sS, S)
         vop(b, 'eor', 'o1c', 'o1m' if not do_p1 else 'o1b', 'sS')
         vop(b, 'eor', 'o2c', 'o2m' if not do_p1 else 'o2b', 'sS')
         vop(b, 'sub', 'P1', 'o1c', 'sS')
         vop(b, 'sub', 'P2', 'o2c', 'sS')
-        first, last = [], []
         for e in range(E):
             first.append(len(b.ops))
             ve = 'V%d' % e
@@ -117,11 +124,12 @@ def build_chunk_ops(b, D, G, do_p2, do_p1, keep_mag, W=99, K=0, live_off=0):
             else:
                 me = 'MG%d' % e
                 use(vop(b, 'sqabs', me, ve), ve)
-            q = vop(b, 'cmeq', 'eq%d' % e, me, 'm1'); use(q, 'm1')
+            q = vop(b, 'cmeq', 'eq%d' % e, me, m1); use(q, m1)
             if keep_mag:
                 use(q, me)
             # bsl: eq ? P2 : P1, result in the eq register
-            sel = Op('bsl', 'bsl\t{d0}.16b, {s1}.16b, {s2}.16b', ['sel%d' % e], ['eq%d' % e, 'P2', 'P1'])
+            sel = Op('bsl', 'bsl\t{d0}.16b, {s1}.16b, {s2}.16b', ['sel%d' % e],
+                     ['eq%d' % e, 'P2', 'P1'])
             sel.tied = True
             b.add(sel)
             sm = vop(b, 'sshr', 'sm%d' % e, ve); use(sm, ve)
@@ -129,9 +137,9 @@ def build_chunk_ops(b, D, G, do_p2, do_p1, keep_mag, W=99, K=0, live_off=0):
             vop(b, 'sub', 'cvn%d' % e, 'x%d' % e, 'sm%d' % e)
             an = vop(b, 'sqadd', 'an%d' % e, ve, 'cvn%d' % e); use(an, ve)
             if e < D:
-                s1 = b.add(Op('str', 'str\tq{s0n}, [{s1}, {s2}]', [], ['an%d' % e, 'p%d' % e, 'xs'],
+                s1 = b.add(Op('str', 'str\tq{s0n}, [{s1}, {s2}]', [], ['an%d' % e, sptr(e), 'xs'],
                               lat=1, st=1, ooo=True))
-                use(s1, 'p%d' % e, 'xs')
+                use(s1, sptr(e), 'xs')
                 s2 = b.add(Op('str', 'str\tq{s0n}, [{s1}, #%d]' % (16 * e), [], ['cvn%d' % e, 'cv'],
                               lat=1, st=1, ooo=True))
                 use(s2, 'cv')
@@ -144,30 +152,30 @@ def build_chunk_ops(b, D, G, do_p2, do_p1, keep_mag, W=99, K=0, live_off=0):
                 b.ops[first[e]].after.add(last[e - W])
         # pointer step: p_e -= Z after the chunk where its window reached Z
         w = b.add(Op('ldr', 'ldr\t{d0w}, [{s0}]', ['wst'], ['st'], lat=3, ld=1))
+        w.redef = 'wst'
         use(w, 'st')
         w = b.add(Op('add', 'add\t{d0}, {s0}, #4', ['st'], ['st'], lat=3, alu=1))
         w.redef = 'st'
         for e in range(D):
             b.add(Op('ubfx', 'ubfx\t{d0}, {s0}, #%d, #1' % e, ['t%d' % e], ['wst'], lat=3, alu=1))
-            if e < K and do_p1:
-                b.add(Op('madd', 'madd\t{d0}, {s0}, {s1}, {s2}', ['q%d' % e], ['t%d' % e, 'negz', 'p%d' % e],
+            dst = (np if (e < K and (do_p1 or sp != 'p')) else 'p') + str(e)
+            m = b.add(Op('madd', 'madd\t{d0}, {s0}, {s1}, {s2}', [dst], ['t%d' % e, 'negz', sptr(e)],
                          lat=4, mac=1))
-                m = Op('mov', 'mov\t{d0}, {s0}', ['p%d' % e], ['q%d' % e], lat=3, alu=1)
+            m.redef = dst
+            if e < K and do_p1 and movback and dst != 'p%d' % e:
+                m = Op('mov', 'mov\t{d0}, {s0}', ['p%d' % e], [dst], lat=3, alu=1)
                 m.redef = 'p%d' % e
                 tail.append(m)
-            else:
-                m = b.add(Op('madd', 'madd\t{d0}, {s0}, {s1}, {s2}', ['p%d' % e],
-                             ['t%d' % e, 'negz', 'p%d' % e], lat=4, mac=1))
-                m.redef = 'p%d' % e
         x = b.add(Op('add', 'add\t{d0}, {s0}, #16', ['xs'], ['xs'], lat=3, alu=1)); x.redef = 'xs'
     np2 = len(b.ops)
     if do_p1:
         coff = 16 * D if do_p2 else 0
         acc_m1 = acc_m2 = acc_S = None
+        fm1, fm2, fS = 'm1', 'm2', 'S'
         for e in range(E):
             ve, me = 'V%d' % e, ('M%d' % e if keep_mag else 'mg%d' % e)
             if e < D:
-                pe = 'q%d' % e if (e < K and do_p2) else 'p%d' % e
+                pe = (np if (e < K and do_p2) else 'p') + str(e)
                 la = b.add(Op('ldr', 'ldr\tq{d0n}, [{s0}, {s1}]', ['a%d' % e], [pe, 'xl'], lat=4, ld=1))
                 lc = b.add(Op('ldr', 'ldr\tq{d0n}, [{s0}, #%d]' % (coff + 16 * e), ['c%d' % e], ['cv'],
                               lat=3, ld=1))
@@ -181,30 +189,30 @@ def build_chunk_ops(b, D, G, do_p2, do_p1, keep_mag, W=99, K=0, live_off=0):
             o = vop(b, 'sqabs', me, ve)
             if keep_mag:
                 o.redef = me
-            last = e == E - 1
+            lst = e == E - 1
             if e == 0:
                 acc_m1, acc_S = me, ve
             elif e == 1:
-                o = vop(b, 'smax', 'm2' if last else 'm2_1', acc_m1, me)
-                if last: o.redef = 'm2'
-                acc_m2 = 'm2' if last else 'm2_1'
-                o = vop(b, 'smin', 'm1' if last else 'm1_1', acc_m1, me)
-                if last: o.redef = 'm1'
-                acc_m1 = 'm1' if last else 'm1_1'
-                o = vop(b, 'eor', 'S' if last else 'S_1', acc_S, ve)
-                if last: o.redef = 'S'
-                acc_S = 'S' if last else 'S_1'
+                o = vop(b, 'smax', fm2 if lst else 'm2_1', acc_m1, me)
+                if lst: o.redef = fm2
+                acc_m2 = fm2 if lst else 'm2_1'
+                o = vop(b, 'smin', fm1 if lst else 'm1_1', acc_m1, me)
+                if lst: o.redef = fm1
+                acc_m1 = fm1 if lst else 'm1_1'
+                o = vop(b, 'eor', fS if lst else 'S_1', acc_S, ve)
+                if lst: o.redef = fS
+                acc_S = fS if lst else 'S_1'
             else:
                 vop(b, 'smax', 'mx_%d' % e, acc_m1, me)
-                o = vop(b, 'smin', 'm2' if last else 'm2_%d' % e, acc_m2, 'mx_%d' % e)
-                if last: o.redef = 'm2'
-                acc_m2 = 'm2' if last else 'm2_%d' % e
-                o = vop(b, 'smin', 'm1' if last else 'm1_%d' % e, acc_m1, me)
-                if last: o.redef = 'm1'
-                acc_m1 = 'm1' if last else 'm1_%d' % e
-                o = vop(b, 'eor', 'S' if last else 'S_%d' % e, acc_S, ve)
-                if last: o.redef = 'S'
-                acc_S = 'S' if last else 'S_%d' % e
+                o = vop(b, 'smin', fm2 if lst else 'm2_%d' % e, acc_m2, 'mx_%d' % e)
+                if lst: o.redef = fm2
+                acc_m2 = fm2 if lst else 'm2_%d' % e
+                o = vop(b, 'smin', fm1 if lst else 'm1_%d' % e, acc_m1, me)
+                if lst: o.redef = fm1
+                acc_m1 = fm1 if lst else 'm1_%d' % e
+                o = vop(b, 'eor', fS if lst else 'S_%d' % e, acc_S, ve)
+                if lst: o.redef = fS
+                acc_S = fS if lst else 'S_%d' % e
         if E == 1:   # single edge: m2 stays 127 (never generated; D >= 2 or G)
             raise ValueError
         if do_p2:
@@ -231,12 +239,6 @@ def finalize(b, uses_old):
         for v in o.src:
             if v in defs:
                 o.preds.add(defs[v])
-        if getattr(o, 'redef', None):
-            for u in uses_old.get(o.redef, []):
-                j = idx[id(u)]
-                if j != i:
-                    o.preds.add(j)
-            # also every in-block reader of the previous in-block def
         for v in o.dst:
             defs[v] = i
     # in-block reads of a value redefined later in the block (pointer steps)
@@ -573,12 +575,16 @@ def gen_kernel(D, G, tries):
 
 
 def gen_kernel_1(D, G, tries, keep_mag, anneal):
+    """One kernel; keep_mag: hold |v| of every edge across the chunk."""
     E = D + G
-    if keep_mag and 5 + 2 * E > 26:
+    if 5 + E * (2 if keep_mag else 1) > 26:
         raise RuntimeError
     # physical register plan
-    fixed = {'off': 'v0', 'cmax': 'v1', 'm1': 'v2', 'm2': 'v3', 'S': 'v4'}
-    nv = 5
+    fixed = {'off': 'v0', 'cmax': 'v1'}
+    nv = 2
+    for x in ('m1', 'm2', 'S'):
+        fixed[x] = 'v%d' % nv
+        nv += 1
     for e in range(E):
         fixed['V%d' % e] = 'v%d' % nv
         nv += 1
@@ -611,12 +617,16 @@ def gen_kernel_1(D, G, tries, keep_mag, anneal):
     csx_pairs = [csx[i:i + 2] for i in range(0, len(csx), 2)]
     live_off = 16 * len(csx_pairs) + 64
     frame = live_off + 16
-    used_v = set(range(32))
-
-    def block(p2, p1, W=99):
+    def block(kind, W=99):
         b = Block()
-        u = build_chunk_ops(b, D, G, p2, p1, keep_mag, W, K, live_off)
-        if p2 and p1:     # loop control
+        a = dict(W=W, K=K, live_off=live_off)
+        if kind == 'pro':
+            u = build_chunk_ops(b, D, G, False, True, keep_mag, **a)
+        elif kind == 'body':
+            u = build_chunk_ops(b, D, G, True, True, keep_mag, sp='p', np='q', movback=True, **a)
+        else:
+            u = build_chunk_ops(b, D, G, True, False, keep_mag, sp='p', np='p', **a)
+        if kind == 'body':     # loop control
             b.add(Op('subs', 'subs\t{d0}, {s0}, #1', ['n', 'nzcv'], ['n'], lat=3, alu=1))
             br = b.add(Op('b.ne', 'b.ne\t1b', [], ['nzcv'], lat=1, br=1, ooo=True))
             br.after = set(range(len(b.ops) - 1))
@@ -627,25 +637,20 @@ def gen_kernel_1(D, G, tries, keep_mag, anneal):
     rng = random.Random(D * 100 + G)
     blocks = {}
 
-    def sched_best(p2, p1, n, steady=False):
+    def sched_best(kind, n, steady=False):
         best = None
         for k in range(n):
             W = (99, 6, 4, 3, 2)[k % 5]
-            if (p2, p1, W) not in blocks:
-                blocks[p2, p1, W] = block(p2, p1, W)
-            b = blocks[p2, p1, W]
+            if (kind, W) not in blocks:
+                blocks[kind, W] = block(kind, W)
+            b = blocks[kind, W]
             r = schedule(b, fixed, vpool, xpool, rng, jitter=0.0 if k < 40 else 3.0,
                          res=(2, 3, 4, 6)[k // 5 % 4], fpfirst=k // 20 % 2 == 0,
                          slack=SLACK)
             if r is None:
                 continue
             out, m = r
-            if steady:
-                # cost: cycles of two back-to-back iterations of the body, second one
-                lines = [x for x in out]
-                cost = steady_cost(lines)
-            else:
-                cost = m.t
+            cost = steady_cost(out) if steady else m.t
             if best is None or cost < best[0]:
                 best = (cost, out)
         if best is None:
@@ -653,32 +658,25 @@ def gen_kernel_1(D, G, tries, keep_mag, anneal):
         return best
 
     def steady_cost(out):
-        m = Machine()
-        start = 0
-        for it in range(3):
-            if it == 2:
-                start = m.t
-            for o, reg, _ in out:
-                srcregs = [reg[v] for v in o.src if v in reg]
-                dstregs = [reg[v] for v in o.dst]
-                t = m.earliest(o, srcregs)
-                m.issue(o, t, srcregs, dstregs)
-        # include the loop branch cost roughly
-        return m.t - start
+        return sim_cost([(o, [reg[v] for v in o.src if v in reg], [reg[v] for v in o.dst])
+                         for o, reg, _ in out], 3)
 
-    pc, pro_out = sched_best(False, True, max(20, tries // 4))
-    bc, body_out = sched_best(True, True, tries, steady=True)
-    ec, epi_out = sched_best(True, False, max(20, tries // 4))
+    nside = max(20, tries // 4)
+    pro = sched_best('pro', nside)
+    body = sched_best('body', tries, steady=True)
+    epi = sched_best('epi', nside)
     if anneal:
-        bc, body_out = improve(body_out, 3, rng, SEARCH * len(body_out))
-        pc, pro_out = improve(pro_out, 1, rng, SEARCH * len(pro_out) // 4)
-        ec, epi_out = improve(epi_out, 1, rng, SEARCH * len(epi_out) // 4)
+        for _ in range(ROUNDS):     # reheat from the best order found so far
+            body = improve(body[1], 3, rng, SEARCH * len(body[1]))
+        pro = improve(pro[1], 1, rng, SEARCH * len(pro[1]) // 4)
+        epi = improve(epi[1], 1, rng, SEARCH * len(epi[1]) // 4)
+    bc = body[0]
     name = 'ldpc_a55_%d_%d' % (D, G)
     L = []
     L.append('\t.p2align\t4')
     L.append('\t.globl\t%s' % name)
     L.append('\t.type\t%s, %%function' % name)
-    L.append('%s:\t// body %d cycles (model)' % (name, bc))
+    L.append('%s:\t// %.1f cycles per chunk (model)' % (name, bc))
     L.append('\tsub\tsp, sp, #%d' % frame)
     L.append('\tstp\td8, d9, [sp]')
     L.append('\tstp\td10, d11, [sp, #16]')
@@ -697,17 +695,15 @@ def gen_kernel_1(D, G, tries, keep_mag, anneal):
             L.append('\tldp\t%s, %s, [x0, #%d]' % (fixed['p%d' % e], fixed['p%d' % (e + 1)], 8 * e))
         else:
             L.append('\tldr\t%s, [x0, #%d]' % (fixed['p%d' % e], 8 * e))
-    for o, reg, _ in pro_out:
-        L.append(fmt(o, reg))
+    emit = lambda out: [L.append(fmt(o, reg)) for o, reg, _ in out]
+    emit(pro[1])
     L.append('\tmov\t%s, #16' % fixed['xl'])
     L.append('\tsubs\tx5, x5, #1')
     L.append('\tb.eq\t2f')
     L.append('1:')
-    for o, reg, _ in body_out:
-        L.append(fmt(o, reg))
+    emit(body[1])
     L.append('2:')
-    for o, reg, _ in epi_out:
-        L.append(fmt(o, reg))
+    emit(epi[1])
     for e in range(D):
         L.append('\tadd\t%s, %s, %s' % (fixed['p%d' % e], fixed['p%d' % e], fixed['xs']))
     for e in range(0, D, 2):
@@ -744,7 +740,7 @@ def main():
     with multiprocessing.Pool() as pool:
         res = pool.starmap(gen_kernel, [(D, G, tries) for D, G in KERNELS])
     for (D, G), (L, bc) in zip(KERNELS, res):
-        print('D=%d G=%d body %d cycles' % (D, G, bc), file=sys.stderr)
+        print('D=%d G=%d %.1f cycles per chunk' % (D, G, bc), file=sys.stderr)
         out += L + ['']
     out.append('#endif')
     out.append('#if defined(__linux__) && defined(__ELF__)')
