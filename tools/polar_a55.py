@@ -87,5 +87,15 @@ def main():
             cnt[syms[i][2]] += 1
         for n, c in cnt.most_common(25):
             print(f'  {c:8d} {100.0 * c / len(seg):5.1f}%  {n}')
+    if '--lines' in sys.argv:                # needs a -g build
+        pcc = collections.Counter(seg)
+        addrs = sorted(pcc)
+        out = subprocess.run(['aarch64-linux-gnu-addr2line', '-e', binary] + [hex(a) for a in addrs],
+                             capture_output=True, text=True).stdout.splitlines()
+        cnt = collections.Counter()
+        for a, ln in zip(addrs, out):
+            cnt[ln.split('/')[-1].split(' ')[0]] += pcc[a]
+        for n, c in cnt.most_common(40):
+            print(f'  {c:8d} {100.0 * c / len(seg):5.1f}%  {n}')
 
 main()

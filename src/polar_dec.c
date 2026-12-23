@@ -21,6 +21,7 @@
  * when a round accepts no flip, since later candidates are never better.
  * Stage s holds 2^s values; stage n alpha is the channel.
  */
+#include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
 #include "nr5g/nr5g.h"
@@ -59,7 +60,7 @@ struct nr5g_polar_dec {
     int cache_key[7];
     /* per decode */
     const struct nr5g_polar *p;
-    const int16_t *ch;
+    const int16_t *ar[SMAX + 1];         /* alpha[s], channel at s = n */
     int n, n_pc;
 };
 
@@ -163,7 +164,9 @@ static inline int16_t g_op(int16_t a, int16_t b, uint8_t u)
 /* o[j] = f(in[j], in[j+h]) and o[j] = g(in[j], in[j+h], u[j]) for j < h;
  * 8 int16 lanes per step where available (same arithmetic as f_op/g_op:
  * |-32767..32767| inputs, saturating g). */
-static void f_vec(const int16_t *in, int16_t *o, int h)
+#define INLINE static inline __attribute__((always_inline))
+
+INLINE void f_vec(const int16_t *in, int16_t *o, int h)
 {
     int j = 0;
 #if NR5G_NEON
@@ -173,6 +176,24 @@ static void f_vec(const int16_t *in, int16_t *o, int h)
         int16x8_t sm = vshrq_n_s16(veorq_s16(a, b), 15);
         vst1q_s16(o + j, vsubq_s16(veorq_s16(m, sm), sm));
     }
+    if (h == 4) {
+        int16x4_t a = vld1_s16(in), b = vld1_s16(in + 4);
+        int16x4_t m = vmin_s16(vabs_s16(a), vabs_s16(b));
+        int16x4_t sm = vshr_n_s16(veor_s16(a, b), 15);
+        vst1_s16(o, vsub_s16(veor_s16(m, sm), sm));
+        return;
+    }
+    if (h == 2) {
+        uint32_t a2, b2;
+        memcpy(&a2, in, 4);
+        memcpy(&b2, in + 2, 4);
+        int16x4_t a = vcreate_s16(a2), b = vcreate_s16(b2);
+        int16x4_t m = vmin_s16(vabs_s16(a), vabs_s16(b));
+        int16x4_t sm = vshr_n_s16(veor_s16(a, b), 15);
+        a2 = vget_lane_u32(vreinterpret_u32_s16(vsub_s16(veor_s16(m, sm), sm)), 0);
+        memcpy(o, &a2, 4);
+        return;
+    }
 #elif NR5G_SSE
     for (; j + 8 <= h; j += 8) {
         __m128i a = _mm_loadu_si128((const __m128i *)(in + j)), b = _mm_loadu_si128((const __m128i *)(in + j + h));
@@ -180,12 +201,30 @@ static void f_vec(const int16_t *in, int16_t *o, int h)
         __m128i sm = _mm_srai_epi16(_mm_xor_si128(a, b), 15);
         _mm_storeu_si128((__m128i *)(o + j), _mm_sub_epi16(_mm_xor_si128(m, sm), sm));
     }
+    if (h == 4) {
+        __m128i a = _mm_loadl_epi64((const __m128i *)in), b = _mm_loadl_epi64((const __m128i *)(in + 4));
+        __m128i m = _mm_min_epi16(_mm_abs_epi16(a), _mm_abs_epi16(b));
+        __m128i sm = _mm_srai_epi16(_mm_xor_si128(a, b), 15);
+        _mm_storel_epi64((__m128i *)o, _mm_sub_epi16(_mm_xor_si128(m, sm), sm));
+        return;
+    }
+    if (h == 2) {
+        int a2, b2;
+        memcpy(&a2, in, 4);
+        memcpy(&b2, in + 2, 4);
+        __m128i a = _mm_cvtsi32_si128(a2), b = _mm_cvtsi32_si128(b2);
+        __m128i m = _mm_min_epi16(_mm_abs_epi16(a), _mm_abs_epi16(b));
+        __m128i sm = _mm_srai_epi16(_mm_xor_si128(a, b), 15);
+        a2 = _mm_cvtsi128_si32(_mm_sub_epi16(_mm_xor_si128(m, sm), sm));
+        memcpy(o, &a2, 4);
+        return;
+    }
 #endif
     for (; j < h; j++)
         o[j] = f_op(in[j], in[j + h]);
 }
 
-static void g_vec(const int16_t *in, const uint8_t *u, int16_t *o, int h)
+INLINE void g_vec(const int16_t *in, const uint8_t *u, int16_t *o, int h)
 {
     int j = 0;
 #if NR5G_NEON
@@ -195,6 +234,28 @@ static void g_vec(const int16_t *in, const uint8_t *u, int16_t *o, int h)
         int16x8_t r = vqaddq_s16(b, vsubq_s16(veorq_s16(a, mu), mu));
         vst1q_s16(o + j, vmaxq_s16(r, vdupq_n_s16(-32767)));
     }
+    if (h == 4) {
+        uint32_t u4;
+        memcpy(&u4, u, 4);
+        int16x4_t a = vld1_s16(in), b = vld1_s16(in + 4);
+        int16x4_t mu = vneg_s16(vreinterpret_s16_u16(vget_low_u16(vmovl_u8(vcreate_u8(u4)))));
+        int16x4_t r = vqadd_s16(b, vsub_s16(veor_s16(a, mu), mu));
+        vst1_s16(o, vmax_s16(r, vdup_n_s16(-32767)));
+        return;
+    }
+    if (h == 2) {
+        uint32_t a2, b2;
+        uint16_t u2;
+        memcpy(&a2, in, 4);
+        memcpy(&b2, in + 2, 4);
+        memcpy(&u2, u, 2);
+        int16x4_t a = vcreate_s16(a2), b = vcreate_s16(b2);
+        int16x4_t mu = vneg_s16(vreinterpret_s16_u16(vget_low_u16(vmovl_u8(vcreate_u8(u2)))));
+        int16x4_t r = vmax_s16(vqadd_s16(b, vsub_s16(veor_s16(a, mu), mu)), vdup_n_s16(-32767));
+        a2 = vget_lane_u32(vreinterpret_u32_s16(r), 0);
+        memcpy(o, &a2, 4);
+        return;
+    }
 #elif NR5G_SSE
     for (; j + 8 <= h; j += 8) {
         __m128i a = _mm_loadu_si128((const __m128i *)(in + j)), b = _mm_loadu_si128((const __m128i *)(in + j + h));
@@ -202,15 +263,69 @@ static void g_vec(const int16_t *in, const uint8_t *u, int16_t *o, int h)
         __m128i r = _mm_adds_epi16(b, _mm_sub_epi16(_mm_xor_si128(a, mu), mu));
         _mm_storeu_si128((__m128i *)(o + j), _mm_max_epi16(r, _mm_set1_epi16(-32767)));
     }
+    if (h == 4) {
+        int u4;
+        memcpy(&u4, u, 4);
+        __m128i a = _mm_loadl_epi64((const __m128i *)in), b = _mm_loadl_epi64((const __m128i *)(in + 4));
+        __m128i mu = _mm_sub_epi16(_mm_setzero_si128(), _mm_cvtepu8_epi16(_mm_cvtsi32_si128(u4)));
+        __m128i r = _mm_adds_epi16(b, _mm_sub_epi16(_mm_xor_si128(a, mu), mu));
+        _mm_storel_epi64((__m128i *)o, _mm_max_epi16(r, _mm_set1_epi16(-32767)));
+        return;
+    }
+    if (h == 2) {
+        int a2, b2;
+        uint16_t u2;
+        memcpy(&a2, in, 4);
+        memcpy(&b2, in + 2, 4);
+        memcpy(&u2, u, 2);
+        __m128i a = _mm_cvtsi32_si128(a2), b = _mm_cvtsi32_si128(b2);
+        __m128i mu = _mm_sub_epi16(_mm_setzero_si128(), _mm_cvtepu8_epi16(_mm_cvtsi32_si128(u2)));
+        __m128i r = _mm_adds_epi16(b, _mm_sub_epi16(_mm_xor_si128(a, mu), mu));
+        a2 = _mm_cvtsi128_si32(_mm_max_epi16(r, _mm_set1_epi16(-32767)));
+        memcpy(o, &a2, 4);
+        return;
+    }
 #endif
     for (; j < h; j++)
         o[j] = g_op(in[j], in[j + h], u[j]);
 }
 
 /* o[j] = l[j] ^ r[j], o[j + h] = r[j]. */
-static void combine(const uint8_t *l, const uint8_t *r, uint8_t *o, int h)
+INLINE void combine(const uint8_t *l, const uint8_t *r, uint8_t *o, int h)
 {
-    for (int j = 0; j < h; j++) {
+    int j0 = 0;
+#if NR5G_NEON
+    for (; j0 + 16 <= h; j0 += 16) {
+        uint8x16_t rv = vld1q_u8(r + j0);
+        vst1q_u8(o + j0, veorq_u8(vld1q_u8(l + j0), rv));
+        vst1q_u8(o + h + j0, rv);
+    }
+#elif NR5G_SSE
+    for (; j0 + 16 <= h; j0 += 16) {
+        __m128i rv = _mm_loadu_si128((const __m128i *)(r + j0));
+        _mm_storeu_si128((__m128i *)(o + j0), _mm_xor_si128(_mm_loadu_si128((const __m128i *)(l + j0)), rv));
+        _mm_storeu_si128((__m128i *)(o + h + j0), rv);
+    }
+#endif
+    if (h == 8) {
+        uint64_t lv, rv;
+        memcpy(&lv, l, 8);
+        memcpy(&rv, r, 8);
+        lv ^= rv;
+        memcpy(o, &lv, 8);
+        memcpy(o + 8, &rv, 8);
+        return;
+    }
+    if (h == 4) {
+        uint32_t lv, rv;
+        memcpy(&lv, l, 4);
+        memcpy(&rv, r, 4);
+        lv ^= rv;
+        memcpy(o, &lv, 4);
+        memcpy(o + 4, &rv, 4);
+        return;
+    }
+    for (int j = j0; j < h; j++) {
         o[j] = l[j] ^ r[j];
         o[j + h] = r[j];
     }
@@ -219,15 +334,127 @@ static void combine(const uint8_t *l, const uint8_t *r, uint8_t *o, int h)
 /* x[j] = al[j] < 0 */
 static void hard(const int16_t *al, uint8_t *x, int m)
 {
-    for (int j = 0; j < m; j++)
+    int j = 0;
+#if NR5G_NEON
+    for (; j + 16 <= m; j += 16) {
+        uint8x16_t lo = vreinterpretq_u8_s16(vld1q_s16(al + j));
+        uint8x16_t hi = vreinterpretq_u8_s16(vld1q_s16(al + j + 8));
+        vst1q_u8(x + j, vshrq_n_u8(vuzp2q_u8(lo, hi), 7));
+    }
+    if (m == 8) {
+        vst1_u8(x, vshr_n_u8(vshrn_n_u16(vreinterpretq_u16_s16(vld1q_s16(al)), 8), 7));
+        return;
+    }
+    if (m == 4) {
+        uint8x8_t v = vreinterpret_u8_s16(vld1_s16(al));
+        uint32_t x4 = vget_lane_u32(vreinterpret_u32_u8(vshr_n_u8(vuzp2_u8(v, v), 7)), 0);
+        memcpy(x, &x4, 4);
+        return;
+    }
+#elif NR5G_SSE
+    for (; j + 16 <= m; j += 16) {
+        __m128i lo = _mm_srli_epi16(_mm_loadu_si128((const __m128i *)(al + j)), 15);
+        __m128i hi = _mm_srli_epi16(_mm_loadu_si128((const __m128i *)(al + j + 8)), 15);
+        _mm_storeu_si128((__m128i *)(x + j), _mm_packus_epi16(lo, hi));
+    }
+    if (m == 8) {
+        __m128i lo = _mm_srli_epi16(_mm_loadu_si128((const __m128i *)al), 15);
+        _mm_storel_epi64((__m128i *)x, _mm_packus_epi16(lo, lo));
+        return;
+    }
+    if (m == 4) {
+        __m128i lo = _mm_srli_epi16(_mm_loadl_epi64((const __m128i *)al), 15);
+        int x4 = _mm_cvtsi128_si32(_mm_packus_epi16(lo, lo));
+        memcpy(x, &x4, 4);
+        return;
+    }
+#endif
+    for (; j < m; j++)
         x[j] = al[j] < 0;
+}
+
+/* Parity of the hard decisions. */
+static int parity(const int16_t *al, int m)
+{
+    int j = 0, pa = 0;
+#if NR5G_NEON
+    if (m >= 8) {
+        uint16x8_t acc = vdupq_n_u16(0);
+        for (; j + 8 <= m; j += 8)
+            acc = vsraq_n_u16(acc, vreinterpretq_u16_s16(vld1q_s16(al + j)), 15);
+        return vaddvq_u16(acc) & 1;
+    }
+    if (m == 4)
+        return vaddv_u16(vshr_n_u16(vreinterpret_u16_s16(vld1_s16(al)), 15)) & 1;
+#elif NR5G_SSE
+    if (m >= 8) {
+        unsigned x = 0;
+        for (; j + 8 <= m; j += 8) {
+            __m128i v = _mm_loadu_si128((const __m128i *)(al + j));
+            x ^= (unsigned)_mm_movemask_epi8(_mm_packs_epi16(v, v)) & 0xff;
+        }
+        return __builtin_popcount(x) & 1;
+    }
+    if (m == 4) {
+        __m128i v = _mm_loadl_epi64((const __m128i *)al);
+        return __builtin_popcount((unsigned)_mm_movemask_epi8(_mm_packs_epi16(v, v)) & 0xf) & 1;
+    }
+#endif
+    for (; j < m; j++)
+        pa ^= al[j] < 0;
+    return pa;
+}
+
+/* x[0..m-1] = v */
+static inline void fill(uint8_t *x, uint8_t v, int m)
+{
+    if (m >= 16) {
+#if NR5G_NEON
+        for (int j = 0; j < m; j += 16)
+            vst1q_u8(x + j, vdupq_n_u8(v));
+#elif NR5G_SSE
+        for (int j = 0; j < m; j += 16)
+            _mm_storeu_si128((__m128i *)(x + j), _mm_set1_epi8((char)v));
+#else
+        memset(x, v, m);
+#endif
+    } else if (m == 8) {
+        uint64_t w = v * 0x0101010101010101ull;
+        memcpy(x, &w, 8);
+    } else if (m == 4) {
+        uint32_t w = v * 0x01010101u;
+        memcpy(x, &w, 4);
+    } else {
+        for (int j = 0; j < m; j++)
+            x[j] = v;
+    }
 }
 
 /* Sum of max(-al[j], 0). */
 static int32_t sum_neg(const int16_t *al, int m)
 {
     int32_t s = 0;
-    for (int j = 0; j < m; j++)
+    int j = 0;
+#if NR5G_NEON
+    if (m >= 8) {
+        int32x4_t acc = vdupq_n_s32(0);
+        for (; j + 8 <= m; j += 8)
+            acc = vpadalq_s16(acc, vminq_s16(vld1q_s16(al + j), vdupq_n_s16(0)));
+        s = -vaddvq_s32(acc);
+    }
+#elif NR5G_SSE
+    if (m >= 8) {
+        __m128i acc = _mm_setzero_si128();
+        for (; j + 8 <= m; j += 8) {
+            __m128i v = _mm_min_epi16(_mm_loadu_si128((const __m128i *)(al + j)), _mm_setzero_si128());
+            acc = _mm_add_epi32(acc, _mm_madd_epi16(v, _mm_set1_epi16(1)));
+        }
+        acc = _mm_add_epi32(acc, _mm_shuffle_epi32(acc, 0x4e));
+        acc = _mm_add_epi32(acc, _mm_shuffle_epi32(acc, 0xb1));
+        s = -_mm_cvtsi128_si32(acc);
+    }
+#endif
+    for (; j < m; j++)
         s += al[j] < 0 ? -al[j] : 0;
     return s;
 }
@@ -236,7 +463,35 @@ static int32_t sum_neg(const int16_t *al, int m)
 static void sum_np(const int16_t *al, int m, int32_t *neg, int32_t *pos)
 {
     int32_t n = 0, p = 0;
-    for (int j = 0; j < m; j++) {
+    int j = 0;
+#if NR5G_NEON
+    if (m >= 8) {
+        int32x4_t sa = vdupq_n_s32(0), ss = vdupq_n_s32(0);
+        for (; j + 8 <= m; j += 8) {
+            int16x8_t v = vld1q_s16(al + j);
+            ss = vpadalq_s16(ss, v);
+            sa = vpadalq_s16(sa, vabsq_s16(v));
+        }
+        int32_t A = vaddvq_s32(sa), S = vaddvq_s32(ss);
+        n = (A - S) / 2;
+        p = (A + S) / 2;
+    }
+#elif NR5G_SSE
+    if (m >= 8) {
+        __m128i sa = _mm_setzero_si128(), ss = _mm_setzero_si128(), one = _mm_set1_epi16(1);
+        for (; j + 8 <= m; j += 8) {
+            __m128i v = _mm_loadu_si128((const __m128i *)(al + j));
+            ss = _mm_add_epi32(ss, _mm_madd_epi16(v, one));
+            sa = _mm_add_epi32(sa, _mm_madd_epi16(_mm_abs_epi16(v), one));
+        }
+        __m128i t = _mm_hadd_epi32(sa, ss);
+        t = _mm_hadd_epi32(t, t);
+        int32_t A = _mm_cvtsi128_si32(t), S = _mm_extract_epi32(t, 1);
+        n = (A - S) / 2;
+        p = (A + S) / 2;
+    }
+#endif
+    for (; j < m; j++) {
         if (al[j] < 0)
             n -= al[j];
         else
@@ -252,7 +507,43 @@ static void sum_np(const int16_t *al, int m, int32_t *neg, int32_t *pos)
 static int next_least(const int16_t *al, int m, int32_t *last)
 {
     uint32_t lim = (uint32_t)(*last + 1), best = ~0u;
-    for (int j = 0; j < m; j++) {
+    int j = 0;
+#if NR5G_NEON
+    if (m >= 8) {
+        static const uint32_t i0[8] = {0, 1, 2, 3, 4, 5, 6, 7};
+        uint32x4_t il = vld1q_u32(i0), ih = vld1q_u32(i0 + 4), l4 = vdupq_n_u32(lim);
+        uint32x4_t b0 = vdupq_n_u32(~0u), b1 = b0;
+        for (; j + 8 <= m; j += 8) {
+            uint16x8_t v = vreinterpretq_u16_s16(vabsq_s16(vld1q_s16(al + j)));
+            uint32x4_t kl = vorrq_u32(vshll_n_u16(vget_low_u16(v), 10), il);
+            uint32x4_t kh = vorrq_u32(vshll_high_n_u16(v, 10), ih);
+            b0 = vminq_u32(b0, vsubq_u32(kl, l4));
+            b1 = vminq_u32(b1, vsubq_u32(kh, l4));
+            il = vaddq_u32(il, vdupq_n_u32(8));
+            ih = vaddq_u32(ih, vdupq_n_u32(8));
+        }
+        best = vminvq_u32(vminq_u32(b0, b1));
+    }
+#elif NR5G_SSE
+    if (m >= 8) {
+        __m128i il = _mm_setr_epi32(0, 1, 2, 3), ih = _mm_setr_epi32(4, 5, 6, 7);
+        __m128i l4 = _mm_set1_epi32((int)lim), b0 = _mm_set1_epi32(-1), b1 = b0;
+        for (; j + 8 <= m; j += 8) {
+            __m128i v = _mm_abs_epi16(_mm_loadu_si128((const __m128i *)(al + j)));
+            __m128i kl = _mm_or_si128(_mm_slli_epi32(_mm_cvtepu16_epi32(v), 10), il);
+            __m128i kh = _mm_or_si128(_mm_slli_epi32(_mm_cvtepu16_epi32(_mm_srli_si128(v, 8)), 10), ih);
+            b0 = _mm_min_epu32(b0, _mm_sub_epi32(kl, l4));
+            b1 = _mm_min_epu32(b1, _mm_sub_epi32(kh, l4));
+            il = _mm_add_epi32(il, _mm_set1_epi32(8));
+            ih = _mm_add_epi32(ih, _mm_set1_epi32(8));
+        }
+        b0 = _mm_min_epu32(b0, b1);
+        b0 = _mm_min_epu32(b0, _mm_shuffle_epi32(b0, 0x4e));
+        b0 = _mm_min_epu32(b0, _mm_shuffle_epi32(b0, 0xb1));
+        best = (uint32_t)_mm_cvtsi128_si32(b0);
+    }
+#endif
+    for (; j < m; j++) {
         uint32_t k = ((uint32_t)(al[j] < 0 ? -al[j] : al[j]) << 10 | j) - lim;
         best = k < best ? k : best;
     }
@@ -281,7 +572,111 @@ static void transform(uint8_t *u, int m)
 
 /* ---- list management ---- */
 
-/* keep[j] = 1 for the L smallest cand[0..nc-1], ties to the lower index. */
+#if NR5G_NEON
+static inline void cx(int32x4_t *a, int32x4_t *b)
+{
+    int32x4_t t = vminq_s32(*a, *b);
+    *b = vmaxq_s32(*a, *b);
+    *a = t;
+}
+
+static inline int32x4_t rev4(int32x4_t v)
+{
+    v = vrev64q_s32(v);
+    return vextq_s32(v, v, 2);
+}
+
+/* Two ascending 4-lane vectors -> ascending 8 in (*lo, *hi). */
+static inline void merge44(int32x4_t x, int32x4_t y, int32x4_t *lo, int32x4_t *hi)
+{
+    int32x4_t yr = rev4(y);
+    int32x4_t l = vminq_s32(x, yr), h = vmaxq_s32(x, yr);
+    int64x2_t l6 = vreinterpretq_s64_s32(l), h6 = vreinterpretq_s64_s32(h);
+    int32x4_t p = vreinterpretq_s32_s64(vzip1q_s64(l6, h6)), q = vreinterpretq_s32_s64(vzip2q_s64(l6, h6));
+    int32x4_t mn = vminq_s32(p, q), mx = vmaxq_s32(p, q);
+    int32x4_t p2 = vtrn1q_s32(mn, mx), q2 = vtrn2q_s32(mn, mx);
+    int32x4_t a = vminq_s32(p2, q2), b = vmaxq_s32(p2, q2);
+    *lo = vzip1q_s32(a, b);
+    *hi = vzip2q_s32(a, b);
+}
+
+/* keep[j] = key[j] is among the 8 smallest of 16 distinct keys: sort
+ * columns, transpose, merge rows to two sorted 8s A and B; the 8 smallest
+ * are min(A[i], B[7-i]) (bitonic split), the threshold their maximum. */
+static void keep8(const int32_t *key, uint8_t *keep)
+{
+    int32x4_t k0 = vld1q_s32(key), k1 = vld1q_s32(key + 4), k2 = vld1q_s32(key + 8), k3 = vld1q_s32(key + 12);
+    int32x4_t v0 = k0, v1 = k1, v2 = k2, v3 = k3;
+    cx(&v0, &v1);
+    cx(&v2, &v3);
+    cx(&v0, &v2);
+    cx(&v1, &v3);
+    cx(&v1, &v2);
+    int32x4_t t0 = vtrn1q_s32(v0, v1), t1 = vtrn2q_s32(v0, v1), t2 = vtrn1q_s32(v2, v3), t3 = vtrn2q_s32(v2, v3);
+#define TRN64(f, a, b) vreinterpretq_s32_s64(f(vreinterpretq_s64_s32(a), vreinterpretq_s64_s32(b)))
+    int32x4_t r0 = TRN64(vtrn1q_s64, t0, t2), r1 = TRN64(vtrn1q_s64, t1, t3);
+    int32x4_t r2 = TRN64(vtrn2q_s64, t0, t2), r3 = TRN64(vtrn2q_s64, t1, t3);
+#undef TRN64
+    int32x4_t alo, ahi, blo, bhi;
+    merge44(r0, r1, &alo, &ahi);
+    merge44(r2, r3, &blo, &bhi);
+    int32x4_t m = vmaxq_s32(vminq_s32(alo, rev4(bhi)), vminq_s32(ahi, rev4(blo)));
+    int32x4_t thr = vdupq_n_s32(vmaxvq_s32(m));
+    uint16x8_t c01 = vcombine_u16(vmovn_u32(vcleq_s32(k0, thr)), vmovn_u32(vcleq_s32(k1, thr)));
+    uint16x8_t c23 = vcombine_u16(vmovn_u32(vcleq_s32(k2, thr)), vmovn_u32(vcleq_s32(k3, thr)));
+    vst1q_u8(keep, vandq_u8(vcombine_u8(vmovn_u16(c01), vmovn_u16(c23)), vdupq_n_u8(1)));
+}
+#elif NR5G_SSE
+static inline void cx(__m128i *a, __m128i *b)
+{
+    __m128i t = _mm_min_epi32(*a, *b);
+    *b = _mm_max_epi32(*a, *b);
+    *a = t;
+}
+
+static inline void merge44(__m128i x, __m128i y, __m128i *lo, __m128i *hi)
+{
+    __m128i yr = _mm_shuffle_epi32(y, 0x1b);
+    __m128i l = _mm_min_epi32(x, yr), h = _mm_max_epi32(x, yr);
+    __m128i p = _mm_unpacklo_epi64(l, h), q = _mm_unpackhi_epi64(l, h);
+    __m128i mn = _mm_min_epi32(p, q), mx = _mm_max_epi32(p, q);
+    __m128i p2 = _mm_blend_epi16(mn, _mm_slli_si128(mx, 4), 0xcc);
+    __m128i q2 = _mm_blend_epi16(_mm_srli_si128(mn, 4), mx, 0xcc);
+    __m128i a = _mm_min_epi32(p2, q2), b = _mm_max_epi32(p2, q2);
+    *lo = _mm_unpacklo_epi32(a, b);
+    *hi = _mm_unpackhi_epi32(a, b);
+}
+
+static void keep8(const int32_t *key, uint8_t *keep)
+{
+    __m128i k0 = _mm_loadu_si128((const __m128i *)key), k1 = _mm_loadu_si128((const __m128i *)(key + 4));
+    __m128i k2 = _mm_loadu_si128((const __m128i *)(key + 8)), k3 = _mm_loadu_si128((const __m128i *)(key + 12));
+    __m128i v0 = k0, v1 = k1, v2 = k2, v3 = k3;
+    cx(&v0, &v1);
+    cx(&v2, &v3);
+    cx(&v0, &v2);
+    cx(&v1, &v3);
+    cx(&v1, &v2);
+    __m128i t0 = _mm_unpacklo_epi32(v0, v1), t1 = _mm_unpackhi_epi32(v0, v1);
+    __m128i t2 = _mm_unpacklo_epi32(v2, v3), t3 = _mm_unpackhi_epi32(v2, v3);
+    __m128i r0 = _mm_unpacklo_epi64(t0, t2), r1 = _mm_unpackhi_epi64(t0, t2);
+    __m128i r2 = _mm_unpacklo_epi64(t1, t3), r3 = _mm_unpackhi_epi64(t1, t3);
+    __m128i alo, ahi, blo, bhi;
+    merge44(r0, r1, &alo, &ahi);
+    merge44(r2, r3, &blo, &bhi);
+    __m128i m = _mm_max_epi32(_mm_min_epi32(alo, _mm_shuffle_epi32(bhi, 0x1b)),
+                              _mm_min_epi32(ahi, _mm_shuffle_epi32(blo, 0x1b)));
+    m = _mm_max_epi32(m, _mm_shuffle_epi32(m, 0x4e));
+    m = _mm_max_epi32(m, _mm_shuffle_epi32(m, 0xb1));
+    __m128i g = _mm_packs_epi16(_mm_packs_epi32(_mm_cmpgt_epi32(k0, m), _mm_cmpgt_epi32(k1, m)),
+                                _mm_packs_epi32(_mm_cmpgt_epi32(k2, m), _mm_cmpgt_epi32(k3, m)));
+    _mm_storeu_si128((__m128i *)keep, _mm_add_epi8(g, _mm_set1_epi8(1)));
+}
+#endif
+
+/* keep[j] = 1 for the L smallest cand[0..nc-1], ties to the lower index.
+ * Metrics are below 2^25 (at most N |LLR| <= 1024 * 32767), so value and
+ * index pack into one distinct int32 key. */
 static void select_keep(const int32_t *cand, int nc, int L, uint8_t *keep)
 {
     if (nc <= L) {
@@ -289,16 +684,29 @@ static void select_keep(const int32_t *cand, int nc, int L, uint8_t *keep)
             keep[j] = 1;
         return;
     }
+#if NR5G_SIMD
+    if (L == 8) {
+        int32_t key[16];
+        for (int j = 0; j < 16; j++)
+            key[j] = j < nc ? cand[j] << 6 | j : INT32_MAX;
+        keep8(key, keep);
+        return;
+    }
+#endif
+    int32_t tv[LMAX + 1];
     int top[LMAX + 1], nt = 0;
     for (int j = 0; j < nc; j++) {
-        if (nt == L && cand[j] >= cand[top[nt - 1]])
+        int32_t c = cand[j];
+        if (nt == L && c >= tv[nt - 1])
             continue;
         int k = nt < L ? nt++ : nt - 1;
-        while (k > 0 && cand[top[k - 1]] > cand[j]) {
+        while (k > 0 && tv[k - 1] > c) {
             top[k] = top[k - 1];
+            tv[k] = tv[k - 1];
             k--;
         }
         top[k] = j;
+        tv[k] = c;
     }
     for (int j = 0; j < nc; j++)
         keep[j] = 0;
@@ -350,7 +758,7 @@ static int branch(struct nr5g_polar_dec *d, const int32_t *cand, int *path, uint
 
 static inline const int16_t *alpha_r(const struct nr5g_polar_dec *d, int s, int p)
 {
-    return s == d->n ? d->ch : d->alpha[s] + ((size_t)d->row[p][s] << s);
+    return d->ar[s] + ((size_t)d->row[p][s] << s);
 }
 
 /* Output buffer of a stage-s node for path p. */
@@ -364,34 +772,83 @@ static inline uint8_t *node_out(struct nr5g_polar_dec *d, const struct op *o, in
     return d->out[s] + ((size_t)p << s);
 }
 
-static void op_f(struct nr5g_polar_dec *d, int s)
+INLINE void f_paths(struct nr5g_polar_dec *d, int s, int h)
 {
-    const int h = 1 << (s - 1);
+    const int16_t *ib = d->ar[s];
+    int16_t *ob = d->alpha[s - 1];
     for (int a = 0; a < d->nact; a++) {
         int p = d->act[a];
-        f_vec(alpha_r(d, s, p), d->alpha[s - 1] + ((size_t)p << (s - 1)), h);
+        f_vec(ib + ((size_t)d->row[p][s] << s), ob + (size_t)p * h, h);
         d->row[p][s - 1] = (uint8_t)p;
+    }
+}
+
+INLINE void g_paths(struct nr5g_polar_dec *d, int s, int h)
+{
+    const int16_t *ib = d->ar[s];
+    const uint8_t *ub = d->bl[s];
+    int16_t *ob = d->alpha[s - 1];
+    for (int a = 0; a < d->nact; a++) {
+        int p = d->act[a];
+        g_vec(ib + ((size_t)d->row[p][s] << s), ub + (size_t)d->row[p][16 + s] * h, ob + (size_t)p * h, h);
+        d->row[p][s - 1] = (uint8_t)p;
+    }
+}
+
+/* Combine for path p; to the parent's left buffer or this stage's output. */
+INLINE void c_path(struct nr5g_polar_dec *d, int s, int left, int p, int h)
+{
+    const uint8_t *l = d->bl[s] + (size_t)d->row[p][16 + s] * h;
+    const uint8_t *r = d->out[s - 1] + (size_t)p * h;
+    uint8_t *o;
+    if (left) {
+        d->row[p][17 + s] = (uint8_t)p;
+        o = d->bl[s + 1] + (size_t)p * 2 * h;
+    } else {
+        o = d->out[s] + (size_t)p * 2 * h;
+    }
+    combine(l, r, o, h);
+}
+
+INLINE void c_paths(struct nr5g_polar_dec *d, int s, int left, int h)
+{
+    for (int a = 0; a < d->nact; a++)
+        c_path(d, s, left, d->act[a], h);
+}
+
+static void op_f(struct nr5g_polar_dec *d, int s)
+{
+    switch (s) {
+    case 1: f_paths(d, 1, 1); break;
+    case 2: f_paths(d, 2, 2); break;
+    case 3: f_paths(d, 3, 4); break;
+    case 4: f_paths(d, 4, 8); break;
+    default: f_paths(d, s, 1 << (s - 1)); break;
     }
 }
 
 static void op_g(struct nr5g_polar_dec *d, int s)
 {
-    const int h = 1 << (s - 1);
-    for (int a = 0; a < d->nact; a++) {
-        int p = d->act[a];
-        const uint8_t *u = d->bl[s] + ((size_t)d->row[p][16 + s] << (s - 1));
-        g_vec(alpha_r(d, s, p), u, d->alpha[s - 1] + ((size_t)p << (s - 1)), h);
-        d->row[p][s - 1] = (uint8_t)p;
+    switch (s) {
+    case 1: g_paths(d, 1, 1); break;
+    case 2: g_paths(d, 2, 2); break;
+    case 3: g_paths(d, 3, 4); break;
+    case 4: g_paths(d, 4, 8); break;
+    default: g_paths(d, s, 1 << (s - 1)); break;
     }
 }
 
-static void op_c(struct nr5g_polar_dec *d, const struct op *o, int p)
+static void op_c(struct nr5g_polar_dec *d, const struct op *o)
 {
-    int s = o->s;
-    const int h = 1 << (s - 1);
-    const uint8_t *l = d->bl[s] + ((size_t)d->row[p][16 + s] << (s - 1));
-    const uint8_t *r = d->out[s - 1] + ((size_t)p << (s - 1));
-    combine(l, r, node_out(d, o, p), h);
+    int left = o->left;
+    switch (o->s) {
+    case 1: c_paths(d, 1, left, 1); break;
+    case 2: c_paths(d, 2, left, 2); break;
+    case 3: c_paths(d, 3, left, 4); break;
+    case 4: c_paths(d, 4, left, 8); break;
+    case 5: c_paths(d, 5, left, 16); break;
+    default: c_paths(d, o->s, left, 1 << (o->s - 1)); break;
+    }
 }
 
 /* Parity-check (or frozen) leaf inside a general subtree. */
@@ -414,7 +871,7 @@ static void op_r0(struct nr5g_polar_dec *d, const struct op *o)
     for (int a = 0; a < d->nact; a++) {
         int p = d->act[a];
         d->pm[p] += sum_neg(alpha_r(d, s, p), m);
-        memset(node_out(d, o, p), 0, m);
+        fill(node_out(d, o, p), 0, m);
         if (d->n_pc)
             d->y[p] = rot5(d->y[p], m);
     }
@@ -437,72 +894,125 @@ static void op_rep(struct nr5g_polar_dec *d, const struct op *o)
     int nn = branch(d, cand, path, uv);
     for (int i = 0; i < nn; i++) {
         int p = path[i];
-        memset(node_out(d, o, p), uv[i], m);
+        fill(node_out(d, o, p), uv[i], m);
         if (d->n_pc)
             d->y[p] = rot5(d->y[p], m) ^ uv[i];
     }
 }
 
-/* Flip rounds of a rate-1 (spc = 0) or SPC (spc = 1) node over (origin,
- * flip set, metric) triples, then the surviving paths' partial sums. For
- * SPC, flip t also flips the least reliable bit, and the parity fix of
- * that bit (par[a]) is already in the metrics. */
-static void flips(struct nr5g_polar_dec *d, const struct op *o, int spc, int T,
-                  uint8_t (*fidx)[LMAX], const uint8_t *par)
+/* Ascending (|al|, index) order of all m <= 4 positions. */
+static void order_small(const int16_t *al, int m, uint8_t *idx)
 {
-    const int s = o->s, m = 1 << s, na = d->nact;
+    int32_t k[4];
+    for (int j = 0; j < m; j++)
+        k[j] = absv(al[j]) << 10 | j;
+#define CX(i, j) do { int32_t lo = k[i] < k[j] ? k[i] : k[j]; k[j] ^= k[i] ^ lo; k[i] = lo; } while (0)
+    if (m == 4) {
+        CX(0, 1);
+        CX(2, 3);
+        CX(0, 2);
+        CX(1, 3);
+        CX(1, 2);
+    } else if (m == 2) {
+        CX(0, 1);
+    }
+#undef CX
+    for (int j = 0; j < m; j++)
+        idx[j] = (uint8_t)(k[j] & 1023);
+}
+
+/* Per-origin state of a rate-1 / SPC node: positions in ascending
+ * reliability, found lazily (nf known so far). */
+struct flipset {
     const int16_t *al[LMAX];
     int32_t last[LMAX];
     int nf[LMAX];
-    int vo[LMAX], nv = na;               /* origin (index into act) */
-    int32_t vpm[LMAX];
-    uint32_t vmask[LMAX];
+    uint8_t idx[LMAX][LMAX];
+};
+
+/* Flip rounds t0..T-1 of a rate-1 (t0 = 0) or SPC (t0 = 1) node over
+ * (origin, flip set, metric) triples, then the surviving paths' partial
+ * sums. Flip set bit t stands for position idx[t]; an SPC flip also
+ * toggles bit 0, the parity fix of the least reliable bit, whose metric
+ * contribution sgn (+-|al[idx[0]]|) changes sign with it. */
+static void flips(struct nr5g_polar_dec *d, const struct op *o, int t0, int T, struct flipset *fs,
+                  const uint32_t *mask0, const int32_t *sgn0)
+{
+    const int s = o->s, m = 1 << s, na = d->nact, L = d->L;
+    int vob[2][LMAX], nv = na;           /* origin (index into act) */
+    int32_t vpmb[2][LMAX], vsb[2][LMAX];
+    uint32_t vmb[2][LMAX];
+    int *vo = vob[0];
+    int32_t *vpm = vpmb[0], *vsgn = vsb[0];
+    uint32_t *vmask = vmb[0];
     for (int a = 0; a < na; a++) {
-        al[a] = alpha_r(d, s, d->act[a]);
-        nf[a] = spc;
-        last[a] = spc ? (int32_t)(absv(al[a][fidx[a][0]]) << 10 | fidx[a][0]) : -1;
         vo[a] = a;
         vpm[a] = d->pm[d->act[a]];
-        vmask[a] = 0;
+        vmask[a] = mask0[a];
+        vsgn[a] = sgn0[a];
     }
-    for (int t = spc; t < T; t++) {
+    for (int t = t0, cur = 0; t < T; t++) {
+        /* With a full list a flip above every unflipped metric is rejected
+         * for sure; a lower bound (the last position found) is enough to
+         * skip finding its position, and a round without a possible flip
+         * ends the node (later candidates are never smaller). */
+        const int full = nv == L;
+        int32_t maxpm = INT32_MAX;
+        if (full) {
+            maxpm = vpm[0];
+            for (int v = 1; v < nv; v++)
+                maxpm = vpm[v] > maxpm ? vpm[v] : maxpm;
+        }
         int32_t cand[2 * LMAX];
+        int live = 0;
         for (int v = 0; v < nv; v++) {
             int a = vo[v];
-            if (nf[a] == t) {
-                fidx[a][t] = (uint8_t)next_least(al[a], m, &last[a]);
-                nf[a]++;
-            }
-            int32_t delta = absv(al[a][fidx[a][t]]);
-            if (spc) {
-                int32_t a0 = absv(al[a][fidx[a][0]]);
-                delta += (par[a] ^ __builtin_popcount(vmask[v])) & 1 ? -a0 : a0;
-            }
+            int32_t base = vpm[v] + vsgn[v], c1;
             cand[2 * v] = vpm[v];
-            cand[2 * v + 1] = vpm[v] + delta;
+            if (fs->nf[a] <= t) {
+                int32_t lb = fs->nf[a] ? absv(fs->al[a][fs->idx[a][fs->nf[a] - 1]]) : 0;
+                if (base + lb > maxpm) {
+                    cand[2 * v + 1] = (1 << 25) - 1;
+                    continue;
+                }
+                while (fs->nf[a] <= t) {
+                    fs->idx[a][fs->nf[a]] = (uint8_t)next_least(fs->al[a], m, &fs->last[a]);
+                    fs->nf[a]++;
+                }
+            }
+            c1 = base + absv(fs->al[a][fs->idx[a][t]]);
+            live |= c1 <= maxpm;
+            cand[2 * v + 1] = c1;
         }
+        if (!live)
+            break;
         uint8_t keep[2 * LMAX];
-        select_keep(cand, 2 * nv, d->L, keep);
-        int vo2[LMAX], n2 = 0, flipped = 0;
-        int32_t vpm2[LMAX];
-        uint32_t vmask2[LMAX];
+        select_keep(cand, 2 * nv, L, keep);
+        int *vo2 = vob[cur ^ 1], n2 = 0, flipped = 0;
+        int32_t *vpm2 = vpmb[cur ^ 1], *vs2 = vsb[cur ^ 1];
+        uint32_t *vmask2 = vmb[cur ^ 1];
+        const uint32_t fl = 1u << t | (t0 ? 1u : 0u);
         for (int v = 0; v < nv; v++) {
             if (keep[2 * v]) {
                 vo2[n2] = vo[v];
                 vpm2[n2] = cand[2 * v];
+                vs2[n2] = vsgn[v];
                 vmask2[n2++] = vmask[v];
             }
             if (keep[2 * v + 1]) {
                 vo2[n2] = vo[v];
                 vpm2[n2] = cand[2 * v + 1];
-                vmask2[n2++] = vmask[v] | 1u << t;
+                vs2[n2] = -vsgn[v];
+                vmask2[n2++] = vmask[v] ^ fl;
                 flipped = 1;
             }
         }
         nv = n2;
-        memcpy(vo, vo2, sizeof(int) * nv);
-        memcpy(vpm, vpm2, sizeof(int32_t) * nv);
-        memcpy(vmask, vmask2, sizeof(uint32_t) * nv);
+        cur ^= 1;
+        vo = vo2;
+        vpm = vpm2;
+        vsgn = vs2;
+        vmask = vmask2;
         if (!flipped)
             break;                       /* no later round can accept a flip */
     }
@@ -522,19 +1032,17 @@ static void flips(struct nr5g_polar_dec *d, const struct op *o, int spc, int T,
     for (int v = 0; v < nv; v++) {
         int a = vo[v], p = ids[v];
         uint8_t *x = node_out(d, o, p);
-        hard(al[a], x, m);
-        if (spc)
-            x[fidx[a][0]] ^= (par[a] ^ __builtin_popcount(vmask[v])) & 1;
+        hard(fs->al[a], x, m);
         for (uint32_t mk = vmask[v]; mk; mk &= mk - 1)
-            x[fidx[a][__builtin_ctz(mk)]] ^= 1;
+            x[fs->idx[a][__builtin_ctz(mk)]] ^= 1;
         if (d->n_pc) {
             uint8_t u[NR5G_POLAR_NMAX];
             memcpy(u, x, m);
             transform(u, m);
             unsigned y = d->y[p];
-            if (spc)
+            if (t0)
                 y = rot5(y, 1);
-            for (int j = spc; j < m; j++)
+            for (int j = t0; j < m; j++)
                 y = rot5(y, 1) ^ u[j];
             d->y[p] = (uint8_t)y;
         }
@@ -547,10 +1055,23 @@ static void flips(struct nr5g_polar_dec *d, const struct op *o, int spc, int T,
  * one at a time (up to L-1), pruning after each. */
 static void op_r1(struct nr5g_polar_dec *d, const struct op *o)
 {
-    const int m = 1 << o->s;
+    const int s = o->s, m = 1 << s;
     int T = d->L - 1 < m ? d->L - 1 : m;
-    uint8_t fidx[LMAX][LMAX];
-    flips(d, o, 0, T, fidx, NULL);
+    struct flipset fs;
+    uint32_t mask0[LMAX];
+    int32_t sgn0[LMAX];
+    for (int a = 0; a < d->nact; a++) {
+        fs.al[a] = alpha_r(d, s, d->act[a]);
+        fs.nf[a] = 0;
+        fs.last[a] = -1;
+        if (m <= 4 && T) {
+            order_small(fs.al[a], m, fs.idx[a]);
+            fs.nf[a] = m;
+        }
+        mask0[a] = 0;
+        sgn0[a] = 0;
+    }
+    flips(d, o, 0, T, &fs, mask0, sgn0);
 }
 
 /* Single parity check (first bit frozen, rest information): even-parity
@@ -560,21 +1081,28 @@ static void op_spc(struct nr5g_polar_dec *d, const struct op *o)
 {
     const int s = o->s, m = 1 << s;
     int T = d->L < m ? d->L : m;
-    uint8_t fidx[LMAX][LMAX], par[LMAX];
+    struct flipset fs;
+    uint32_t mask0[LMAX];
+    int32_t sgn0[LMAX];
     for (int a = 0; a < d->nact; a++) {
         int p = d->act[a];
-        const int16_t *al = alpha_r(d, s, p);
-        int pa = 0;
-        for (int j = 0; j < m; j++)
-            pa ^= al[j] < 0;
-        int32_t last = -1;
-        int i0 = next_least(al, m, &last);
-        fidx[a][0] = (uint8_t)i0;
-        par[a] = (uint8_t)pa;
+        const int16_t *al = fs.al[a] = alpha_r(d, s, p);
+        int pa = parity(al, m);
+        if (m <= 4 && T > 1) {
+            order_small(al, m, fs.idx[a]);
+            fs.nf[a] = m;
+        } else {
+            fs.last[a] = -1;
+            fs.idx[a][0] = (uint8_t)next_least(al, m, &fs.last[a]);
+            fs.nf[a] = 1;
+        }
+        int32_t a0 = absv(al[fs.idx[a][0]]);
         if (pa)
-            d->pm[p] += absv(al[i0]);
+            d->pm[p] += a0;
+        mask0[a] = (uint32_t)pa;
+        sgn0[a] = pa ? -a0 : a0;
     }
-    flips(d, o, 1, T, fidx, par);
+    flips(d, o, 1, T, &fs, mask0, sgn0);
 }
 
 /* ---- decoder ---- */
@@ -626,8 +1154,10 @@ int nr5g_polar_decode(struct nr5g_polar_dec *d, const struct nr5g_polar *p, cons
         d->sched_for = p == &d->cache ? p : NULL;
     }
     d->p = p;
-    d->ch = llr;
     d->n = p->n;
+    memcpy(d->ar, d->alpha, sizeof d->ar);
+    d->ar[p->n] = llr;
+    d->row[0][p->n] = 0;
     d->n_pc = p->n_pc;
     d->nfree = 0;
     for (int i = d->L - 1; i > 0; i--)
@@ -641,10 +1171,7 @@ int nr5g_polar_decode(struct nr5g_polar_dec *d, const struct nr5g_polar *p, cons
         switch (o->type) {
         case OP_F: op_f(d, o->s); break;
         case OP_G: op_g(d, o->s); break;
-        case OP_C:
-            for (int a = 0; a < d->nact; a++)
-                op_c(d, o, d->act[a]);
-            break;
+        case OP_C: op_c(d, o); break;
         case OP_R0: op_r0(d, o); break;
         case OP_REP: op_rep(d, o); break;
         case OP_R1: op_r1(d, o); break;
@@ -666,7 +1193,7 @@ int nr5g_polar_decode(struct nr5g_polar_dec *d, const struct nr5g_polar *p, cons
     for (int i = 0; i < na; i++) {
         int q = order[i];
         for (int k = 0; k < d->nspine; k++)
-            op_c(d, &d->spine[k], q);
+            c_path(d, d->spine[k].s, 0, q, 1 << (d->spine[k].s - 1));
         uint8_t u[NR5G_POLAR_NMAX];
         memcpy(u, d->out[d->n] + ((size_t)q << d->n), N);
         encode_bytes(u, N);
