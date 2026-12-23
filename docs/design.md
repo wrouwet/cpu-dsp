@@ -138,3 +138,41 @@ The q-form op count of the degree 4 + 1 chunk is 63 (6 of them shifts), so
 about 60 cycles is the floor of this arithmetic. Whether real silicon
 honours the in-order write-back rule as strictly as the model is the open
 question for the hardware.
+
+## CRC, bit packing and small-block codes (2026-12-22)
+
+CRC: leading zero bits don't change a zero-initialised CRC, so inputs are
+padded at the front (to bytes for the table path, to 128-bit blocks for
+the carry-less multiply path) and no bit-serial step is left. With PMULL
+(probed with `getauxval(AT_HWCAP) & HWCAP_PMULL`) or PCLMULQDQ the message
+is folded 128 bits at a time, reduced to 64 bits and Barrett-reduced.
+Bit-per-byte input is packed in registers (USHL + ADDP tree) and folded
+bit-reflected, which removes the byte reversal from the loop. Without
+carry-less multiply: slicing-by-8. All tables and constants are const
+(`tools/gen_crc_tables.py`), so there is no lazy initialisation.
+
+Small-block (32, K) decoding: column 0 of Table 5.3.3.3-1 is all ones and
+columns 1..5 are the bits of a label that takes every value 0..31 once, so
+all 2^K correlations are 2^(K-6) 32-point fast Hadamard transforms (NEON:
+8 masks per vector, int16 when sum |L| <= 32767). The decision is the
+first maximum in the exhaustive search's order, so outputs are identical,
+ties included (`test/test_misc.c` checks against exhaustive correlation on
+tie-prone LLRs).
+
+llvm-mca, Cortex-A55, hot loops (loads interleaved by hand where the
+compiler's schedule misses the model's in-order write-back rule):
+
+| Kernel | 5f0ee7b | now |
+|---|---|---|
+| CRC, bit per byte, PMULL | 2.19 cycles/bit (pack + byte table) | 0.15 (19 per 128 bits) |
+| CRC, bit per byte, tables | 2.19 | 0.51 (pack + slicing-by-8) |
+| CRC, packed, PMULL | 16 cycles/byte | 0.42 (27 per 64 bytes, 4 chains) |
+| CRC, packed, tables | 16 | 3.0 |
+| pack | 1.19 cycles/bit | 0.13 (17 per 128 bits) |
+| unpack | 14 cycles/bit | 0.22 (28 per 128 bits) |
+| (32, 11) ML decode | ~110k cycles (2048 x 54) | ~1.5k (4 x 362 + scan) |
+| (32, 6) ML decode | ~3.5k (64 x 54) | ~0.2k (one in-register FHT) |
+
+The packed CRC loop is bound by its 8 PMULL (2 cycles each in the model).
+x86 (test host, on battery, indicative): CRC 24-44x on 1-8 kbit inputs,
+pack/unpack 37-53x, (32, K) decode 1.9-10x, encode 3-9x.

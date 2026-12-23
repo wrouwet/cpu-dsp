@@ -140,6 +140,13 @@ per edge). Turbo (generated assembly, tools/gen_turbo_a55.py): about 12
 cycles per bit and half-iteration with int16 (8 windows) and about 8 with
 int8 (16 windows), plus about 2 for the interleaver row shuffle.
 
+CRC, bit packing and the (32, K) small-block decoder, same model: CRC24
+over bit-per-byte input 0.15 cycles/bit with PMULL (a 8448-bit code block
+in about 1.3k cycles), packed input 0.42 cycles/byte; pack 0.13 and unpack
+0.22 cycles/bit; (32, 11) ML decoding about 1.5k cycles (fast Hadamard
+transforms, decisions identical to exhaustive search). Details in
+docs/design.md.
+
 Estimated LDPC throughput, one core at 1.8 GHz, from those row costs plus
 about 15% for the syndrome check and column bookkeeping:
 
