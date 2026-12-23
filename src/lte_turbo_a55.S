@@ -4,6 +4,7 @@
 	.text
 	.p2align	4
 	.globl	lte_a55_fw16
+	.hidden	lte_a55_fw16
 	.type	lte_a55_fw16, %function
 lte_a55_fw16:	// 29.9 cycles per step (model), 8-step body
 	stp	d8, d9, [sp, #-64]!
@@ -397,6 +398,7 @@ lte_a55_fw16:	// 29.9 cycles per step (model), 8-step body
 
 	.p2align	4
 	.globl	lte_a55_bw16
+	.hidden	lte_a55_bw16
 	.type	lte_a55_bw16, %function
 lte_a55_bw16:	// 67.5 cycles per step (model), 8-step body
 	stp	d8, d9, [sp, #-64]!
@@ -1165,6 +1167,7 @@ lte_a55_bw16:	// 67.5 cycles per step (model), 8-step body
 
 	.p2align	4
 	.globl	lte_a55_fw8
+	.hidden	lte_a55_fw8
 	.type	lte_a55_fw8, %function
 lte_a55_fw8:	// 45.2 cycles per step (model), 4-step body
 	stp	d8, d9, [sp, #-64]!
@@ -1473,6 +1476,7 @@ lte_a55_fw8:	// 45.2 cycles per step (model), 4-step body
 
 	.p2align	4
 	.globl	lte_a55_bw8
+	.hidden	lte_a55_bw8
 	.type	lte_a55_bw8, %function
 lte_a55_bw8:	// 80.8 cycles per step (model), 4-step body
 	stp	d8, d9, [sp, #-64]!

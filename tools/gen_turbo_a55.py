@@ -291,7 +291,7 @@ def gen(bits, kind):
         c, out = improve(out, 3, rng, SEARCH * len(out))
         tc, tout = improve(tout, 3, rng, SEARCH * len(tout))
     name = 'lte_a55_%s%d' % (kind, bits)
-    L = ['\t.p2align\t4', '\t.globl\t%s' % name, '\t.type\t%s, %%function' % name,
+    L = ['\t.p2align\t4', '\t.globl\t%s' % name, '\t.hidden\t%s' % name, '\t.type\t%s, %%function' % name,
          '%s:\t// %.1f cycles per step (model), %d-step body' % (name, c / U, U)]
     L += ['\tstp\td8, d9, [sp, #-64]!', '\tstp\td10, d11, [sp, #16]',
           '\tstp\td12, d13, [sp, #32]', '\tstp\td14, d15, [sp, #48]']
