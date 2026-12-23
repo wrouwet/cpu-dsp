@@ -22,7 +22,7 @@ Contributions from people and AI agents are welcome: see
 
 5G NR LDPC decoder, **one x86 core**: Intel Core i7-7600U (Kaby Lake,
 2.8 GHz base, up to 3.9 GHz turbo), AVX2 path (32 lanes, chosen at run time;
-SSE4.1 16-lane path otherwise), GCC 15, `-O3 -march=native`, pinned with
+SSE4.1 16-lane path otherwise), GCC 15, `-O3 -march=native` (`-DCPUFEC_NATIVE=ON`), pinned with
 `taskset`. Throughput counts information bits K'. Command:
 `taskset -c 3 ./build/bench_ldpc`, median of three runs, idle machine on AC
 power.
@@ -271,7 +271,8 @@ Tests require them to be bit-exact.
 ## Build
 
 ```
-cmake -B build && cmake --build build && ctest --test-dir build        # x86 (-march=native)
+cmake -B build && cmake --build build && ctest --test-dir build        # x86, portable (SSE4.2 + run-time AVX2/AVX-512)
+cmake -B build-native -DCPUFEC_NATIVE=ON                               # x86 tuned for this machine (benchmarks)
 cmake -B build-a64 -DCMAKE_TOOLCHAIN_FILE=cmake/aarch64-linux-gnu.cmake
 cmake --build build-a64 && ctest --test-dir build-a64                  # AArch64 NEON, tests via qemu
 taskset -c 2 ./build/bench_ldpc                                        # throughput, one core

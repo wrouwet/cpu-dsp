@@ -2,7 +2,7 @@
 
 You are contributing to a performance library. Read CONTRIBUTING.md first.
 
-- Build and test on x86: `cmake -B build && cmake --build build && ctest --test-dir build`.
+- Build and test on x86: `cmake -B build && cmake --build build && ctest --test-dir build` (portable; add `-DCPUFEC_NATIVE=ON` for benchmarks).
 - Arm: `cmake -B build-a64 -DCMAKE_TOOLCHAIN_FILE=cmake/aarch64-linux-gnu.cmake`;
   tests run under qemu-aarch64 (correctness only, never timing).
 - The decoder kernel is written once against `src/vec16.h`; add an ISA by

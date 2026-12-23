@@ -8,7 +8,7 @@ if(NOT CMAKE_BUILD_TYPE)
 endif()
 set(CMAKE_C_FLAGS_RELEASE "-O3")
 
-option(CPUFEC_NATIVE "x86: tune for the build machine (-march=native)" ON)
+option(CPUFEC_NATIVE "x86: tune for the build machine (-march=native); binaries may not run elsewhere" OFF)
 if(CMAKE_SYSTEM_PROCESSOR MATCHES "aarch64|arm64")
   add_compile_options(-mcpu=cortex-a55)
 elseif(CMAKE_SYSTEM_PROCESSOR MATCHES "x86_64|AMD64")

@@ -36,3 +36,21 @@ jobs:
               qemu-aarch64 -cpu max,sve-default-vector-length=$vl build-a64/$t | tail -1
             done
           done
+  arm64:
+    runs-on: ubuntu-24.04-arm
+    steps:
+      - uses: actions/checkout@v4
+      - name: CPU
+        run: |
+          lscpu | grep -E 'Model name|^CPU\(s\)|Flags' | cut -c1-200
+          grep -m1 -o -w -E 'sve2|sve' /proc/cpuinfo || echo "no SVE"
+      - name: native build and test
+        run: |
+          cmake -B build -DCMAKE_BUILD_TYPE=Release
+          cmake --build build -j
+          ctest --test-dir build --output-on-failure
+      - name: benchmarks (one core, shared runner, indicative only)
+        run: |
+          for b in bench_ldpc bench_turbo bench_polar bench_dvb; do
+            echo "== $b"; taskset -c 1 build/$b
+          done
