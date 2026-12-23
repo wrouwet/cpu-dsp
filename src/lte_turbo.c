@@ -71,13 +71,53 @@ void lte_turbo_cb_get(const struct lte_seg *s, const uint8_t *b, int r, uint8_t 
 }
 
 /* Constituent encoder state st = D1<<2 | D2<<1 | D3, a = u ^ D2 ^ D3,
- * parity z = a ^ D1 ^ D3, next state (a, D1, D2). */
+ * parity z = a ^ D1 ^ D3, next state (a, D1, D2). Eight steps at a time:
+ * rsc_tab[st][u] = parity bits << 3 | next state for input bits u (bit i
+ * = step i); rsc_unpack[z] spreads 8 bits over 8 bytes. */
+static uint16_t rsc_tab[8][256];
+static uint64_t rsc_unpack[256];
+static int rsc_ready;
+
+static void rsc_init(void)
+{
+    for (int st0 = 0; st0 < 8; st0++)
+        for (int u = 0; u < 256; u++) {
+            int st = st0, z = 0;
+            for (int i = 0; i < 8; i++) {
+                int d1 = st >> 2, d2 = st >> 1 & 1, d3 = st & 1;
+                int a = (u >> i & 1) ^ d2 ^ d3;
+                z |= (a ^ d1 ^ d3) << i;
+                st = a << 2 | d1 << 1 | d2;
+            }
+            rsc_tab[st0][u] = (uint16_t)(z << 3 | st);
+        }
+    for (int z = 0; z < 256; z++) {
+        uint64_t v = 0;
+        for (int i = 0; i < 8; i++)
+            v |= (uint64_t)(z >> i & 1) << (8 * i);
+        rsc_unpack[z] = v;
+    }
+    rsc_ready = 1;
+}
+
 static void rsc(const uint8_t *u, int K, uint8_t *z, uint8_t tail[6])
 {
-    int st = 0;
-    for (int k = 0; k < K; k++) {
+    if (!rsc_ready)
+        rsc_init();
+    int st = 0, k = 0;
+    for (; k + 8 <= K; k += 8) {
+        uint64_t x;
+        memcpy(&x, u + k, 8);
+        /* bytes 0/1 -> bit i = byte i */
+        int in = (int)(((x & 0x0101010101010101ull) * 0x0102040810204080ull) >> 56);
+        int t = rsc_tab[st][in];
+        st = t & 7;
+        uint64_t o = rsc_unpack[t >> 3];
+        memcpy(z + k, &o, 8);
+    }
+    for (; k < K; k++) {
         int d1 = st >> 2, d2 = st >> 1 & 1, d3 = st & 1;
-        int a = u[k] ^ d2 ^ d3;
+        int a = (u[k] & 1) ^ d2 ^ d3;
         z[k] = a ^ d1 ^ d3;
         st = a << 2 | d1 << 1 | d2;
     }
@@ -96,9 +136,17 @@ int lte_turbo_encode(int K, const uint8_t *c, uint8_t *d)
         return -1;
     const int D = K + 4;
     uint8_t ci[6144], z2[6144], t1[6], t2[6];
+    /* Pi(i) = f1 i + f2 i^2 mod K, stepped: Pi(i + 1) = Pi(i) + g(i),
+     * g(i) = f1 + f2 (2 i + 1), g(i + 1) = g(i) + 2 f2, all mod K. */
     uint32_t f1 = lte_qpp_tab[qi].f1, f2 = lte_qpp_tab[qi].f2;
-    for (uint32_t i = 0; i < (uint32_t)K; i++)
-        ci[i] = c[(f1 * i + (uint64_t)f2 * i * i) % K];
+    uint32_t pi = 0, g = (f1 + f2) % K, g2 = 2 * f2 % K;
+    for (int i = 0; i < K; i++) {
+        ci[i] = c[pi];
+        pi += g;
+        pi -= pi >= (uint32_t)K ? K : 0;
+        g += g2;
+        g -= g >= (uint32_t)K ? K : 0;
+    }
     uint8_t *d0 = d, *d1 = d + D, *d2 = d + 2 * D;
     memcpy(d0, c, K);
     rsc(c, K, d1, t1);
