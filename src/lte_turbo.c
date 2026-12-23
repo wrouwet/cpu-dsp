@@ -129,58 +129,54 @@ int lte_turbo_rm_params(int K, int F, int rv, uint32_t E, uint32_t Ncb, struct l
     return 0;
 }
 
-/* Circular-buffer position k -> d-domain index (stream * (K+4) + j), or -1
- * for a NULL (dummy or filler). */
-static int wpos(const struct lte_rm *rm, uint32_t k)
+/* map[k] = d-domain index (stream * (K+4) + j) of circular-buffer position
+ * k < Kw, or -1 for a NULL (dummy or filler). Column c of the sub-block
+ * interleaver holds positions c R .. c R + R - 1 (rows r), at y = 32 r +
+ * P(c) in stream 0 and 1; stream 2 is shifted by one: (32 r + P(c) + 1)
+ * mod Kpi. */
+#define LTE_KW_MAX (3 * 32 * ((6144 + 4 + 31) / 32))
+static void rm_map(const struct lte_rm *rm, int16_t *map)
 {
-    const int D = rm->K + 4, R = rm->R, ND = 32 * R - D;
-    int stream, col, row, y;
-    if (k < rm->Kpi) {
-        stream = 0;
-        col = lte_subblock_pi[k / R];
-        row = k % R;
-        y = row * 32 + col;
-    } else {
-        uint32_t m = (k - rm->Kpi) / 2;
-        stream = (k - rm->Kpi) & 1 ? 2 : 1;
-        if (stream == 1) {
-            col = lte_subblock_pi[m / R];
-            row = m % R;
-            y = row * 32 + col;
-        } else {
-            /* pi(k) = (P(k / R) + 32 (k mod R) + 1) mod Kpi */
-            y = (lte_subblock_pi[m / R] + 32 * (m % R) + 1) % rm->Kpi;
+    const int D = rm->K + 4, R = rm->R, ND = 32 * R - D, Kpi = rm->Kpi, F = rm->F;
+    for (int c = 0; c < 32; c++)
+        for (int r = 0; r < R; r++) {
+            int y = 32 * r + lte_subblock_pi[c], m = c * R + r, j = y - ND;
+            int y2 = y + 1 == Kpi ? 0 : y + 1, j2 = y2 - ND;
+            map[m] = j < F ? -1 : j;                 /* also j < 0: F >= 0 */
+            map[Kpi + 2 * m] = j < F ? -1 : D + j;
+            map[Kpi + 2 * m + 1] = j2 < 0 ? -1 : 2 * D + j2;
         }
-    }
-    int j = y - ND;
-    if (j < 0)
-        return -1;
-    if (stream < 2 && j < rm->F)
-        return -1;
-    return stream * D + j;
 }
 
 void lte_turbo_rate_match(const struct lte_rm *rm, const uint8_t *d, uint8_t *e)
 {
-    uint32_t k = 0, j = 0;
-    while (k < rm->E) {
-        int p = wpos(rm, (rm->k0 + j) % rm->Ncb);
+    int16_t map[LTE_KW_MAX];
+    rm_map(rm, map);
+    const uint32_t E = rm->E, Ncb = rm->Ncb;
+    uint32_t k = 0, j = rm->k0 % Ncb;
+    while (k < E) {
+        int p = map[j];
         if (p >= 0)
             e[k++] = d[p];
-        j++;
+        if (++j == Ncb)
+            j = 0;
     }
 }
 
 void lte_turbo_rate_recover(const struct lte_rm *rm, const int8_t *e, int8_t *w)
 {
-    uint32_t k = 0, j = 0;
-    while (k < rm->E) {
-        int p = wpos(rm, (rm->k0 + j) % rm->Ncb);
+    int16_t map[LTE_KW_MAX];
+    rm_map(rm, map);
+    const uint32_t E = rm->E, Ncb = rm->Ncb;
+    uint32_t k = 0, j = rm->k0 % Ncb;
+    while (k < E) {
+        int p = map[j];
         if (p >= 0) {
             int v = w[p] + e[k++];
             w[p] = v > 127 ? 127 : v < -127 ? -127 : v;
         }
-        j++;
+        if (++j == Ncb)
+            j = 0;
     }
     const int D = rm->K + 4;
     memset(w, 127, rm->F);
