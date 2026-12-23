@@ -66,7 +66,6 @@ struct nr5g_polar_dec {
     struct op ops[OPMAX], spine[SMAX + 1];
     int nops, nspine;
     uint16_t info[NR5G_POLAR_NMAX];      /* info bit u indices, ascending */
-    uint8_t ntype[SMAX + 1][NR5G_POLAR_NMAX];
     const struct nr5g_polar *sched_for;
     struct nr5g_polar cache;
     int cache_key[7];
@@ -115,11 +114,46 @@ void nr5g_polar_dec_free(struct nr5g_polar_dec *d)
 
 /* ---- schedule ---- */
 
-static void build(struct nr5g_polar_dec *d, uint8_t (*nt)[NR5G_POLAR_NMAX], int s, int off,
+/* Frozen (fm) and information (im) index sets as bit masks. */
+struct kmask { uint64_t fm[NR5G_POLAR_NMAX / 64], im[NR5G_POLAR_NMAX / 64]; };
+
+static inline int bit(const uint64_t *w, int i) { return w[i >> 6] >> (i & 63) & 1; }
+
+static int count(const uint64_t *w, int off, int m)
+{
+    if (m >= 64) {
+        int c = 0;
+        for (int i = off >> 6; i < (off + m) >> 6; i++)
+            c += __builtin_popcountll(w[i]);
+        return c;
+    }
+    return __builtin_popcountll(w[off >> 6] >> (off & 63) & ((1ull << m) - 1));
+}
+
+/* Node type of indices off..off+2^s-1, the same as combining the children
+ * bottom up: rate-0 all frozen, rate-1 all information, repetition frozen
+ * but the last (information), SPC (2^s >= 4) the first frozen, the rest
+ * information; anything with a parity-check bit is general. */
+static int node_type(const struct kmask *k, int s, int off)
+{
+    const int m = 1 << s;
+    int nf = count(k->fm, off, m), ni = count(k->im, off, m);
+    if (nf == m)
+        return T_R0;
+    if (ni == m)
+        return T_R1;
+    if (nf == m - 1 && bit(k->im, off + m - 1))
+        return T_REP;
+    if (s >= 2 && ni == m - 1 && bit(k->fm, off))
+        return T_SPC;
+    return T_GEN;
+}
+
+static void build(struct nr5g_polar_dec *d, const struct kmask *k, int s, int off,
                   int left, int spine)
 {
     struct op o = {0, (uint8_t)s, (uint8_t)left, 0};
-    switch (nt[s][off >> s]) {
+    switch (node_type(k, s, off)) {
     case T_R0: o.type = OP_R0; break;
     case T_REP: o.type = OP_REP; break;
     case T_SPC: o.type = OP_SPC; break;
@@ -131,17 +165,17 @@ static void build(struct nr5g_polar_dec *d, uint8_t (*nt)[NR5G_POLAR_NMAX], int 
             break;
         }
         const int h = 1 << (s - 1);
-        if (d->L == 1 && nt[s - 1][off >> (s - 1)] == T_R0) {
+        if (d->L == 1 && node_type(k, s - 1, off) == T_R0) {
             /* SC: a frozen left child needs no LLRs (no metric), and g
              * with u = 0 is a saturating add. */
             d->ops[d->nops++] = (struct op){OP_R0, (uint8_t)(s - 1), 1, 0};
             d->ops[d->nops++] = (struct op){OP_G0, (uint8_t)s, 0, 0};
         } else {
             d->ops[d->nops++] = (struct op){OP_F, (uint8_t)s, 0, 0};
-            build(d, nt, s - 1, off, 1, 0);
+            build(d, k, s - 1, off, 1, 0);
             d->ops[d->nops++] = (struct op){OP_G, (uint8_t)s, 0, 0};
         }
-        build(d, nt, s - 1, off + h, 0, spine);
+        build(d, k, s - 1, off + h, 0, spine);
         o.type = OP_C;
         if (spine) {
             d->spine[d->nspine++] = o;   /* only needed for the paths we check */
@@ -154,21 +188,22 @@ static void build(struct nr5g_polar_dec *d, uint8_t (*nt)[NR5G_POLAR_NMAX], int 
 
 static void schedule(struct nr5g_polar_dec *d, const struct nr5g_polar *p)
 {
-    uint8_t (*t)[NR5G_POLAR_NMAX] = d->ntype;
-    for (int i = 0; i < p->N; i++)
-        t[0][i] = p->kind[i] == 0 ? T_R0 : p->kind[i] == 1 ? T_R1 : T_GEN;
-    for (int st = 1; st <= p->n; st++)
-        for (int i = 0; i < p->N >> st; i++) {
-            int l = t[st - 1][2 * i], r = t[st - 1][2 * i + 1];
-            t[st][i] = l == T_R0 && r == T_R0 ? T_R0
-                     : l == T_R1 && r == T_R1 ? T_R1
-                     : l == T_R0 && (r == T_REP || (st == 1 && r == T_R1)) ? T_REP
-                     : r == T_R1 && (l == T_SPC || (st == 2 && l == T_REP)) ? T_SPC
-                     : T_GEN;
-        }
+    struct kmask k = {{0}, {0}};
+    const uint64_t lsb = 0x0101010101010101ull, gather = 0x0102040810204080ull;
+    for (int i = 0; i < p->N; i += 8) {  /* 8 kinds (0, 1, 2) per step */
+        uint64_t w = 0;
+        for (int j = 0; j < 8; j++)
+            w |= (uint64_t)p->kind[i + j] << (8 * j);
+        uint64_t fz = ~(w | w >> 1) & lsb, in = w & ~(w >> 1) & lsb;
+        k.fm[i >> 6] |= (fz * gather >> 56) << (i & 63);   /* byte j -> bit j */
+        k.im[i >> 6] |= (in * gather >> 56) << (i & 63);
+    }
+    for (int i = 0, ni = 0; i < p->N; i += 64)
+        for (uint64_t w = k.im[i >> 6]; w; w &= w - 1)
+            d->info[ni++] = (uint16_t)(i + __builtin_ctzll(w));
     d->p = p;
     d->nops = d->nspine = 0;
-    build(d, t, p->n, 0, 0, 1);
+    build(d, &k, p->n, 0, 0, 1);
     if (d->sc)
         for (int i = 0; i < d->nops; i++) {
             const struct op *o = &d->ops[i];
@@ -186,9 +221,6 @@ static void schedule(struct nr5g_polar_dec *d, const struct nr5g_polar *p)
             if (o->type == OP_C)
                 c->a = (const int16_t *)(const void *)d->out[s - 1];  /* right child */
         }
-    for (int i = 0, k = 0; i < p->N; i++)
-        if (p->kind[i] == 1)
-            d->info[k++] = i;
 }
 
 /* ---- kernels ---- */

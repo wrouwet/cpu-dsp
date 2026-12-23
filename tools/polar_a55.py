@@ -10,7 +10,7 @@ function.
 
 Build: aarch64-linux-gnu-gcc -O3 -mcpu=cortex-a55 -static -Iinclude
        tools/polar_trace.c build-a64/libnr5g.a -o build-a64/polar_trace
-polar_a55.py <polar_trace binary> <case> <L> [enc] [--funcs] [--lines]
+polar_a55.py <polar_trace binary> <case> <L> [enc|miss] [--funcs] [--lines]
 """
 import collections, re, subprocess, sys, tempfile, os
 
@@ -74,7 +74,7 @@ def main():
     syms = symbols(binary)
     addr = {n: a for a, s, n in syms}
     ins = disasm(binary)
-    pcs = trace(binary, case, L, ['enc'] if 'enc' in sys.argv[4:] else [])
+    pcs = trace(binary, case, L, [a for a in sys.argv[4:] if a in ('enc', 'miss')])
     b = pcs.index(addr['trace_begin'])
     e = pcs.index(addr['trace_end'], b)
     seg = pcs[b + 2:e]                       # skip trace_begin's body (ret)
