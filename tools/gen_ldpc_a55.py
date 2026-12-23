@@ -303,6 +303,7 @@ def gen_kernel_1(D, G, tries, keep_mag, anneal):
     L = []
     L.append('\t.p2align\t4')
     L.append('\t.globl\t%s' % name)
+    L.append('\t.hidden\t%s' % name)
     L.append('\t.type\t%s, %%function' % name)
     L.append('%s:\t// %.1f cycles per chunk (model)' % (name, bc))
     L.append('\tsub\tsp, sp, #%d' % frame)

@@ -1,6 +1,7 @@
 /* LTE turbo driver template: one decode for metric type TT with W windows.
- * Include after defining TT, TSAT(x) (saturate an int to TT), TIN(x) (input
- * LLR int8 -> TT channel value), T_MINF, and DN(x) name mangling. */
+ * Include after defining TT, TSAT(x) (saturate an int to TT), THARD (hard
+ * decisions), TLOAD (channel values in), TIN(x) (input LLR int8 -> TT
+ * channel value), T_MINF, and DN(x) name mangling. */
 
 /* beta at step K from the three tail steps (no a priori), normalized. */
 static void DN(tail_beta)(const int xs[3], const int zs[3], TT *beta)
@@ -25,26 +26,29 @@ static void DN(tail_beta)(const int xs[3], const int zs[3], TT *beta)
 
 static int DN(decode)(struct lte_turbo_dec *d, int K, int qi, const int8_t *w, int max_iter,
                       lte_check_fn check, void *ctx, uint8_t *c, int W,
-                      void (*siso)(const TT *, const TT *, int, TT *, TT *, TT *, TT *),
+                      void (*siso)(const TT *, const TT *, const TT *, int, TT *, TT *, TT *,
+                                   TT *),
                       rowperm_fn rowperm)
 {
     const int M = K / W, D = K + 4;
     const int8_t *d0 = w, *d1 = w + D, *d2 = w + 2 * D;
     TT *ls = (TT *)d->ls, *lp1 = (TT *)d->lp1, *lp2 = (TT *)d->lp2, *lsi = (TT *)d->lsi;
     TT *la1 = (TT *)d->la1, *le1 = (TT *)d->le1, *la2 = (TT *)d->la2, *le2 = (TT *)d->le2;
-    TT *a = (TT *)d->a, *alpha = (TT *)d->alpha;
+    TT *alpha = (TT *)d->alpha;
     TT (*ainit)[32 * 8] = (TT (*)[32 * 8])d->ainit, (*binit)[32 * 8] = (TT (*)[32 * 8])d->binit;
     const int rb = W * (int)sizeof(TT);       /* row bytes */
     lte_turbo_perm(d, K, qi, W, sizeof(TT));
-    for (int t = 0; t < K; t++) {
-        int k = d->nat[t];
-        ls[t] = TIN(d0[k]);
-        lp1[t] = TIN(d1[k]);
-        lp2[t] = TIN(d2[k]);
-        la1[t] = 0;
+    const int fast = rowperm != rowperm_c;
+    TLOAD(ls, d0, K, W, d->nat, fast);
+    TLOAD(lp1, d1, K, W, d->nat, fast);
+    TLOAD(lp2, d2, K, W, d->nat, fast);
+    memset(la1, 0, sizeof(TT) * (unsigned)K);
+    if (fast) {
+        perm_rows((uint8_t *)lsi, (const uint8_t *)ls, d->prow, d->pidx, M, rb, 0, rowperm);
+    } else {
+        for (int t2 = 0; t2 < K; t2++)
+            lsi[t2] = ls[d->perm[t2]];
     }
-    for (int t2 = 0; t2 < K; t2++)
-        lsi[t2] = ls[d->perm[t2]];
     /* Boundaries: zeros, window 0 starts in state 0, last window from the tail. */
     memset(ainit, 0, 2 * sizeof ainit[0]);
     memset(binit, 0, 2 * sizeof binit[0]);
@@ -58,19 +62,12 @@ static int DN(decode)(struct lte_turbo_dec *d, int K, int qi, const int8_t *w, i
     DN(tail_beta)(x2, z2, binit[1] + (W - 1) * 8);
 
     for (int it = 1; it <= max_iter; it++) {
-        for (int t = 0; t < K; t++)
-            a[t] = TSAT(ls[t] + la1[t]);
-        siso(a, lp1, M, ainit[0], binit[0], alpha, le1);
-        for (int j = 0; j < M; j++)
-            rowperm(la2 + j * W, le1 + d->prow[j] * W, d->pidx + j * rb, rb);
-        for (int t2 = 0; t2 < K; t2++)
-            a[t2] = TSAT(lsi[t2] + la2[t2]);
-        siso(a, lp2, M, ainit[1], binit[1], alpha, le2);
-        for (int j = 0; j < M; j++)
-            rowperm(la1 + d->prow[j] * W, le2 + j * W, d->pinv + j * rb, rb);
+        siso(ls, la1, lp1, M, ainit[0], binit[0], alpha, le1);
+        perm_rows((uint8_t *)la2, (const uint8_t *)le1, d->prow, d->pidx, M, rb, 0, rowperm);
+        siso(lsi, la2, lp2, M, ainit[1], binit[1], alpha, le2);
+        perm_rows((uint8_t *)la1, (const uint8_t *)le2, d->prow, d->pinv, M, rb, 1, rowperm);
         if (check || it == max_iter) {
-            for (int t = 0; t < K; t++)
-                c[d->nat[t]] = ls[t] + la1[t] + le1[t] < 0;
+            THARD(c, ls, la1, le1, K, W, d->nat, fast);
             if (check && check(c, K, ctx))
                 return it;
         }

@@ -13,10 +13,10 @@
  * Data are in window-transposed layout: index j*TW + w is step j of
  * window w (bit k = w*M + j). See lte_turbo_dec.c for the model. */
 
-/* One constituent decoder pass. A = Ls + La, B = Lp (transposed, M steps).
+/* One constituent decoder pass. A = sat(L + La), B = Lp (transposed, M steps).
  * ainit/binit: [TW][8] boundary metrics (in/out, updated for the next
  * iteration). alpha: scratch [(M + 1) * 8 * TW]. Le: extrinsic out. */
-static void TN(siso)(const TT *A, const TT *B, int M, TT *ainit, TT *binit,
+static void TN(siso)(const TT *L, const TT *La, const TT *B, int M, TT *ainit, TT *binit,
                      TT *alpha, TT *Le)
 {
     tv a[8], b[8];
@@ -38,11 +38,11 @@ static void TN(siso)(const TT *A, const TT *B, int M, TT *ainit, TT *binit,
         TT st[8][TW];
         for (int s = 0; s < 8; s++)
             t_st(st[s], a[s]);
-        T_ASM_FW(A, B, M, st, alpha + 8 * TW);
+        T_ASM_FW(L, La, B, M, st, alpha + 8 * TW);
     }
 #else
     for (int j = 0; j < M; j++) {
-        tv x = t_ld(A + j * TW), y = t_ld(B + j * TW);
+        tv x = t_qadd(t_ld(L + j * TW), t_ld(La + j * TW)), y = t_ld(B + j * TW);
         tv g0 = t_qadd(x, y), g1 = t_qsub(x, y);
         tv n[8];
         /* next[s'] = max over its two predecessors (state, u, parity) of
@@ -84,13 +84,13 @@ static void TN(siso)(const TT *A, const TT *B, int M, TT *ainit, TT *binit,
         TT st[8][TW];
         for (int s = 0; s < 8; s++)
             t_st(st[s], b[s]);
-        T_ASM_BW(A, B, M, st, alpha, Le, k);
+        T_ASM_BW(L, La, B, M, st, alpha, Le, k);
         for (int s = 0; s < 8; s++)
             b[s] = t_ld(st[s]);
     }
 #else
     for (int j = M - 1; j >= 0; j--) {
-        tv x = t_ld(A + j * TW), y = t_ld(B + j * TW);
+        tv x = t_qadd(t_ld(L + j * TW), t_ld(La + j * TW)), y = t_ld(B + j * TW);
         tv g0 = t_qadd(x, y), g1 = t_qsub(x, y);
         const TT *al = alpha + j * 8 * TW;
         tv m0 = t_dup(T_MINV), m1 = t_dup(T_MINV), nb[8];

@@ -5,6 +5,7 @@
 	.text
 	.p2align	4
 	.globl	ldpc_a55_2_0
+	.hidden	ldpc_a55_2_0
 	.type	ldpc_a55_2_0, %function
 ldpc_a55_2_0:	// 32.0 cycles per chunk (model)
 	sub	sp, sp, #80
@@ -130,6 +131,7 @@ ldpc_a55_2_0:	// 32.0 cycles per chunk (model)
 
 	.p2align	4
 	.globl	ldpc_a55_3_0
+	.hidden	ldpc_a55_3_0
 	.type	ldpc_a55_3_0, %function
 ldpc_a55_3_0:	// 43.0 cycles per chunk (model)
 	sub	sp, sp, #80
@@ -295,6 +297,7 @@ ldpc_a55_3_0:	// 43.0 cycles per chunk (model)
 
 	.p2align	4
 	.globl	ldpc_a55_4_0
+	.hidden	ldpc_a55_4_0
 	.type	ldpc_a55_4_0, %function
 ldpc_a55_4_0:	// 53.0 cycles per chunk (model)
 	sub	sp, sp, #96
@@ -500,6 +503,7 @@ ldpc_a55_4_0:	// 53.0 cycles per chunk (model)
 
 	.p2align	4
 	.globl	ldpc_a55_5_0
+	.hidden	ldpc_a55_5_0
 	.type	ldpc_a55_5_0, %function
 ldpc_a55_5_0:	// 65.0 cycles per chunk (model)
 	sub	sp, sp, #112
@@ -747,6 +751,7 @@ ldpc_a55_5_0:	// 65.0 cycles per chunk (model)
 
 	.p2align	4
 	.globl	ldpc_a55_6_0
+	.hidden	ldpc_a55_6_0
 	.type	ldpc_a55_6_0, %function
 ldpc_a55_6_0:	// 76.0 cycles per chunk (model)
 	sub	sp, sp, #128
@@ -1034,6 +1039,7 @@ ldpc_a55_6_0:	// 76.0 cycles per chunk (model)
 
 	.p2align	4
 	.globl	ldpc_a55_7_0
+	.hidden	ldpc_a55_7_0
 	.type	ldpc_a55_7_0, %function
 ldpc_a55_7_0:	// 90.0 cycles per chunk (model)
 	sub	sp, sp, #144
@@ -1363,6 +1369,7 @@ ldpc_a55_7_0:	// 90.0 cycles per chunk (model)
 
 	.p2align	4
 	.globl	ldpc_a55_8_0
+	.hidden	ldpc_a55_8_0
 	.type	ldpc_a55_8_0, %function
 ldpc_a55_8_0:	// 105.0 cycles per chunk (model)
 	sub	sp, sp, #160
@@ -1732,6 +1739,7 @@ ldpc_a55_8_0:	// 105.0 cycles per chunk (model)
 
 	.p2align	4
 	.globl	ldpc_a55_9_0
+	.hidden	ldpc_a55_9_0
 	.type	ldpc_a55_9_0, %function
 ldpc_a55_9_0:	// 121.0 cycles per chunk (model)
 	sub	sp, sp, #176
@@ -2161,6 +2169,7 @@ ldpc_a55_9_0:	// 121.0 cycles per chunk (model)
 
 	.p2align	4
 	.globl	ldpc_a55_10_0
+	.hidden	ldpc_a55_10_0
 	.type	ldpc_a55_10_0, %function
 ldpc_a55_10_0:	// 134.0 cycles per chunk (model)
 	sub	sp, sp, #176
@@ -2628,6 +2637,7 @@ ldpc_a55_10_0:	// 134.0 cycles per chunk (model)
 
 	.p2align	4
 	.globl	ldpc_a55_11_0
+	.hidden	ldpc_a55_11_0
 	.type	ldpc_a55_11_0, %function
 ldpc_a55_11_0:	// 149.0 cycles per chunk (model)
 	sub	sp, sp, #176
@@ -3135,6 +3145,7 @@ ldpc_a55_11_0:	// 149.0 cycles per chunk (model)
 
 	.p2align	4
 	.globl	ldpc_a55_12_0
+	.hidden	ldpc_a55_12_0
 	.type	ldpc_a55_12_0, %function
 ldpc_a55_12_0:	// 161.0 cycles per chunk (model)
 	sub	sp, sp, #176
@@ -3680,6 +3691,7 @@ ldpc_a55_12_0:	// 161.0 cycles per chunk (model)
 
 	.p2align	4
 	.globl	ldpc_a55_13_0
+	.hidden	ldpc_a55_13_0
 	.type	ldpc_a55_13_0, %function
 ldpc_a55_13_0:	// 175.0 cycles per chunk (model)
 	sub	sp, sp, #176
@@ -4265,6 +4277,7 @@ ldpc_a55_13_0:	// 175.0 cycles per chunk (model)
 
 	.p2align	4
 	.globl	ldpc_a55_14_0
+	.hidden	ldpc_a55_14_0
 	.type	ldpc_a55_14_0, %function
 ldpc_a55_14_0:	// 191.0 cycles per chunk (model)
 	sub	sp, sp, #176
@@ -4888,6 +4901,7 @@ ldpc_a55_14_0:	// 191.0 cycles per chunk (model)
 
 	.p2align	4
 	.globl	ldpc_a55_15_0
+	.hidden	ldpc_a55_15_0
 	.type	ldpc_a55_15_0, %function
 ldpc_a55_15_0:	// 209.0 cycles per chunk (model)
 	sub	sp, sp, #176
@@ -5551,6 +5565,7 @@ ldpc_a55_15_0:	// 209.0 cycles per chunk (model)
 
 	.p2align	4
 	.globl	ldpc_a55_16_0
+	.hidden	ldpc_a55_16_0
 	.type	ldpc_a55_16_0, %function
 ldpc_a55_16_0:	// 216.0 cycles per chunk (model)
 	sub	sp, sp, #176
@@ -6252,6 +6267,7 @@ ldpc_a55_16_0:	// 216.0 cycles per chunk (model)
 
 	.p2align	4
 	.globl	ldpc_a55_17_0
+	.hidden	ldpc_a55_17_0
 	.type	ldpc_a55_17_0, %function
 ldpc_a55_17_0:	// 235.0 cycles per chunk (model)
 	sub	sp, sp, #176
@@ -6993,6 +7009,7 @@ ldpc_a55_17_0:	// 235.0 cycles per chunk (model)
 
 	.p2align	4
 	.globl	ldpc_a55_18_0
+	.hidden	ldpc_a55_18_0
 	.type	ldpc_a55_18_0, %function
 ldpc_a55_18_0:	// 249.0 cycles per chunk (model)
 	sub	sp, sp, #176
@@ -7772,6 +7789,7 @@ ldpc_a55_18_0:	// 249.0 cycles per chunk (model)
 
 	.p2align	4
 	.globl	ldpc_a55_19_0
+	.hidden	ldpc_a55_19_0
 	.type	ldpc_a55_19_0, %function
 ldpc_a55_19_0:	// 265.0 cycles per chunk (model)
 	sub	sp, sp, #176
@@ -8592,6 +8610,7 @@ ldpc_a55_19_0:	// 265.0 cycles per chunk (model)
 
 	.p2align	4
 	.globl	ldpc_a55_1_1
+	.hidden	ldpc_a55_1_1
 	.type	ldpc_a55_1_1, %function
 ldpc_a55_1_1:	// 31.0 cycles per chunk (model)
 	sub	sp, sp, #80
@@ -8705,6 +8724,7 @@ ldpc_a55_1_1:	// 31.0 cycles per chunk (model)
 
 	.p2align	4
 	.globl	ldpc_a55_2_1
+	.hidden	ldpc_a55_2_1
 	.type	ldpc_a55_2_1, %function
 ldpc_a55_2_1:	// 42.0 cycles per chunk (model)
 	sub	sp, sp, #80
@@ -8856,6 +8876,7 @@ ldpc_a55_2_1:	// 42.0 cycles per chunk (model)
 
 	.p2align	4
 	.globl	ldpc_a55_3_1
+	.hidden	ldpc_a55_3_1
 	.type	ldpc_a55_3_1, %function
 ldpc_a55_3_1:	// 52.0 cycles per chunk (model)
 	sub	sp, sp, #96
@@ -9049,6 +9070,7 @@ ldpc_a55_3_1:	// 52.0 cycles per chunk (model)
 
 	.p2align	4
 	.globl	ldpc_a55_4_1
+	.hidden	ldpc_a55_4_1
 	.type	ldpc_a55_4_1, %function
 ldpc_a55_4_1:	// 63.0 cycles per chunk (model)
 	sub	sp, sp, #112
@@ -9282,6 +9304,7 @@ ldpc_a55_4_1:	// 63.0 cycles per chunk (model)
 
 	.p2align	4
 	.globl	ldpc_a55_5_1
+	.hidden	ldpc_a55_5_1
 	.type	ldpc_a55_5_1, %function
 ldpc_a55_5_1:	// 77.0 cycles per chunk (model)
 	sub	sp, sp, #128
@@ -9557,6 +9580,7 @@ ldpc_a55_5_1:	// 77.0 cycles per chunk (model)
 
 	.p2align	4
 	.globl	ldpc_a55_6_1
+	.hidden	ldpc_a55_6_1
 	.type	ldpc_a55_6_1, %function
 ldpc_a55_6_1:	// 89.0 cycles per chunk (model)
 	sub	sp, sp, #144
@@ -9872,6 +9896,7 @@ ldpc_a55_6_1:	// 89.0 cycles per chunk (model)
 
 	.p2align	4
 	.globl	ldpc_a55_7_1
+	.hidden	ldpc_a55_7_1
 	.type	ldpc_a55_7_1, %function
 ldpc_a55_7_1:	// 103.0 cycles per chunk (model)
 	sub	sp, sp, #160
@@ -10229,6 +10254,7 @@ ldpc_a55_7_1:	// 103.0 cycles per chunk (model)
 
 	.p2align	4
 	.globl	ldpc_a55_8_1
+	.hidden	ldpc_a55_8_1
 	.type	ldpc_a55_8_1, %function
 ldpc_a55_8_1:	// 120.0 cycles per chunk (model)
 	sub	sp, sp, #176
@@ -10644,6 +10670,7 @@ ldpc_a55_8_1:	// 120.0 cycles per chunk (model)
 
 	.p2align	4
 	.globl	ldpc_a55_9_1
+	.hidden	ldpc_a55_9_1
 	.type	ldpc_a55_9_1, %function
 ldpc_a55_9_1:	// 133.0 cycles per chunk (model)
 	sub	sp, sp, #176
@@ -11099,6 +11126,7 @@ ldpc_a55_9_1:	// 133.0 cycles per chunk (model)
 
 	.p2align	4
 	.globl	ldpc_a55_10_1
+	.hidden	ldpc_a55_10_1
 	.type	ldpc_a55_10_1, %function
 ldpc_a55_10_1:	// 148.0 cycles per chunk (model)
 	sub	sp, sp, #176
