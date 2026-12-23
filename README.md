@@ -134,9 +134,10 @@ timed on the same core with a local harness:
 
 Until the hardware arrives, llvm-mca's Cortex-A55 model gives per-step costs
 for the NEON kernels (see docs/design.md). LDPC: about 64 cycles per 16
-checks for a degree-5 row (generated assembly, tools/gen_ldpc_a55.py). Turbo: about 18 cycles per bit and half-iteration
-with int16 (8 windows) and about 11 with int8 (16 windows; int8 shifts and
-the interleaver shuffle are single NEON instructions). Rough expectation at
+checks for a degree-5 row (generated assembly, tools/gen_ldpc_a55.py). Turbo
+(generated assembly, tools/gen_turbo_a55.py): about 12 cycles per bit and
+half-iteration with int16 (8 windows) and about 8 with int8 (16 windows),
+plus about 2 for the interleaver row shuffle. Rough expectation at
 1.8 GHz, one core: a few tens of Mbps for 10 LDPC iterations, 5-10 Mbps for
 6 turbo iterations. Measurements will replace these.
 
