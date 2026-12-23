@@ -130,6 +130,11 @@ timed on the same core with a local harness:
 | UCI A=20, E=100 | 2.1 µs | 4.7 µs | 12.0 µs |
 | UCI A=100, E=300 | 6.0 µs | 14.7 µs | 48.0 µs |
 
+These cpu-fec columns predate the decoder rework of 2026-12-22 (same
+decisions, see docs/design.md); an interleaved A/B of bench_polar on one
+core of a busy test host measured it 2.9-6.0x faster at L=1 and 2.8-3.9x
+at L=8. A re-measurement on an idle host is pending.
+
 ### Cortex-A55 (model)
 
 Until the hardware arrives, llvm-mca's Cortex-A55 model gives per-step costs
@@ -138,7 +143,10 @@ for the NEON kernels (see docs/design.md). LDPC, generated assembly
 its degree-1 edge, 120 for degree 8 + 1, 265 for degree 19 (about 14 cycles
 per edge). Turbo: about 18 cycles per bit and half-iteration with int16
 (8 windows) and about 11 with int8 (16 windows; int8 shifts and the
-interleaver shuffle are single NEON instructions).
+interleaver shuffle are single NEON instructions). Polar (CA-SCL, from
+the qemu instruction trace of one decode fed to llvm-mca, a lower bound):
+DCI A=40 E=216 about 9k cycles at L=1 and 82k at L=8, PBCH 13k and 99k
+(3.5-5.7x fewer than before the decoder rework; table in docs/design.md).
 
 Estimated LDPC throughput, one core at 1.8 GHz, from those row costs plus
 about 15% for the syndrome check and column bookkeeping:
