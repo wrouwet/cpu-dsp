@@ -35,16 +35,20 @@ power.
 
 | Code | 10 fixed iterations | Early termination (avg iterations) |
 |---|---|---|
-| BG1 Z=384, rate 1/3 (K'=8448) | 78.6 Mbps | 96.9 Mbps (7.4) |
-| BG1 Z=384, rate 1/2 | 117.7 Mbps | 123.0 Mbps (8.8) |
-| BG1 Z=384, rate 8/9 | 302.2 Mbps | 704.9 Mbps (3.4) |
-| BG2 Z=384, rate 1/5 (K'=3840) | 59.5 Mbps | 57.5 Mbps (9.94) |
-| BG2 Z=384, rate 2/3 | 224.7 Mbps | 376.8 Mbps (4.8) |
-| BG2 Z=52, rate 1/3 (K'=500) | 48.2 Mbps | 88.9 Mbps (4.5) |
+| BG1 Z=384, rate 1/3 (K'=8448) | 81.2 Mbps | 99.5 Mbps (7.4) |
+| BG1 Z=384, rate 1/2 | 121.8 Mbps | 128.0 Mbps (8.8) |
+| BG1 Z=384, rate 8/9 | 309.8 Mbps | 736.5 Mbps (3.4) |
+| BG2 Z=384, rate 1/5 (K'=3840) | 61.1 Mbps | 59.7 Mbps (9.94) |
+| BG2 Z=384, rate 2/3 | 234.5 Mbps | 396.4 Mbps (4.8) |
+| BG2 Z=52, rate 1/3 (K'=500) | 49.3 Mbps | 91.3 Mbps (4.5) |
 
 The early-termination runs use SNRs close to the waterfall, so the
 average iteration count is high. At typical operating SNR it is lower and
 throughput is higher.
+
+LDPC encoder, same core (information bits K per second): BG1 Z=384 4.3 µs
+per code block one bit per byte (1973 Mbps) and 1.84 µs packed (4584
+Mbps); BG2 Z=384 3.0 µs / 1.18 µs; BG1 Z=15 0.55 µs / 0.46 µs.
 
 ### Against the state of the art (same machine, same core)
 
@@ -56,17 +60,17 @@ median; cpu-fec reports the mean. cpu-fec columns were run back to back
 
 | Case | cpu-fec AVX2 | cpu-fec SSE4.1 | OCUDU AVX2 | cpu-fec AVX2 / OCUDU |
 |---|---|---|---|---|
-| BG1, R=0.917 (4 core rows) | 516.3 Mbps | 302.3 Mbps | 132.0 Mbps | 3.9× |
-| BG1, R=1/3 (all 46 rows) | 128.4 Mbps | 79.1 Mbps | 29.3 Mbps | 4.4× |
-| BG2, R=0.833 | 535.4 Mbps | 320.0 Mbps | 120.5 Mbps | 4.4× |
-| BG2, R=1/5 | 96.3 Mbps | 59.9 Mbps | 20.3 Mbps | 4.7× |
+| BG1, R=0.917 (4 core rows) | 537.1 Mbps | 315.0 Mbps | 132.0 Mbps | 4.1× |
+| BG1, R=1/3 (all 46 rows) | 133.8 Mbps | 82.4 Mbps | 29.3 Mbps | 4.6× |
+| BG2, R=0.833 | 557.0 Mbps | 327.8 Mbps | 120.5 Mbps | 4.6× |
+| BG2, R=1/5 | 100.8 Mbps | 61.7 Mbps | 20.3 Mbps | 5.0× |
 
 **AFF3CT** v4.8.0: horizontal-layered offset min-sum on the NR BG1 Z=384
 matrix (`conf/dec/LDPC/5G/NR_1_1_384.qc`), 6 iterations, AVX2 inter-frame
 SIMD. Its 8-bit layered decoder refuses inter-frame mode, so this is
 16-bit, 16 frames in parallel. Decoder-only throughput from `--sim-stats`:
-**19.9 Mbps**, against **128.4 Mbps** for cpu-fec AVX2 on the same graph
-(6.5×; 79 Mbps with SSE4.1).
+**19.9 Mbps**, against **133.8 Mbps** for cpu-fec AVX2 on the same graph
+(6.7×; 82 Mbps with SSE4.1).
 
 **OpenAirInterface** `nrLDPC_decoder` (AVX2, two-pass flooding min-sum),
 same code blocks and noise ([details](docs/oai_comparison.md)). At 10
@@ -85,9 +89,9 @@ iterations, decoder-only throughput on the same core:
 
 | DVB-S2 normal frame | cpu-fec AVX2 | AFF3CT AVX2 (16-bit inter-frame) | Ratio |
 |---|---|---|---|
-| rate 1/2 | 124.4 Mbps | 31.1 Mbps | 4.0× |
-| rate 3/4 | 156.0 Mbps | 48.6 Mbps | 3.2× |
-| rate 9/10 | 144.1 Mbps | 62.0 Mbps | 2.3× |
+| rate 1/2 | 131.1 Mbps | 31.1 Mbps | 4.2× |
+| rate 3/4 | 164.6 Mbps | 48.6 Mbps | 3.4× |
+| rate 9/10 | 178.5 Mbps | 62.0 Mbps | 2.9× |
 
 ### LTE turbo decoding
 
@@ -98,8 +102,8 @@ shuffle per row (NEON `tbl`, SSE `pshufb`, AVX2 two `pshufb` + blend).
 
 | K = 6144 | int16 metrics | int8 metrics (opt-in) |
 |---|---|---|
-| AVX2 (16 / 32 windows) | 42.6 Mbps | 60.8 Mbps |
-| SSE4.1 (8 / 16 windows) | 30.0 Mbps | 39.6 Mbps |
+| AVX2 (16 / 32 windows) | 54.6 Mbps | 72.7 Mbps |
+| SSE4.1 (8 / 16 windows) | 37.2 Mbps | 47.7 Mbps |
 
 AFF3CT's turbo decoder (LTE interleaver, FAST implementation, AVX2
 inter-frame, 6 iterations, scaling 0.75) on K = 6144: 26.7 Mbps with 8-bit
@@ -112,15 +116,15 @@ int16 (normalized to the largest state every step).
 
 | Code | AVX2 |
 |---|---|
-| S2 1/2, normal | 124.4 Mbps |
-| S2 3/4, normal | 156.0 Mbps |
-| S2 9/10, normal | 144.1 Mbps |
-| S2 1/2, short | 116.3 Mbps |
-| S2X 13/45, normal | 72.8 Mbps |
-| S2X 154/180, normal | 117.5 Mbps |
+| S2 1/2, normal | 131.1 Mbps |
+| S2 3/4, normal | 164.6 Mbps |
+| S2 9/10, normal | 178.5 Mbps |
+| S2 1/2, short | 124.1 Mbps |
+| S2X 13/45, normal | 76.3 Mbps |
+| S2X 154/180, normal | 171.4 Mbps |
 
-S2 9/10 is slower than before the column-mirror rework (about 177 Mbps on
-the old kernels, same core); being worked on.
+Encoding side (`bench/bench_dvb_enc`, S2 1/2 normal frame): BCH encode
+10.5 µs, LDPC encode 7.8 µs, bit interleaving 3.9 µs per frame.
 
 ### Polar decoding
 
@@ -131,16 +135,10 @@ timed on the same core with a local harness:
 
 | Case | cpu-fec SC | OCUDU SC | cpu-fec CA-SCL L=8 |
 |---|---|---|---|
-| PBCH (K=56, E=864) | 8.4 µs | 12.5 µs | 28.8 µs |
-| DCI A=40, E=216 | 3.6 µs | 8.0 µs | 24.1 µs |
-| UCI A=20, E=100 | 2.1 µs | 4.7 µs | 12.0 µs |
-| UCI A=100, E=300 | 6.0 µs | 14.7 µs | 48.0 µs |
-
-These cpu-fec columns predate the decoder rework of 2026-12-22 (same
-decisions, see docs/design.md); interleaved A/B runs of bench_polar on
-one core of a busy test host measured it about 2-6x faster depending on
-the case, at L=1 and L=8 alike. A re-measurement on an idle host is
-pending.
+| PBCH (K=56, E=864) | 1.11 µs | 12.5 µs | 8.6 µs |
+| DCI A=40, E=216 | 0.85 µs | 8.0 µs | 7.8 µs |
+| UCI A=20, E=100 | 0.63 µs | 4.7 µs | 4.0 µs |
+| UCI A=100, E=300 | 1.57 µs | 14.7 µs | 12.5 µs |
 
 ### Cortex-A55 (model)
 
