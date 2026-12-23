@@ -22,10 +22,15 @@ Per layer, per lane:
 
 ## Vectorisation: intra-frame along Z
 
-Each core column's APP is stored once with scratch on either side; the
-shifted view `APP[(k + s) mod Z]` of a chunk of 16 (or 32) checks is one
-unaligned load, except in the one chunk per edge whose window crosses Z
-("straddle"), which blends two loads and stores twice. The last chunk is
+Each core column's APP is stored once, followed by a mirror of its first
+16 (or 32) bytes; the shifted view `APP[(k + s) mod Z]` of a chunk of 16
+(or 32) checks is then always one unaligned load and one store, and an
+edge's pointer steps back by Z after the chunk whose window reached the
+end. Lanes below min(s, (s - Z) mod W) of the head were written through the
+mirror; one merge per edge after the row makes the two copies agree again.
+Rows with a repeated column (DVB weight-2 circulants) read the APP as left
+by earlier edges, so they use a kernel that blends the two ends of the
+column in the window crossing Z ("straddle") instead. The last chunk is
 masked when Z is not a multiple of the width.
 
 For Z < 16 a whole column fits in one vector: the rotation is a single byte
@@ -58,8 +63,11 @@ orthogonal rows per loop body) to cover instruction latencies.
 
 ## Early termination
 
-Track whether any hard decision changed during an iteration, plus an
-incremental syndrome check over the processed rows; optional CB-CRC check.
+After each iteration a full syndrome pass over the stored hard decisions,
+stopping at the first failing 16-check chunk, so an iteration that fails
+costs about one chunk of one row. (An earlier version also computed each
+row's parity inside the kernel as a pre-filter: one vector op per edge on
+every iteration, for no decoding benefit.)
 
 ## Throughput model
 
@@ -96,3 +104,37 @@ Hand-written assembly would gain a few percent at most; the levers are
 fewer instructions per edge. To be revisited with measurements on real
 A55 hardware (load-use latency and store-buffer effects are outside the
 model).
+
+### Update: yes, with a scheduler that knows the model (2026-12-22)
+
+The conclusion above was wrong in one respect: the compiled kernel is not
+at the instruction bound but at about 1.5x it, because llvm-mca's A55 model
+has rules the compilers' schedulers don't see. Measured with small probes
+and reproduced cycle for cycle by `tools/gen_ldpc_a55.py`'s simulator:
+
+- register writes retire in program order: an op cannot issue until it
+  would write back no earlier than the op before it (after `sqabs` or `bsl`,
+  latency 4, an `eor`, latency 1, waits three cycles);
+- one q-form ASIMD op per cycle, held on one FP pipe for two cycles, and
+  only in the first issue slot: an ASIMD op never pairs behind a load,
+  store or ALU op; immediate shifts (`sshr`) count as half an op;
+- one load and one store per cycle; `ldp q` costs six load cycles,
+  post-indexed loads write the base back at once (so they stall after a
+  long-latency op).
+
+The generated kernels remove the per-edge branches (column mirrors instead
+of straddle selects), drop the per-row parity, fold sign(S) into the two
+magnitudes, software-pipeline the chunk loop (chunk k+1 is loaded and
+reduced while chunk k is finished) and place every instruction by list
+scheduling plus simulated annealing against that model. Cycles per chunk:
+
+| Row | fca11f0 clang | fca11f0 gcc | generated |
+|---|---|---|---|
+| degree 4 + degree-1 | 131 | 143 | 64 |
+| degree 8 + degree-1 | 237 | 257 | 121 |
+| degree 19 | 667 | 611 | 266 |
+
+The q-form op count of the degree 4 + 1 chunk is 63 (6 of them shifts), so
+about 60 cycles is the floor of this arithmetic. Whether real silicon
+honours the in-order write-back rule as strictly as the model is the open
+question for the hardware.

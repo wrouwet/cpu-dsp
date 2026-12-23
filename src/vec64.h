@@ -13,6 +13,10 @@ typedef __m512i v64;
 #define v_qadd(a, b)   _mm512_adds_epi8(a, b)
 #define v_sub(a, b)    _mm512_sub_epi8(a, b)
 #define v_qabs(a)      _mm512_min_epu8(_mm512_abs_epi8(a), _mm512_set1_epi8(127))
+#define v_mag(a)       _mm512_abs_epi8(a)
+#define v_magfix(m)    _mm512_min_epu8(m, _mm512_set1_epi8(127))
+#define v_umin(a, b)   _mm512_min_epu8(a, b)
+#define v_umax(a, b)   _mm512_max_epu8(a, b)
 #define v_min(a, b)    _mm512_min_epi8(a, b)
 #define v_max(a, b)    _mm512_max_epi8(a, b)
 #define v_xor(a, b)    _mm512_xor_si512(a, b)
@@ -22,7 +26,9 @@ typedef __m512i v64;
 #define v_sel(m, a, b) _mm512_ternarylogic_epi32(m, a, b, 0xca)        /* m ? a : b */
 #define v_eq(a, b)     _mm512_movm_epi8(_mm512_cmpeq_epi8_mask(a, b))
 #define v_signmask(a)  _mm512_movm_epi8(_mm512_movepi8_mask(a))
+#define v_cneg(a, s)   _mm512_mask_sub_epi8(a, _mm512_movepi8_mask(s), _mm512_setzero_si512(), a)
 #define v_anyneg(a)    (_mm512_movepi8_mask(a) != 0)
+#define v_opaque(a)    __asm__("" : "+v"(a))
 #define v_hard(a)      _mm512_maskz_mov_epi8(_mm512_movepi8_mask(a), _mm512_set1_epi8(1))
 static inline v64 v_lanes_below(int n)
 {

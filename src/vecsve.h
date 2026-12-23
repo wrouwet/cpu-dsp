@@ -16,6 +16,12 @@ typedef svint8_t vsve __attribute__((arm_sve_vector_bits(SVE_BITS)));
 #define v_sub(a, b)    ((vsve)svsub_s8_x(SV_PT, a, b))
 #define v_qabs(a)      ((vsve)svreinterpret_s8_u8(svmin_n_u8_x(SV_PT, \
                            svreinterpret_u8_s8(svabs_s8_x(SV_PT, a)), 127)))
+#define v_mag(a)       ((vsve)svabs_s8_x(SV_PT, a))       /* |a|, 0..128 unsigned */
+#define v_magfix(m)    ((vsve)svreinterpret_s8_u8(svmin_n_u8_x(SV_PT, svreinterpret_u8_s8(m), 127)))
+#define v_umin(a, b)   ((vsve)svreinterpret_s8_u8(svmin_u8_x(SV_PT, svreinterpret_u8_s8(a), \
+                                                          svreinterpret_u8_s8(b))))
+#define v_umax(a, b)   ((vsve)svreinterpret_s8_u8(svmax_u8_x(SV_PT, svreinterpret_u8_s8(a), \
+                                                          svreinterpret_u8_s8(b))))
 #define v_min(a, b)    ((vsve)svmin_s8_x(SV_PT, a, b))
 #define v_max(a, b)    ((vsve)svmax_s8_x(SV_PT, a, b))
 #define v_xor(a, b)    ((vsve)sveor_s8_x(SV_PT, a, b))
@@ -26,6 +32,8 @@ typedef svint8_t vsve __attribute__((arm_sve_vector_bits(SVE_BITS)));
 #define v_sel(m, a, b) ((vsve)svsel_s8(svcmpne_n_s8(SV_PT, m, 0), a, b))   /* m ? a : b */
 #define v_eq(a, b)     ((vsve)svdup_n_s8_z(svcmpeq_s8(SV_PT, a, b), -1))
 #define v_signmask(a)  ((vsve)svasr_n_s8_x(SV_PT, a, 7))
+#define v_cneg(a, s)   ((vsve)svneg_s8_m(a, svcmplt_n_s8(SV_PT, s, 0), a)) /* s < 0 ? -a : a */
+#define v_opaque(a)    __asm__("" : "+w"(a))
 #define v_anyneg(a)    svptest_any(SV_PT, svcmplt_n_s8(SV_PT, a, 0))
 #define v_hard(a)      ((vsve)svreinterpret_s8_u8(svlsr_n_u8_x(SV_PT, svreinterpret_u8_s8(a), 7)))
 static inline vsve v_lanes_below(int n)
