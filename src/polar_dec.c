@@ -40,8 +40,19 @@ struct op {
     uint8_t kind;                        /* OP_LEAF: 0 frozen, 2 parity check */
 };
 
+/* L = 1 op with resolved buffers (everything lives in buffer 0). */
+struct sc_op {
+    uint8_t code, kind;                  /* code: type * 8 + stage class */
+    uint16_t m;                          /* node size, or half size for f/g/c */
+    const int16_t *a;                    /* LLRs in */
+    int16_t *ao;                         /* LLRs out (f/g) */
+    const uint8_t *u;                    /* left partial sums (g/c) */
+    uint8_t *x;                          /* partial sums out */
+};
+
 struct nr5g_polar_dec {
     int L;
+    struct sc_op *sc;                    /* L = 1 only */
     int16_t *alpha[SMAX + 1];            /* [id][2^s] */
     uint8_t *bl[SMAX + 1];               /* [id][2^(s-1)] left child of a stage-s node */
     uint8_t *out[SMAX + 1];              /* [id][2^s] right child output */
@@ -77,6 +88,8 @@ struct nr5g_polar_dec *nr5g_polar_dec_new(int L)
         d->bl[s] = malloc(((size_t)L << s) / 2 + 1);
         d->out[s] = malloc((size_t)L << s);
     }
+    if (L == 1)
+        d->sc = malloc(sizeof(struct sc_op) * OPMAX);
     return d;
 }
 
@@ -89,6 +102,7 @@ void nr5g_polar_dec_free(struct nr5g_polar_dec *d)
         free(d->bl[s]);
         free(d->out[s]);
     }
+    free(d->sc);
     free(d);
 }
 
@@ -148,6 +162,23 @@ static void schedule(struct nr5g_polar_dec *d, const struct nr5g_polar *p)
     d->p = p;
     d->nops = d->nspine = 0;
     build(d, t, p->n, 0, 0, 1);
+    if (d->sc)
+        for (int i = 0; i < d->nops; i++) {
+            const struct op *o = &d->ops[i];
+            struct sc_op *c = &d->sc[i];
+            int s = o->s, half = o->type == OP_F || o->type == OP_G || o->type == OP_G0 || o->type == OP_C;
+            c->code = (uint8_t)(o->type * 8 + (half && s <= 4 ? s : 0));
+            c->kind = o->kind;
+            c->m = (uint16_t)(half ? 1 << (s - 1) : 1 << s);
+            c->a = d->alpha[s];                       /* stage n: channel copied in */
+            c->ao = half ? d->alpha[s - 1] : NULL;
+            c->u = half ? d->bl[s] : NULL;
+            c->x = o->type == OP_C ? (o->left ? d->bl[s + 1] : d->out[s])
+                 : o->type == OP_F || o->type == OP_G || o->type == OP_G0 ? NULL
+                 : o->left ? d->bl[s + 1] : d->out[s];
+            if (o->type == OP_C)
+                c->a = (const int16_t *)(const void *)d->out[s - 1];  /* right child */
+        }
     for (int i = 0, k = 0; i < p->N; i++)
         if (p->kind[i] == 1)
             d->info[k++] = i;
@@ -1221,78 +1252,69 @@ static void op_spc(struct nr5g_polar_dec *d, const struct op *o)
 
 /* ---- L = 1: plain fast-SSC, one path in buffer 0, no metric ---- */
 
+#define SC_HALF(T, s) case T * 8 + s
 static void decode_sc(struct nr5g_polar_dec *d)
 {
     unsigned y = 0;
-    for (int i = 0; i < d->nops; i++) {
-        const struct op *o = &d->ops[i];
-        const int s = o->s, m = 1 << s;
-        const int16_t *al = d->ar[s];
-        uint8_t *x = o->left ? d->bl[s + 1] : d->out[s];
-        switch (o->type) {
-        case OP_F:
-            switch (s) {
-            case 1: f_vec(al, d->alpha[0], 1); break;
-            case 2: f_vec(al, d->alpha[1], 2); break;
-            case 3: f_vec(al, d->alpha[2], 4); break;
-            case 4: f_vec(al, d->alpha[3], 8); break;
-            default: f_vec(al, d->alpha[s - 1], m / 2); break;
-            }
-            break;
-        case OP_G0:
-            g0_vec(al, d->alpha[s - 1], m / 2);
-            break;
-        case OP_G:
-            switch (s) {
-            case 1: g_vec(al, d->bl[1], d->alpha[0], 1); break;
-            case 2: g_vec(al, d->bl[2], d->alpha[1], 2); break;
-            case 3: g_vec(al, d->bl[3], d->alpha[2], 4); break;
-            case 4: g_vec(al, d->bl[4], d->alpha[3], 8); break;
-            default: g_vec(al, d->bl[s], d->alpha[s - 1], m / 2); break;
-            }
-            break;
-        case OP_C:
-            switch (s) {
-            case 1: combine(d->bl[1], d->out[0], x, 1); break;
-            case 2: combine(d->bl[2], d->out[1], x, 2); break;
-            case 3: combine(d->bl[3], d->out[2], x, 4); break;
-            case 4: combine(d->bl[4], d->out[3], x, 8); break;
-            default: combine(d->bl[s], d->out[s - 1], x, m / 2); break;
-            }
-            break;
-        case OP_R0:
-            fill(x, 0, m);
-            if (d->n_pc)
+    const int n_pc = d->n_pc;
+    const struct sc_op *c = d->sc, *end = c + d->nops;
+    for (; c < end; c++) {
+        const int m = c->m;
+        switch (c->code) {
+        SC_HALF(OP_F, 1): f_vec(c->a, c->ao, 1); break;
+        SC_HALF(OP_F, 2): f_vec(c->a, c->ao, 2); break;
+        SC_HALF(OP_F, 3): f_vec(c->a, c->ao, 4); break;
+        SC_HALF(OP_F, 4): f_vec(c->a, c->ao, 8); break;
+        SC_HALF(OP_F, 0): f_vec(c->a, c->ao, m); break;
+        SC_HALF(OP_G, 1): g_vec(c->a, c->u, c->ao, 1); break;
+        SC_HALF(OP_G, 2): g_vec(c->a, c->u, c->ao, 2); break;
+        SC_HALF(OP_G, 3): g_vec(c->a, c->u, c->ao, 4); break;
+        SC_HALF(OP_G, 4): g_vec(c->a, c->u, c->ao, 8); break;
+        SC_HALF(OP_G, 0): g_vec(c->a, c->u, c->ao, m); break;
+        SC_HALF(OP_G0, 1):
+        SC_HALF(OP_G0, 2):
+        SC_HALF(OP_G0, 3):
+        SC_HALF(OP_G0, 4):
+        SC_HALF(OP_G0, 0): g0_vec(c->a, c->ao, m); break;
+        SC_HALF(OP_C, 1): combine(c->u, (const uint8_t *)c->a, c->x, 1); break;
+        SC_HALF(OP_C, 2): combine(c->u, (const uint8_t *)c->a, c->x, 2); break;
+        SC_HALF(OP_C, 3): combine(c->u, (const uint8_t *)c->a, c->x, 4); break;
+        SC_HALF(OP_C, 4): combine(c->u, (const uint8_t *)c->a, c->x, 8); break;
+        SC_HALF(OP_C, 0): combine(c->u, (const uint8_t *)c->a, c->x, m); break;
+        case OP_R0 * 8:
+            fill(c->x, 0, m);
+            if (n_pc)
                 y = rot5(y, m);
             break;
-        case OP_REP: {
-            uint8_t u = sum_s(al, m) < 0;    /* metric neg > pos */
-            fill(x, u, m);
-            if (d->n_pc)
+        case OP_REP * 8: {
+            uint8_t u = sum_s(c->a, m) < 0;  /* metric neg > pos */
+            fill(c->x, u, m);
+            if (n_pc)
                 y = rot5(y, m) ^ u;
             break;
         }
-        case OP_R1:
-            hard(al, x, m);
-            if (d->n_pc)
-                y = pc_update(y, x, m, 0);
+        case OP_R1 * 8:
+            hard(c->a, c->x, m);
+            if (n_pc)
+                y = pc_update(y, c->x, m, 0);
             break;
-        case OP_SPC:
-            hard(al, x, m);
-            if (parity(al, m)) {
+        case OP_SPC * 8:
+            hard(c->a, c->x, m);
+            if (parity(c->a, m)) {
                 int32_t last = -1;
-                x[next_least(al, m, &last)] ^= 1;
+                c->x[next_least(c->a, m, &last)] ^= 1;
             }
-            if (d->n_pc)
-                y = pc_update(y, x, m, 1);
+            if (n_pc)
+                y = pc_update(y, c->x, m, 1);
             break;
-        default:
+        default:                         /* parity-check / frozen leaf */
             y = rot5(y, 1);
-            x[0] = o->kind == 2 ? y & 1 : 0;
+            c->x[0] = c->kind == 2 ? y & 1 : 0;
             break;
         }
     }
 }
+#undef SC_HALF
 
 /* ---- decoder ---- */
 
@@ -1318,8 +1340,11 @@ INLINE void encode_chains(uint8_t *u, int q)
         uint8x16_t x[16];
         for (int k = 0; k < q; k++)
             x[k] = vld1q_u8(u + 16 * (j + 4 * k));
+#pragma GCC unroll 4
         for (int len = 1; len < q; len <<= 1)
+#pragma GCC unroll 8
             for (int b = 0; b < q; b += 2 * len)
+#pragma GCC unroll 8
                 for (int k = b; k < b + len; k++)
                     x[k] = veorq_u8(x[k], x[k + len]);
         for (int k = 0; k < q; k++)
@@ -1427,6 +1452,7 @@ int nr5g_polar_decode(struct nr5g_polar_dec *d, const struct nr5g_polar *p, cons
     d->y[0] = 0;
     if (d->L == 1) {
         memset(d->row[0], 0, sizeof d->row[0]);
+        memcpy(d->alpha[p->n], llr, sizeof(int16_t) * p->N);
         decode_sc(d);
     }
     for (int i = 0; d->L > 1 && i < d->nops; i++) {
