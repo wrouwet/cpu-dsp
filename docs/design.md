@@ -138,3 +138,40 @@ The q-form op count of the degree 4 + 1 chunk is 63 (6 of them shifts), so
 about 60 cycles is the floor of this arithmetic. Whether real silicon
 honours the in-order write-back rule as strictly as the model is the open
 question for the hardware.
+
+## Encoders on the A55 (2026-12-23)
+
+Both 5G LDPC encoders run one packed-bit core. For Z <= 64 each column is
+a 64-bit word (rot = one shift of the doubled column for Z <= 32), and
+rows are running sums over a flat edge list, so the loop has no row
+structure. For Z > 64 a column is its periodic bit extension, a circulant
+product is a byte-offset window shifted by s % 8, and the accumulation
+loop is generated (`tools/gen_enc_a55.py`, same scheduler as the decoder
+kernels): 11/15/19 model cycles per edge for 1/2/3 vectors against
+29/32/40 for GCC's loop. The bit-per-byte encoder packs, runs the core and
+unpacks (Z > 64 is always a multiple of 8). DVB LDPC encoding uses the same
+kernel in quasi-cyclic form (Z = 360), the accumulator as a prefix over
+rows plus one bit prefix, and a byte transpose for the output order. DVB
+BCH is a 16-bit-per-step table LFSR, with PMULL folding of 32-byte blocks
+first when the CPU has it.
+
+End-to-end estimates come from `tools/a55_trace.py`: the executed
+instruction stream of one call (qemu exec log) fed to llvm-mca
+-mcpu=cortex-a55 (no caches, no branch prediction). Cycles per block,
+before (5f0ee7b) and after:
+
+| Case | bit-per-byte | packed |
+|---|---|---|
+| BG1 Z=384 | 78099 -> 19603 | 22963 -> 13455 |
+| BG1 Z=104 | 29358 -> 10634 | 19186 -> 9505 |
+| BG1 Z=15 | 15252 -> 6408 | 24005 -> 5060 |
+| BG2 Z=384 | 53392 -> 13122 | 15295 -> 9130 |
+| BG2 Z=72 | 16466 -> 6715 | 12994 -> 6517 |
+
+| DVB-S2 1/2, N = 64800 | before | after |
+|---|---|---|
+| BCH encode | 591001 | 12533 |
+| BCH decode, no errors | 582388 | 12609 |
+| LDPC encode | 2732645 | 39999 |
+| bit interleave (3 columns) | 1188037 | 15040 |
+| LLR deinterleave (3 columns) | 1058438 | 20487 |
