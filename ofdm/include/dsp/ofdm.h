@@ -119,6 +119,60 @@ uint32_t dsp_seq_cinit_lte_crs(unsigned n_s, unsigned l, unsigned n_id_cell, uns
 uint32_t dsp_seq_cinit_lte_pdsch(uint16_t n_rnti, unsigned q, unsigned n_s,
                                  unsigned n_id_cell);
 
+/* ======================================================================
+ * Zadoff-Chu and low-PAPR sequences
+ * ==================================================================== */
+/* out[n] = x_u((n + cs) mod n_zc), x_u(m) = exp(-j pi u m (m+1) / n_zc),
+ * n = 0..n_zc-1 (PRACH 38.211 6.3.3.1 with cs = C_v; LTE PSS-style ZC). */
+void dsp_seq_zc_cf32(unsigned n_zc, unsigned u, unsigned cs, dsp_cf32_t *out);
+void dsp_seq_zc_cs16(unsigned n_zc, unsigned u, unsigned cs, int16_t amp, dsp_cs16_t *out);
+/* Its n_zc-point DFT, X(k) = sum_n out[n] e^{-j 2 pi n k / n_zc}, in closed
+ * form (n_zc prime): the frequency-domain PRACH preamble y_{u,v}(k)
+ * without a DFT. */
+void dsp_seq_zc_dft_cf32(unsigned n_zc, unsigned u, unsigned cs, dsp_cf32_t *out);
+/* PRACH logical root index i -> sequence number u (38.211 Tables
+ * 6.3.3.1-3, -4, -4A, -4B for L_RA = 839, 139, 1151, 571); 0 for other L_RA. */
+unsigned dsp_seq_prach_root(unsigned l_ra, unsigned i);
+/* Low-PAPR sequence type 1 (38.211 5.2.2): out[n] = e^{j alpha n} r_{u,v}(n),
+ * alpha = 2 pi n_cs / n_cs_max, n = 0..m_zc-1, group u 0..29, v 0..1
+ * (v = 1 only for m_zc >= 72). m_zc = 6, 12, 18, 24 (tables), 30, or >= 36
+ * (ZC-based). Used by NR PUCCH, PUSCH DM-RS with transform precoding, SRS.
+ * Returns 0, or -1 for an invalid combination. */
+int dsp_seq_low_papr_cf32(unsigned m_zc, unsigned u, unsigned v, unsigned n_cs,
+                          unsigned n_cs_max, dsp_cf32_t *out);
+/* LTE reference-signal base sequences (36.211 5.5.1): m_sc = 12, 24 from
+ * Tables 5.5.1.2-1/-2, >= 36 ZC-based (PUSCH DM-RS, SRS, PUCCH). */
+int dsp_seq_lte_base_cf32(unsigned m_sc, unsigned u, unsigned v, unsigned n_cs,
+                          unsigned n_cs_max, dsp_cf32_t *out);
+
+/* ======================================================================
+ * Synchronisation signals
+ * ==================================================================== */
+void dsp_seq_nr_pss(unsigned n_id2, int8_t d[127]);               /* 38.211 7.4.2.2, +-1 */
+void dsp_seq_nr_sss(unsigned n_id1, unsigned n_id2, int8_t d[127]); /* 38.211 7.4.2.3, +-1 */
+void dsp_seq_lte_pss_cf32(unsigned n_id2, dsp_cf32_t d[62]);       /* 36.211 6.11.1 */
+/* 36.211 6.11.2; subframe 0..4 gives the first-half sequence, 5..9 the second. */
+void dsp_seq_lte_sss(unsigned n_id1, unsigned n_id2, unsigned subframe, int8_t d[62]);
+
+/* ======================================================================
+ * Reference-signal sequences of an allocation (values in subcarrier order)
+ * ==================================================================== */
+/* PDSCH/PUSCH DM-RS r(m) for one OFDM symbol (38.211 7.4.1.1.1 /
+ * 6.4.1.1.1.1): PRBs crb_start .. crb_start+n_prb-1 counted from the
+ * sequence reference point (CRB 0), type 1: 6 values per PRB, type 2: 4.
+ * amp is beta/sqrt(2). Use dsp_seq_cinit_dmrs for c_init. */
+void dsp_seq_dmrs_cf32(uint32_t c_init, int type, unsigned crb_start, unsigned n_prb,
+                       float amp, dsp_cf32_t *out);
+void dsp_seq_dmrs_cs16(uint32_t c_init, int type, unsigned crb_start, unsigned n_prb,
+                       int16_t amp, dsp_cs16_t *out);
+/* PDCCH DM-RS (7.4.1.3): 3 values per RB. */
+void dsp_seq_pdcch_dmrs_cf32(uint32_t c_init, unsigned crb_start, unsigned n_rb,
+                             float amp, dsp_cf32_t *out);
+/* LTE CRS (36.211 6.10.1.1): the 2 N_RB^DL values used in one symbol. */
+void dsp_seq_lte_crs_cf32(uint32_t c_init, unsigned n_rb_dl, dsp_cf32_t *out);
+/* PBCH DM-RS (144 values), CSI-RS and PT-RS use dsp_seq_qpsk_cf32 directly
+ * with the c_init helpers above and the offset of the first value. */
+
 #if defined(__GNUC__)
 #pragma GCC visibility pop
 #endif

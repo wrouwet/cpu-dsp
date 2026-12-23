@@ -5,7 +5,10 @@ written from TS 38.211 5.2.1. The standard's sequence tables (low-PAPR
 phase tables 5.2.2.2-1..4, PRACH root tables 6.3.3.1-3/-4/-4A/-4B) are
 read from the 3GPP document:
 
-    python3 -I ofdm/tools/gen_seq_tables.py 38211-j50.docx > ofdm/src/seq_tables.c
+    python3 -I ofdm/tools/gen_seq_tables.py 38211-j50.docx 36211-j30_s00-s05.docx \
+        > ofdm/src/seq_tables.c
+
+(the second document adds the LTE PUSCH DM-RS phase tables 5.5.1.2-1/-2).
 """
 import importlib.util
 import os
@@ -81,8 +84,8 @@ def int_cells(cells):
     return [int(c) for c in cells if re.fullmatch(r"-?\d+", c)]
 
 
-def low_papr(lines, tab, m):
-    vals = int_cells(table_cells(lines, "Table 5.2.2.2-%d" % tab))
+def low_papr(lines, tab, m, prefix="Table 5.2.2.2-"):
+    vals = int_cells(table_cells(lines, prefix + "%d" % tab))
     # Rows: u, phi(0..m-1); u = 0..29
     rows = []
     p = 0
@@ -152,6 +155,15 @@ def main():
             out.append("const uint16_t ofdm_prach_root%s[%d] = {" % (name, n - 1))
             for i in range(0, n - 1, 16):
                 out.append("    " + ", ".join("%d" % v for v in u[i:i + 16]) + ",")
+            out.append("};\n")
+    if len(sys.argv) > 2:
+        lines = docx_text(sys.argv[2])
+        for tab, m in ((1, 12), (2, 24)):
+            rows = low_papr(lines, tab, m, "Table 5.5.1.2-")
+            out.append("/* TS 36.211 Table 5.5.1.2-%d: phi(n) for M_sc = %d (LTE) */" % (tab, m))
+            out.append("const int8_t ofdm_lte_phi%d[30][%d] = {" % (m, m))
+            for r in rows:
+                out.append("    {" + ", ".join("%d" % v for v in r) + "},")
             out.append("};\n")
     print("\n".join(out))
 
