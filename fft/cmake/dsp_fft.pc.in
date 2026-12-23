@@ -1,0 +1,10 @@
+prefix=${pcfiledir}/../..
+libdir=${prefix}/@CMAKE_INSTALL_LIBDIR@
+includedir=${prefix}/@CMAKE_INSTALL_INCLUDEDIR@
+
+Name: dsp_fft
+Description: cpu-dsp FFTs (complex, real, DFT-s-OFDM sizes; float and Q15) for Arm
+Version: @PROJECT_VERSION@
+Libs: -L${libdir} -ldsp_fft
+Libs.private: -lm
+Cflags: -I${includedir}
