@@ -31,7 +31,7 @@ KN(chunk)(int8_t **p, int8_t *const *end, uint32_t st, uint32_t dup, const int8_
 {
     vec v[LDPC_MAX_ROWDEG + 1], mag[LDPC_MAX_ROWDEG + 1];
     vec m1, m2 = v_dup(127), S;
-#pragma GCC unroll 20
+#pragma GCC unroll 32
     for (int e = 0; e < D + DEG1; e++) {
         vec a;
         if (e < D) {
@@ -66,7 +66,7 @@ KN(chunk)(int8_t **p, int8_t *const *end, uint32_t st, uint32_t dup, const int8_
     /* sign(c2v_e) = sign(v_e) * sign(S): fold sign(S) into the magnitudes once. */
     o1 = v_cneg(o1, S);
     o2 = v_cneg(o2, S);
-#pragma GCC unroll 20
+#pragma GCC unroll 32
     for (int e = 0; e < D + DEG1; e++) {
         /* High-degree rows recompute |v| rather than hold D more registers. */
         vec mag_e = mag[e];
@@ -111,7 +111,7 @@ KN(layer)(const struct KN(row_ctx) *x, int8_t *const *end, const int D, const in
           const int FAST)
 {
     int8_t *p[LDPC_MAX_ROWDEG];
-#pragma GCC unroll 20
+#pragma GCC unroll 32
     for (int e = 0; e < D; e++)
         p[e] = x->ptr[e];
     const int Z = x->Z, nk = x->nchunks;
