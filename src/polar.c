@@ -163,8 +163,9 @@ void nr5g_polar_encode(const struct nr5g_polar *p, const uint8_t *c, uint8_t *f)
     }
 }
 
-static inline int16_t sat16(int v) { return v > 32767 ? 32767 : v < -32767 ? -32767 : v; }
-
+/* Rate recovery, the inverse of the selection above. Repetition sums at
+ * most E/N <= 256 int8 values, so the running sum never leaves int16 and
+ * clamping the total to -32767 equals saturating each addition. */
 void nr5g_polar_rate_recover(const struct nr5g_polar *p, const int8_t *f, int16_t *d)
 {
     const int N = p->N, E = p->E;
@@ -174,10 +175,12 @@ void nr5g_polar_rate_recover(const struct nr5g_polar *p, const int8_t *f, int16_
         int T = 0;
         while (T * (T + 1) / 2 < E)
             T++;
-        int k = 0;
+        int rs[129], k = 0;              /* row starts of the triangle */
+        for (int i = 0, r = 0; i < T; i++, r += T - i + 1)
+            rs[i] = r;
         for (int j = 0; j < T; j++)
             for (int i = 0; i < T - j; i++) {
-                int idx = i * T - i * (i - 1) / 2 + j;
+                int idx = rs[i] + j;
                 if (idx < E)
                     ebuf[idx] = f[k++];
             }
@@ -185,11 +188,18 @@ void nr5g_polar_rate_recover(const struct nr5g_polar *p, const int8_t *f, int16_
     }
     int16_t y[NR5G_POLAR_NMAX];
     if (p->mode == 0) {
-        memset(y, 0, sizeof(int16_t) * N);
-        for (int k = 0; k < E; k++)
-            y[k % N] = sat16(y[k % N] + e[k]);
+        for (int k = 0; k < N; k++)
+            y[k] = e[k];
+        for (int b = N; b < E; b += N) {
+            int n = E - b < N ? E - b : N;
+            for (int k = 0; k < n; k++)
+                y[k] = (int16_t)(y[k] + e[b + k]);
+        }
+        for (int k = 0; k < N; k++)
+            y[k] = y[k] < -32767 ? -32767 : y[k];
     } else if (p->mode == 1) {
-        memset(y, 0, sizeof(int16_t) * (N - E));
+        for (int k = 0; k < N - E; k++)
+            y[k] = 0;
         for (int k = 0; k < E; k++)
             y[k + N - E] = e[k];
     } else {
@@ -198,6 +208,12 @@ void nr5g_polar_rate_recover(const struct nr5g_polar *p, const int8_t *f, int16_
         for (int k = E; k < N; k++)
             y[k] = 4096;               /* shortened: known 0 */
     }
-    for (int k = 0; k < N; k++)
-        d[p->J[k]] = y[k];
+    /* d[J[k]] = y[k]: J moves blocks of N/32 in sub-block order. */
+    const int B = N / 32;
+    for (int i = 0; i < 32; i++) {
+        int16_t *dst = d + nr5g_subblock_pi[i] * B;
+        const int16_t *src = y + i * B;
+        for (int r = 0; r < B; r++)
+            dst[r] = src[r];
+    }
 }
