@@ -137,7 +137,9 @@ add_executable(test_misc test/test_misc.c)
 target_link_libraries(test_misc nr5g_internal m)
 target_include_directories(test_misc PRIVATE src)
 add_test(NAME test_misc COMMAND test_misc)
-if(CMAKE_SYSTEM_PROCESSOR MATCHES "aarch64|arm64" AND CMAKE_C_COMPILER_ID STREQUAL "GNU")
+include(CheckCCompilerFlag)
+check_c_compiler_flag("--param=aarch64-ldp-policy=never" CPUFEC_HAVE_LDP_POLICY)   # GCC >= 14
+if(CMAKE_SYSTEM_PROCESSOR MATCHES "aarch64|arm64" AND CPUFEC_HAVE_LDP_POLICY)
   # Cortex-A55: LDP Q issues as 6 load cycles against 1 per LDR Q.
   set_source_files_properties(src/crc.c src/bits.c src/uci_small.c PROPERTIES
                               COMPILE_OPTIONS "--param=aarch64-ldp-policy=never")
