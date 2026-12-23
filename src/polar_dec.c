@@ -430,6 +430,33 @@ static inline void fill(uint8_t *x, uint8_t v, int m)
     }
 }
 
+/* Sum of al[j]. */
+static int32_t sum_s(const int16_t *al, int m)
+{
+    int32_t s = 0;
+    int j = 0;
+#if NR5G_NEON
+    if (m >= 8) {
+        int32x4_t acc = vdupq_n_s32(0);
+        for (; j + 8 <= m; j += 8)
+            acc = vpadalq_s16(acc, vld1q_s16(al + j));
+        s = vaddvq_s32(acc);
+    }
+#elif NR5G_SSE
+    if (m >= 8) {
+        __m128i acc = _mm_setzero_si128();
+        for (; j + 8 <= m; j += 8)
+            acc = _mm_add_epi32(acc, _mm_madd_epi16(_mm_loadu_si128((const __m128i *)(al + j)), _mm_set1_epi16(1)));
+        acc = _mm_add_epi32(acc, _mm_shuffle_epi32(acc, 0x4e));
+        acc = _mm_add_epi32(acc, _mm_shuffle_epi32(acc, 0xb1));
+        s = _mm_cvtsi128_si32(acc);
+    }
+#endif
+    for (; j < m; j++)
+        s += al[j];
+    return s;
+}
+
 /* Sum of max(-al[j], 0). */
 static int32_t sum_neg(const int16_t *al, int m)
 {
@@ -603,9 +630,13 @@ static inline void merge44(int32x4_t x, int32x4_t y, int32x4_t *lo, int32x4_t *h
 /* keep[j] = key[j] is among the 8 smallest of 16 distinct keys: sort
  * columns, transpose, merge rows to two sorted 8s A and B; the 8 smallest
  * are min(A[i], B[7-i]) (bitonic split), the threshold their maximum. */
-static void keep8(const int32_t *key, uint8_t *keep)
+static void keep8(const int32_t *cand, uint8_t *keep)
 {
-    int32x4_t k0 = vld1q_s32(key), k1 = vld1q_s32(key + 4), k2 = vld1q_s32(key + 8), k3 = vld1q_s32(key + 12);
+    static const int32_t ix[16] = {0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15};
+    int32x4_t k0 = vsliq_n_s32(vld1q_s32(ix), vld1q_s32(cand), 6);
+    int32x4_t k1 = vsliq_n_s32(vld1q_s32(ix + 4), vld1q_s32(cand + 4), 6);
+    int32x4_t k2 = vsliq_n_s32(vld1q_s32(ix + 8), vld1q_s32(cand + 8), 6);
+    int32x4_t k3 = vsliq_n_s32(vld1q_s32(ix + 12), vld1q_s32(cand + 12), 6);
     int32x4_t v0 = k0, v1 = k1, v2 = k2, v3 = k3;
     cx(&v0, &v1);
     cx(&v2, &v3);
@@ -647,10 +678,12 @@ static inline void merge44(__m128i x, __m128i y, __m128i *lo, __m128i *hi)
     *hi = _mm_unpackhi_epi32(a, b);
 }
 
-static void keep8(const int32_t *key, uint8_t *keep)
+static void keep8(const int32_t *cand, uint8_t *keep)
 {
-    __m128i k0 = _mm_loadu_si128((const __m128i *)key), k1 = _mm_loadu_si128((const __m128i *)(key + 4));
-    __m128i k2 = _mm_loadu_si128((const __m128i *)(key + 8)), k3 = _mm_loadu_si128((const __m128i *)(key + 12));
+#define KEY(j) _mm_or_si128(_mm_slli_epi32(_mm_loadu_si128((const __m128i *)(cand + j)), 6), \
+                            _mm_setr_epi32(j, j + 1, j + 2, j + 3))
+    __m128i k0 = KEY(0), k1 = KEY(4), k2 = KEY(8), k3 = KEY(12);
+#undef KEY
     __m128i v0 = k0, v1 = k1, v2 = k2, v3 = k3;
     cx(&v0, &v1);
     cx(&v2, &v3);
@@ -676,8 +709,9 @@ static void keep8(const int32_t *key, uint8_t *keep)
 
 /* keep[j] = 1 for the L smallest cand[0..nc-1], ties to the lower index.
  * Metrics are below 2^25 (at most N |LLR| <= 1024 * 32767), so value and
- * index pack into one distinct int32 key. */
-static void select_keep(const int32_t *cand, int nc, int L, uint8_t *keep)
+ * index pack into one distinct int32 key; 2^25 - 1 marks "never kept".
+ * cand[nc..15] may be overwritten. */
+static void select_keep(int32_t *cand, int nc, int L, uint8_t *keep)
 {
     if (nc <= L) {
         for (int j = 0; j < nc; j++)
@@ -686,10 +720,9 @@ static void select_keep(const int32_t *cand, int nc, int L, uint8_t *keep)
     }
 #if NR5G_SIMD
     if (L == 8) {
-        int32_t key[16];
-        for (int j = 0; j < 16; j++)
-            key[j] = j < nc ? cand[j] << 6 | j : INT32_MAX;
-        keep8(key, keep);
+        for (int j = nc; j < 16; j++)    /* cand has room for 2 * LMAX */
+            cand[j] = (1 << 25) - 1;
+        keep8(cand, keep);
         return;
     }
 #endif
@@ -725,7 +758,7 @@ static inline int clone_path(struct nr5g_polar_dec *d, int p)
 /* One list step: cand[2a + u] is the metric of active path a taking u.
  * Keeps the best L; on return path[i] took uv[i], i < returned count, in
  * the new list order (each survivor, then its clone). */
-static int branch(struct nr5g_polar_dec *d, const int32_t *cand, int *path, uint8_t *uv)
+static int branch(struct nr5g_polar_dec *d, int32_t *cand, int *path, uint8_t *uv)
 {
     int na = d->nact;
     uint8_t keep[2 * LMAX];
@@ -772,11 +805,23 @@ static inline uint8_t *node_out(struct nr5g_polar_dec *d, const struct op *o, in
     return d->out[s] + ((size_t)p << s);
 }
 
+/* Per-stage path loops, two paths per iteration so that an in-order core
+ * can overlap their load-to-use chains. */
 INLINE void f_paths(struct nr5g_polar_dec *d, int s, int h)
 {
+    const int na = d->nact;
     const int16_t *ib = d->ar[s];
     int16_t *ob = d->alpha[s - 1];
-    for (int a = 0; a < d->nact; a++) {
+    int a = 0;
+    for (; a + 2 <= na; a += 2) {
+        int p = d->act[a], q = d->act[a + 1];
+        const int16_t *sp = ib + ((size_t)d->row[p][s] << s), *sq = ib + ((size_t)d->row[q][s] << s);
+        f_vec(sp, ob + (size_t)p * h, h);
+        f_vec(sq, ob + (size_t)q * h, h);
+        d->row[p][s - 1] = (uint8_t)p;
+        d->row[q][s - 1] = (uint8_t)q;
+    }
+    if (a < na) {
         int p = d->act[a];
         f_vec(ib + ((size_t)d->row[p][s] << s), ob + (size_t)p * h, h);
         d->row[p][s - 1] = (uint8_t)p;
@@ -785,10 +830,21 @@ INLINE void f_paths(struct nr5g_polar_dec *d, int s, int h)
 
 INLINE void g_paths(struct nr5g_polar_dec *d, int s, int h)
 {
+    const int na = d->nact;
     const int16_t *ib = d->ar[s];
     const uint8_t *ub = d->bl[s];
     int16_t *ob = d->alpha[s - 1];
-    for (int a = 0; a < d->nact; a++) {
+    int a = 0;
+    for (; a + 2 <= na; a += 2) {
+        int p = d->act[a], q = d->act[a + 1];
+        const int16_t *sp = ib + ((size_t)d->row[p][s] << s), *sq = ib + ((size_t)d->row[q][s] << s);
+        const uint8_t *up = ub + (size_t)d->row[p][16 + s] * h, *uq = ub + (size_t)d->row[q][16 + s] * h;
+        g_vec(sp, up, ob + (size_t)p * h, h);
+        g_vec(sq, uq, ob + (size_t)q * h, h);
+        d->row[p][s - 1] = (uint8_t)p;
+        d->row[q][s - 1] = (uint8_t)q;
+    }
+    if (a < na) {
         int p = d->act[a];
         g_vec(ib + ((size_t)d->row[p][s] << s), ub + (size_t)d->row[p][16 + s] * h, ob + (size_t)p * h, h);
         d->row[p][s - 1] = (uint8_t)p;
@@ -900,8 +956,22 @@ static void op_rep(struct nr5g_polar_dec *d, const struct op *o)
     }
 }
 
+/* y after the bits u[from..m-1] of x G_m enter the PC register (preceded
+ * by the frozen ones before them). */
+static unsigned pc_update(unsigned y, const uint8_t *x, int m, int from)
+{
+    uint8_t u[NR5G_POLAR_NMAX];
+    for (int j = 0; j < m; j++)
+        u[j] = x[j];
+    transform(u, m);
+    y = rot5(y, from);
+    for (int j = from; j < m; j++)
+        y = rot5(y, 1) ^ u[j];
+    return y;
+}
+
 /* Ascending (|al|, index) order of all m <= 4 positions. */
-static void order_small(const int16_t *al, int m, uint8_t *idx)
+static void order_small(const int16_t *al, int m, uint8_t *idx, int32_t *dl)
 {
     int32_t k[4];
     for (int j = 0; j < m; j++)
@@ -917,8 +987,10 @@ static void order_small(const int16_t *al, int m, uint8_t *idx)
         CX(0, 1);
     }
 #undef CX
-    for (int j = 0; j < m; j++)
+    for (int j = 0; j < m; j++) {
         idx[j] = (uint8_t)(k[j] & 1023);
+        dl[j] = k[j] >> 10;
+    }
 }
 
 /* Per-origin state of a rate-1 / SPC node: positions in ascending
@@ -928,6 +1000,7 @@ struct flipset {
     int32_t last[LMAX];
     int nf[LMAX];
     uint8_t idx[LMAX][LMAX];
+    int32_t dl[LMAX][LMAX];              /* |al[idx[t]]| */
 };
 
 /* Flip rounds t0..T-1 of a rate-1 (t0 = 0) or SPC (t0 = 1) node over
@@ -939,18 +1012,10 @@ static void flips(struct nr5g_polar_dec *d, const struct op *o, int t0, int T, s
                   const uint32_t *mask0, const int32_t *sgn0)
 {
     const int s = o->s, m = 1 << s, na = d->nact, L = d->L;
-    int vob[2][LMAX], nv = na;           /* origin (index into act) */
-    int32_t vpmb[2][LMAX], vsb[2][LMAX];
-    uint32_t vmb[2][LMAX];
-    int *vo = vob[0];
-    int32_t *vpm = vpmb[0], *vsgn = vsb[0];
-    uint32_t *vmask = vmb[0];
-    for (int a = 0; a < na; a++) {
-        vo[a] = a;
-        vpm[a] = d->pm[d->act[a]];
-        vmask[a] = mask0[a];
-        vsgn[a] = sgn0[a];
-    }
+    struct vpath { int32_t pm, sgn; uint32_t mask; int32_t o; } vb[2][LMAX], *vp = vb[0];
+    int nv = na;
+    for (int a = 0; a < na; a++)
+        vp[a] = (struct vpath){d->pm[d->act[a]], sgn0[a], mask0[a], a};
     for (int t = t0, cur = 0; t < T; t++) {
         /* With a full list a flip above every unflipped metric is rejected
          * for sure; a lower bound (the last position found) is enough to
@@ -959,28 +1024,28 @@ static void flips(struct nr5g_polar_dec *d, const struct op *o, int t0, int T, s
         const int full = nv == L;
         int32_t maxpm = INT32_MAX;
         if (full) {
-            maxpm = vpm[0];
+            maxpm = vp[0].pm;
             for (int v = 1; v < nv; v++)
-                maxpm = vpm[v] > maxpm ? vpm[v] : maxpm;
+                maxpm = vp[v].pm > maxpm ? vp[v].pm : maxpm;
         }
         int32_t cand[2 * LMAX];
         int live = 0;
         for (int v = 0; v < nv; v++) {
-            int a = vo[v];
-            int32_t base = vpm[v] + vsgn[v], c1;
-            cand[2 * v] = vpm[v];
+            int a = vp[v].o;
+            int32_t base = vp[v].pm + vp[v].sgn, c1;
+            cand[2 * v] = vp[v].pm;
             if (fs->nf[a] <= t) {
-                int32_t lb = fs->nf[a] ? absv(fs->al[a][fs->idx[a][fs->nf[a] - 1]]) : 0;
+                int32_t lb = fs->nf[a] ? fs->dl[a][fs->nf[a] - 1] : 0;
                 if (base + lb > maxpm) {
                     cand[2 * v + 1] = (1 << 25) - 1;
                     continue;
                 }
                 while (fs->nf[a] <= t) {
                     fs->idx[a][fs->nf[a]] = (uint8_t)next_least(fs->al[a], m, &fs->last[a]);
-                    fs->nf[a]++;
+                    fs->dl[a][fs->nf[a]++] = fs->last[a] >> 10;
                 }
             }
-            c1 = base + absv(fs->al[a][fs->idx[a][t]]);
+            c1 = base + fs->dl[a][t];
             live |= c1 <= maxpm;
             cand[2 * v + 1] = c1;
         }
@@ -988,64 +1053,45 @@ static void flips(struct nr5g_polar_dec *d, const struct op *o, int t0, int T, s
             break;
         uint8_t keep[2 * LMAX];
         select_keep(cand, 2 * nv, L, keep);
-        int *vo2 = vob[cur ^ 1], n2 = 0, flipped = 0;
-        int32_t *vpm2 = vpmb[cur ^ 1], *vs2 = vsb[cur ^ 1];
-        uint32_t *vmask2 = vmb[cur ^ 1];
+        struct vpath *v2 = vb[cur ^ 1];
+        int n2 = 0, flipped = 0;
         const uint32_t fl = 1u << t | (t0 ? 1u : 0u);
         for (int v = 0; v < nv; v++) {
-            if (keep[2 * v]) {
-                vo2[n2] = vo[v];
-                vpm2[n2] = cand[2 * v];
-                vs2[n2] = vsgn[v];
-                vmask2[n2++] = vmask[v];
-            }
+            if (keep[2 * v])
+                v2[n2++] = vp[v];
             if (keep[2 * v + 1]) {
-                vo2[n2] = vo[v];
-                vpm2[n2] = cand[2 * v + 1];
-                vs2[n2] = -vsgn[v];
-                vmask2[n2++] = vmask[v] ^ fl;
+                v2[n2] = (struct vpath){cand[2 * v + 1], -vp[v].sgn, vp[v].mask ^ fl, vp[v].o};
+                n2++;
                 flipped = 1;
             }
         }
         nv = n2;
         cur ^= 1;
-        vo = vo2;
-        vpm = vpm2;
-        vsgn = vs2;
-        vmask = vmask2;
+        vp = v2;
         if (!flipped)
             break;                       /* no later round can accept a flip */
     }
     /* Materialize: survivors keep their id, extra copies are clones. */
     int used[LMAX] = {0}, ids[LMAX];
     for (int v = 0; v < nv; v++)
-        used[vo[v]]++;
+        used[vp[v].o]++;
     for (int a = 0; a < na; a++)
         if (!used[a])
             d->freeid[d->nfree++] = d->act[a];
     int first[LMAX] = {0};
     for (int v = 0; v < nv; v++) {
-        int a = vo[v], p = d->act[a];
+        int a = vp[v].o, p = d->act[a];
         ids[v] = first[a]++ ? clone_path(d, p) : p;
-        d->pm[ids[v]] = vpm[v];
+        d->pm[ids[v]] = vp[v].pm;
     }
     for (int v = 0; v < nv; v++) {
-        int a = vo[v], p = ids[v];
+        int a = vp[v].o, p = ids[v];
         uint8_t *x = node_out(d, o, p);
         hard(fs->al[a], x, m);
-        for (uint32_t mk = vmask[v]; mk; mk &= mk - 1)
+        for (uint32_t mk = vp[v].mask; mk; mk &= mk - 1)
             x[fs->idx[a][__builtin_ctz(mk)]] ^= 1;
-        if (d->n_pc) {
-            uint8_t u[NR5G_POLAR_NMAX];
-            memcpy(u, x, m);
-            transform(u, m);
-            unsigned y = d->y[p];
-            if (t0)
-                y = rot5(y, 1);
-            for (int j = t0; j < m; j++)
-                y = rot5(y, 1) ^ u[j];
-            d->y[p] = (uint8_t)y;
-        }
+        if (d->n_pc)
+            d->y[p] = (uint8_t)pc_update(d->y[p], x, m, t0);
     }
     memcpy(d->act, ids, sizeof(int) * nv);
     d->nact = nv;
@@ -1065,7 +1111,7 @@ static void op_r1(struct nr5g_polar_dec *d, const struct op *o)
         fs.nf[a] = 0;
         fs.last[a] = -1;
         if (m <= 4 && T) {
-            order_small(fs.al[a], m, fs.idx[a]);
+            order_small(fs.al[a], m, fs.idx[a], fs.dl[a]);
             fs.nf[a] = m;
         }
         mask0[a] = 0;
@@ -1089,20 +1135,93 @@ static void op_spc(struct nr5g_polar_dec *d, const struct op *o)
         const int16_t *al = fs.al[a] = alpha_r(d, s, p);
         int pa = parity(al, m);
         if (m <= 4 && T > 1) {
-            order_small(al, m, fs.idx[a]);
+            order_small(al, m, fs.idx[a], fs.dl[a]);
             fs.nf[a] = m;
         } else {
             fs.last[a] = -1;
             fs.idx[a][0] = (uint8_t)next_least(al, m, &fs.last[a]);
+            fs.dl[a][0] = fs.last[a] >> 10;
             fs.nf[a] = 1;
         }
-        int32_t a0 = absv(al[fs.idx[a][0]]);
+        int32_t a0 = fs.dl[a][0];
         if (pa)
             d->pm[p] += a0;
         mask0[a] = (uint32_t)pa;
         sgn0[a] = pa ? -a0 : a0;
     }
     flips(d, o, 1, T, &fs, mask0, sgn0);
+}
+
+/* ---- L = 1: plain fast-SSC, one path in buffer 0, no metric ---- */
+
+static void decode_sc(struct nr5g_polar_dec *d)
+{
+    unsigned y = 0;
+    for (int i = 0; i < d->nops; i++) {
+        const struct op *o = &d->ops[i];
+        const int s = o->s, m = 1 << s;
+        const int16_t *al = d->ar[s];
+        uint8_t *x = o->left ? d->bl[s + 1] : d->out[s];
+        switch (o->type) {
+        case OP_F:
+            switch (s) {
+            case 1: f_vec(al, d->alpha[0], 1); break;
+            case 2: f_vec(al, d->alpha[1], 2); break;
+            case 3: f_vec(al, d->alpha[2], 4); break;
+            case 4: f_vec(al, d->alpha[3], 8); break;
+            default: f_vec(al, d->alpha[s - 1], m / 2); break;
+            }
+            break;
+        case OP_G:
+            switch (s) {
+            case 1: g_vec(al, d->bl[1], d->alpha[0], 1); break;
+            case 2: g_vec(al, d->bl[2], d->alpha[1], 2); break;
+            case 3: g_vec(al, d->bl[3], d->alpha[2], 4); break;
+            case 4: g_vec(al, d->bl[4], d->alpha[3], 8); break;
+            default: g_vec(al, d->bl[s], d->alpha[s - 1], m / 2); break;
+            }
+            break;
+        case OP_C:
+            switch (s) {
+            case 1: combine(d->bl[1], d->out[0], x, 1); break;
+            case 2: combine(d->bl[2], d->out[1], x, 2); break;
+            case 3: combine(d->bl[3], d->out[2], x, 4); break;
+            case 4: combine(d->bl[4], d->out[3], x, 8); break;
+            default: combine(d->bl[s], d->out[s - 1], x, m / 2); break;
+            }
+            break;
+        case OP_R0:
+            fill(x, 0, m);
+            if (d->n_pc)
+                y = rot5(y, m);
+            break;
+        case OP_REP: {
+            uint8_t u = sum_s(al, m) < 0;    /* metric neg > pos */
+            fill(x, u, m);
+            if (d->n_pc)
+                y = rot5(y, m) ^ u;
+            break;
+        }
+        case OP_R1:
+            hard(al, x, m);
+            if (d->n_pc)
+                y = pc_update(y, x, m, 0);
+            break;
+        case OP_SPC:
+            hard(al, x, m);
+            if (parity(al, m)) {
+                int32_t last = -1;
+                x[next_least(al, m, &last)] ^= 1;
+            }
+            if (d->n_pc)
+                y = pc_update(y, x, m, 1);
+            break;
+        default:
+            y = rot5(y, 1);
+            x[0] = o->kind == 2 ? y & 1 : 0;
+            break;
+        }
+    }
 }
 
 /* ---- decoder ---- */
@@ -1122,10 +1241,49 @@ const struct nr5g_polar *nr5g_polar_dec_code(struct nr5g_polar_dec *d, int K, in
     return &d->cache;
 }
 
-/* u = x G_N (N >= 32, a power of two), bytes holding 0/1. */
+/* u = x G_N (N >= 32, a power of two), bytes holding 0/1: butterflies of
+ * 1, 2 and 4 bytes as shifts within 64-bit lanes, then whole lanes and
+ * vectors. */
 static void encode_bytes(uint8_t *u, int N)
 {
-#if defined(__BYTE_ORDER__) && __BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__
+#if NR5G_NEON
+    const int nv = N / 16;
+    uint8x16_t w[NR5G_POLAR_NMAX / 16];
+    const uint64x2_t m1 = vdupq_n_u64(0x00ff00ff00ff00ffull), m2 = vdupq_n_u64(0x0000ffff0000ffffull);
+    const uint64x2_t m4 = vdupq_n_u64(0x00000000ffffffffull);
+    for (int i = 0; i < nv; i++) {
+        uint64x2_t x = vreinterpretq_u64_u8(vld1q_u8(u + 16 * i));
+        x = veorq_u64(x, vandq_u64(vshrq_n_u64(x, 8), m1));
+        x = veorq_u64(x, vandq_u64(vshrq_n_u64(x, 16), m2));
+        x = veorq_u64(x, vandq_u64(vshrq_n_u64(x, 32), m4));
+        x = veorq_u64(x, vextq_u64(x, vdupq_n_u64(0), 1));
+        w[i] = vreinterpretq_u8_u64(x);
+    }
+    for (int len = 1; len < nv; len <<= 1)
+        for (int b = 0; b < nv; b += 2 * len)
+            for (int j = b; j < b + len; j++)
+                w[j] = veorq_u8(w[j], w[j + len]);
+    for (int i = 0; i < nv; i++)
+        vst1q_u8(u + 16 * i, w[i]);
+#elif NR5G_SSE
+    const int nv = N / 16;
+    __m128i w[NR5G_POLAR_NMAX / 16];
+    const __m128i m1 = _mm_set1_epi64x(0x00ff00ff00ff00ffll), m2 = _mm_set1_epi64x(0x0000ffff0000ffffll);
+    const __m128i m4 = _mm_set1_epi64x(0x00000000ffffffffll);
+    for (int i = 0; i < nv; i++) {
+        __m128i x = _mm_loadu_si128((const __m128i *)(u + 16 * i));
+        x = _mm_xor_si128(x, _mm_and_si128(_mm_srli_epi64(x, 8), m1));
+        x = _mm_xor_si128(x, _mm_and_si128(_mm_srli_epi64(x, 16), m2));
+        x = _mm_xor_si128(x, _mm_and_si128(_mm_srli_epi64(x, 32), m4));
+        w[i] = _mm_xor_si128(x, _mm_srli_si128(x, 8));
+    }
+    for (int len = 1; len < nv; len <<= 1)
+        for (int b = 0; b < nv; b += 2 * len)
+            for (int j = b; j < b + len; j++)
+                w[j] = _mm_xor_si128(w[j], w[j + len]);
+    for (int i = 0; i < nv; i++)
+        _mm_storeu_si128((__m128i *)(u + 16 * i), w[i]);
+#elif defined(__BYTE_ORDER__) && __BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__
     uint64_t w[NR5G_POLAR_NMAX / 8];
     int nw = N / 8;
     memcpy(w, u, N);
@@ -1166,7 +1324,11 @@ int nr5g_polar_decode(struct nr5g_polar_dec *d, const struct nr5g_polar *p, cons
     d->nact = 1;
     d->pm[0] = 0;
     d->y[0] = 0;
-    for (int i = 0; i < d->nops; i++) {
+    if (d->L == 1) {
+        memset(d->row[0], 0, sizeof d->row[0]);
+        decode_sc(d);
+    }
+    for (int i = 0; d->L > 1 && i < d->nops; i++) {
         const struct op *o = &d->ops[i];
         switch (o->type) {
         case OP_F: op_f(d, o->s); break;
