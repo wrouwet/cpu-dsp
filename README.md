@@ -24,17 +24,17 @@ Contributions from people and AI agents are welcome: see
 2.8 GHz base, up to 3.9 GHz turbo), AVX2 path (32 lanes, chosen at run time;
 SSE4.1 16-lane path otherwise), GCC 15, `-O3 -march=native`, pinned with
 `taskset`. Throughput counts information bits K'. Command:
-`taskset -c 3 ./build/bench_ldpc`. Measured with another process running on
-the machine; will be re-measured idle.
+`taskset -c 3 ./build/bench_ldpc`, median of three runs, idle machine on AC
+power.
 
 | Code | 10 fixed iterations | Early termination (avg iterations) |
 |---|---|---|
-| BG1 Z=384, rate 1/3 (K'=8448) | 52.6 Mbps | 60.9 Mbps (7.6) |
-| BG1 Z=384, rate 1/2 | 74.8 Mbps | 75.9 Mbps (9.0) |
-| BG1 Z=384, rate 8/9 | 165.6 Mbps | 260.9 Mbps (3.9) |
-| BG2 Z=384, rate 1/5 (K'=3840) | 34.2 Mbps | 39.1 Mbps (9.95) |
-| BG2 Z=384, rate 2/3 | 130.2 Mbps | 221.3 Mbps (5.3) |
-| BG2 Z=52, rate 1/3 (K'=500) | 32.1 Mbps | 58.1 Mbps (4.9) |
+| BG1 Z=384, rate 1/3 (K'=8448) | 78.6 Mbps | 96.9 Mbps (7.4) |
+| BG1 Z=384, rate 1/2 | 117.7 Mbps | 123.0 Mbps (8.8) |
+| BG1 Z=384, rate 8/9 | 302.2 Mbps | 704.9 Mbps (3.4) |
+| BG2 Z=384, rate 1/5 (K'=3840) | 59.5 Mbps | 57.5 Mbps (9.94) |
+| BG2 Z=384, rate 2/3 | 224.7 Mbps | 376.8 Mbps (4.8) |
+| BG2 Z=52, rate 1/3 (K'=500) | 48.2 Mbps | 88.9 Mbps (4.5) |
 
 The early-termination runs use SNRs close to the waterfall, so the
 average iteration count is high. At typical operating SNR it is lower and
@@ -50,24 +50,24 @@ median; cpu-fec reports the mean. cpu-fec columns were run back to back
 
 | Case | cpu-fec AVX2 | cpu-fec SSE4.1 | OCUDU AVX2 | cpu-fec AVX2 / OCUDU |
 |---|---|---|---|---|
-| BG1, R=0.917 (4 core rows) | 305.8 Mbps | 161.1 Mbps | 132.0 Mbps | 2.3× |
-| BG1, R=1/3 (all 46 rows) | 83.3 Mbps | 46.3 Mbps | 29.3 Mbps | 2.8× |
-| BG2, R=0.833 | 286.7 Mbps | 165.1 Mbps | 120.5 Mbps | 2.4× |
-| BG2, R=1/5 | 64.7 Mbps | 38.0 Mbps | 20.3 Mbps | 3.2× |
+| BG1, R=0.917 (4 core rows) | 516.3 Mbps | 302.3 Mbps | 132.0 Mbps | 3.9× |
+| BG1, R=1/3 (all 46 rows) | 128.4 Mbps | 79.1 Mbps | 29.3 Mbps | 4.4× |
+| BG2, R=0.833 | 535.4 Mbps | 320.0 Mbps | 120.5 Mbps | 4.4× |
+| BG2, R=1/5 | 96.3 Mbps | 59.9 Mbps | 20.3 Mbps | 4.7× |
 
 **AFF3CT** v4.8.0: horizontal-layered offset min-sum on the NR BG1 Z=384
 matrix (`conf/dec/LDPC/5G/NR_1_1_384.qc`), 6 iterations, AVX2 inter-frame
 SIMD. Its 8-bit layered decoder refuses inter-frame mode, so this is
 16-bit, 16 frames in parallel. Decoder-only throughput from `--sim-stats`:
-**19.9 Mbps**, against **83.3 Mbps** for cpu-fec AVX2 on the same graph
-(4.2×; 46-55 Mbps with SSE4.1).
+**19.9 Mbps**, against **128.4 Mbps** for cpu-fec AVX2 on the same graph
+(6.5×; 79 Mbps with SSE4.1).
 
 **OpenAirInterface** `nrLDPC_decoder` (AVX2, two-pass flooding min-sum),
 same code blocks and noise ([details](docs/oai_comparison.md)). At 10
-fixed iterations cpu-fec is 1.8-2.1x faster (BG1 R=1/3: 54.0 vs 25.6
+fixed iterations cpu-fec is 3.1-3.2x faster (BG1 R=1/3: 80.8 vs 25.6
 Mbps). OAI also needs about 1 dB more Es/N0 at low rates, so at an
 operating point where both decode every frame (OAI up to 25 iterations,
-cpu-fec up to 10, both stopping early) cpu-fec is 2.5-4.9x faster per
+cpu-fec up to 10, both stopping early) cpu-fec is 4.3-7.0x faster per
 code block.
 
 All baselines were built from source here with `-march=native`. OCUDU
@@ -79,9 +79,9 @@ iterations, decoder-only throughput on the same core:
 
 | DVB-S2 normal frame | cpu-fec AVX2 | AFF3CT AVX2 (16-bit inter-frame) | Ratio |
 |---|---|---|---|
-| rate 1/2 | 96.1 Mbps | 31.1 Mbps | 3.1× |
-| rate 3/4 | 133.0 Mbps | 48.6 Mbps | 2.7× |
-| rate 9/10 | 191.7 Mbps | 62.0 Mbps | 3.1× |
+| rate 1/2 | 124.4 Mbps | 31.1 Mbps | 4.0× |
+| rate 3/4 | 156.0 Mbps | 48.6 Mbps | 3.2× |
+| rate 9/10 | 144.1 Mbps | 62.0 Mbps | 2.3× |
 
 ### LTE turbo decoding
 
@@ -106,12 +106,15 @@ int16 (normalized to the largest state every step).
 
 | Code | AVX2 |
 |---|---|
-| S2 1/2, normal | 96.1 Mbps |
-| S2 3/4, normal | 133.0 Mbps |
-| S2 9/10, normal | 191.7 Mbps |
-| S2 1/2, short | 100.7 Mbps |
-| S2X 13/45, normal | 58.0 Mbps |
-| S2X 154/180, normal | 122.9 Mbps |
+| S2 1/2, normal | 124.4 Mbps |
+| S2 3/4, normal | 156.0 Mbps |
+| S2 9/10, normal | 144.1 Mbps |
+| S2 1/2, short | 116.3 Mbps |
+| S2X 13/45, normal | 72.8 Mbps |
+| S2X 154/180, normal | 117.5 Mbps |
+
+S2 9/10 is slower than before the column-mirror rework (about 177 Mbps on
+the old kernels, same core); being worked on.
 
 ### Polar decoding
 

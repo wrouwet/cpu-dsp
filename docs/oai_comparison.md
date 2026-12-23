@@ -17,10 +17,10 @@ and 1/5, 1/3, 2/3 (BG2); the four cases below are the ones both run.
 
 | Case (Z = 384) | OAI | cpu-fec | Ratio |
 |---|---|---|---|
-| BG1 R=1/3 | 25.6 Mbps | 54.0 Mbps | 2.1x |
-| BG1 R=8/9 | 100.8 Mbps | 184.8 Mbps | 1.8x |
-| BG2 R=1/5 | 18.6 Mbps | 39.7 Mbps | 2.1x |
-| BG2 R=2/3 | 67.1 Mbps | 143.2 Mbps | 2.1x |
+| BG1 R=1/3 | 25.6 Mbps | 80.8 Mbps | 3.2x |
+| BG1 R=8/9 | 97.3 Mbps | 299.2 Mbps | 3.1x |
+| BG2 R=1/5 | 18.9 Mbps | 58.5 Mbps | 3.1x |
+| BG2 R=2/3 | 69.9 Mbps | 224.4 Mbps | 3.2x |
 
 ## Error rate
 
@@ -49,10 +49,10 @@ early (OAI on its parity check, cpu-fec on its syndrome):
 
 | Case | Es/N0 | OAI us/CB (avg it) | cpu-fec us/CB (avg it) | Ratio |
 |---|---|---|---|---|
-| BG1 R=1/3 | 0.3 | 473.5 (10.3) | 118.1 (5.5) | 4.0x |
-| BG1 R=8/9 | 8.3 | 54.8 (5.1) | 20.9 (3.0) | 2.6x |
-| BG2 R=1/5 | -2.7 | 407.4 (16.8) | 82.9 (7.1) | 4.9x |
-| BG2 R=2/3 | 5.3 | 40.5 (5.8) | 15.9 (4.3) | 2.5x |
+| BG1 R=1/3 | 0.3 | 368.2 (10.3) | 65.4 (5.3) | 5.6x |
+| BG1 R=8/9 | 8.3 | 46.2 (5.1) | 9.6 (2.6) | 4.8x |
+| BG2 R=1/5 | -2.7 | 346.9 (16.8) | 49.3 (6.7) | 7.0x |
+| BG2 R=2/3 | 5.3 | 34.2 (5.8) | 8.0 (3.7) | 4.3x |
 
 ## Reproducing
 
