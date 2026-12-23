@@ -441,27 +441,88 @@ typedef void (*rowperm_fn)(void *, const void *, const uint8_t *, int);
 
 static inline int16_t sat16(int x) { return x > 32767 ? 32767 : x < -32768 ? -32768 : x; }
 static inline int8_t sat8(int x) { return x > 127 ? 127 : x < -128 ? -128 : x; }
+
+/* o = sat(a + b) over n elements; n * size is a multiple of 16 bytes. */
+static void addsat_16(int16_t *o, const int16_t *a, const int16_t *b, int n)
+{
+    int i = 0;
+#if NR5G_NEON
+    for (; i < n; i += 8)
+        vst1q_s16(o + i, vqaddq_s16(vld1q_s16(a + i), vld1q_s16(b + i)));
+#elif NR5G_SSE
+    for (; i < n; i += 8)
+        _mm_storeu_si128((__m128i *)(o + i), _mm_adds_epi16(_mm_loadu_si128((const __m128i *)(a + i)),
+                                                            _mm_loadu_si128((const __m128i *)(b + i))));
+#endif
+    for (; i < n; i++)
+        o[i] = sat16(a[i] + b[i]);
+}
+
+static void addsat_8(int8_t *o, const int8_t *a, const int8_t *b, int n)
+{
+    int i = 0;
+#if NR5G_NEON
+    for (; i + 16 <= n; i += 16)
+        vst1q_s8(o + i, vqaddq_s8(vld1q_s8(a + i), vld1q_s8(b + i)));
+#elif NR5G_SSE
+    for (; i + 16 <= n; i += 16)
+        _mm_storeu_si128((__m128i *)(o + i), _mm_adds_epi8(_mm_loadu_si128((const __m128i *)(a + i)),
+                                                           _mm_loadu_si128((const __m128i *)(b + i))));
+#endif
+    for (; i < n; i++)
+        o[i] = sat8(a[i] + b[i]);
+}
+
+/* QPP between the decoders, row by row: dst row j = src row prow[j]
+ * permuted (fwd), or dst row prow[j] = src row j permuted (inverse). Rows
+ * of 16 bytes are shuffled inline rather than through rowperm. */
+static void perm_rows(uint8_t *dst, const uint8_t *src, const uint16_t *prow, const uint8_t *idx,
+                      int M, int rb, int inv, rowperm_fn rowperm)
+{
+#if NR5G_SIMD
+    if (rowperm == rowperm_16) {
+        for (int j = 0; j < M; j++) {
+            uint8_t *o = dst + (size_t)(inv ? prow[j] : j) * 16;
+            const uint8_t *i = src + (size_t)(inv ? j : prow[j]) * 16;
+#if NR5G_NEON
+            vst1q_u8(o, vqtbl1q_u8(vld1q_u8(i), vld1q_u8(idx + j * 16)));
+#else
+            _mm_storeu_si128((__m128i *)o, _mm_shuffle_epi8(_mm_loadu_si128((const __m128i *)i),
+                                                            _mm_loadu_si128((const __m128i *)(idx + j * 16))));
+#endif
+        }
+        return;
+    }
+#endif
+    for (int j = 0; j < M; j++)
+        rowperm(dst + (size_t)(inv ? prow[j] : j) * rb, src + (size_t)(inv ? j : prow[j]) * rb,
+                idx + (size_t)j * rb, rb);
+}
 static inline int8_t in8(int x) { x >>= 1; return x > 31 ? 31 : x < -31 ? -31 : x; }
 
 #define TT int16_t
 #define TSAT sat16
+#define TADD addsat_16
 #define TIN(x) (x)
 #define T_MINF LTE_MINF
 #define DN(x) x##_16
 #include "lte_turbo_drv.inc"
 #undef TT
 #undef TSAT
+#undef TADD
 #undef TIN
 #undef T_MINF
 #undef DN
 #define TT int8_t
 #define TSAT sat8
+#define TADD addsat_8
 #define TIN(x) in8(x)
 #define T_MINF LTE_MINF8
 #define DN(x) x##_8
 #include "lte_turbo_drv.inc"
 #undef TT
 #undef TSAT
+#undef TADD
 #undef TIN
 #undef T_MINF
 #undef DN

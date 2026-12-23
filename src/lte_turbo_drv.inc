@@ -1,6 +1,7 @@
 /* LTE turbo driver template: one decode for metric type TT with W windows.
- * Include after defining TT, TSAT(x) (saturate an int to TT), TIN(x) (input
- * LLR int8 -> TT channel value), T_MINF, and DN(x) name mangling. */
+ * Include after defining TT, TSAT(x) (saturate an int to TT), TADD(o, a, b,
+ * n) (o = sat(a + b) elementwise), TIN(x) (input LLR int8 -> TT channel
+ * value), T_MINF, and DN(x) name mangling. */
 
 /* beta at step K from the three tail steps (no a priori), normalized. */
 static void DN(tail_beta)(const int xs[3], const int zs[3], TT *beta)
@@ -58,16 +59,12 @@ static int DN(decode)(struct lte_turbo_dec *d, int K, int qi, const int8_t *w, i
     DN(tail_beta)(x2, z2, binit[1] + (W - 1) * 8);
 
     for (int it = 1; it <= max_iter; it++) {
-        for (int t = 0; t < K; t++)
-            a[t] = TSAT(ls[t] + la1[t]);
+        TADD(a, ls, la1, K);
         siso(a, lp1, M, ainit[0], binit[0], alpha, le1);
-        for (int j = 0; j < M; j++)
-            rowperm(la2 + j * W, le1 + d->prow[j] * W, d->pidx + j * rb, rb);
-        for (int t2 = 0; t2 < K; t2++)
-            a[t2] = TSAT(lsi[t2] + la2[t2]);
+        perm_rows((uint8_t *)la2, (const uint8_t *)le1, d->prow, d->pidx, M, rb, 0, rowperm);
+        TADD(a, lsi, la2, K);
         siso(a, lp2, M, ainit[1], binit[1], alpha, le2);
-        for (int j = 0; j < M; j++)
-            rowperm(la1 + d->prow[j] * W, le2 + j * W, d->pinv + j * rb, rb);
+        perm_rows((uint8_t *)la1, (const uint8_t *)le2, d->prow, d->pinv, M, rb, 1, rowperm);
         if (check || it == max_iter) {
             for (int t = 0; t < K; t++)
                 c[d->nat[t]] = ls[t] + la1[t] + le1[t] < 0;
