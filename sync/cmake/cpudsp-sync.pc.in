@@ -1,0 +1,10 @@
+prefix=${pcfiledir}/../..
+libdir=${prefix}/@CMAKE_INSTALL_LIBDIR@
+includedir=${prefix}/@CMAKE_INSTALL_INCLUDEDIR@
+
+Name: cpudsp-sync
+Description: Receiver synchronisation and detection (5G NR / LTE cell search, CFO, PRACH, DVB-S2) for Arm
+Version: @DSP_SYNC_VERSION@
+Libs: -L${libdir} -ldsp_sync
+Libs.private: -lm
+Cflags: -I${includedir}
