@@ -130,6 +130,12 @@ timed on the same core with a local harness:
 | UCI A=20, E=100 | 2.1 µs | 4.7 µs | 12.0 µs |
 | UCI A=100, E=300 | 6.0 µs | 14.7 µs | 48.0 µs |
 
+These cpu-fec columns predate the decoder rework of 2026-12-22 (same
+decisions, see docs/design.md); interleaved A/B runs of bench_polar on
+one core of a busy test host measured it about 2-6x faster depending on
+the case, at L=1 and L=8 alike. A re-measurement on an idle host is
+pending.
+
 ### Cortex-A55 (model)
 
 Until the hardware arrives, llvm-mca's Cortex-A55 model gives per-step costs
@@ -146,6 +152,11 @@ in about 1.3k cycles), packed input 0.42 cycles/byte; pack 0.13 and unpack
 0.22 cycles/bit; (32, 11) ML decoding about 1.5k cycles (fast Hadamard
 transforms, decisions identical to exhaustive search). Details in
 docs/design.md.
+
+Polar (CA-SCL, from the qemu instruction trace of one decode fed to
+llvm-mca, a lower bound): DCI A=40 E=216 about 9k cycles at L=1 and 82k at L=8, PBCH 13k and 98k
+(3.4-5.7x fewer than before the rework; encoding 3-6x fewer; tables in
+docs/design.md).
 
 Estimated LDPC throughput, one core at 1.8 GHz, from those row costs plus
 about 15% for the syndrome check and column bookkeeping:

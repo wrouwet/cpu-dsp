@@ -176,3 +176,81 @@ compiler's schedule misses the model's in-order write-back rule):
 The packed CRC loop is bound by its 8 PMULL (2 cycles each in the model).
 x86 (test host, on battery, indicative): CRC 24-44x on 1-8 kbit inputs,
 pack/unpack 37-53x, (32, K) decode 1.9-10x, encode 3-9x.
+
+## Polar decoder (2026-12-22)
+
+CA-SCL with fast-SSCL nodes (rate-0, repetition, rate-1 with up to L-1
+flips, SPC with up to L-1 double flips), int16 LLRs. The rework keeps every
+decision of the previous decoder: the hash of decoded bits and return codes
+over 18 DCI/PBCH/UCI configurations x L = 1, 2, 4, 8, 16, 32 x 300 noisy
+frames is identical on x86 (SSE), scalar and AArch64.
+
+- **Flattened schedule.** The node tree is built once per code (cached with
+  the construction) into an op list: f, g, combine, special nodes. Paths
+  walk it in lock step.
+- **No reference counts.** Because all paths rewrite a stage at the same
+  time, each path writes the buffer with its own id and keeps, per stage,
+  the id of the buffer it reads (LLRs and left-child partial sums). A clone
+  copies two 16-byte rows. Node outputs go straight to the parent's
+  left-child buffer, or to a per-stage right-child buffer read by the
+  parent's combine.
+- **No per-path bit arrays.** The decoded bits of a candidate are recovered
+  at the end as x G_N of its codeword estimate (the right spine is combined
+  only for the candidates whose CRC is checked).
+- **Flip rounds on triples.** Rate-1/SPC rounds work on (origin, flip set,
+  metric); path state is touched once per node. With a full list a flip
+  whose lower bound already exceeds every unflipped metric is rejected
+  without finding its position, and a round with no possible flip ends the
+  node: later candidates are never smaller and ties keep the same order.
+- **Selection.** Metrics stay below 2^25 (N |LLR| <= 1024 x 32767), so value
+  and index pack into one distinct int32 key. L = 8 and 4: column sort,
+  transpose and two 4+4 merges; the L smallest are min(A[i], B[L-1-i]) of
+  the two sorted halves, the threshold their maximum. L = 2: ranks from 6
+  compares.
+- **L = 1** has its own loop: buffers resolved per op at schedule time, no
+  metric (one path never compares), repetition = sign of the sum, and a
+  frozen left child skips its f entirely (g with u = 0 is a saturating add).
+- **Rate recovery** sums repetitions in N-wide passes (at most 256 int8
+  values, so int16 never overflows and one final clamp equals per-step
+  saturation) and applies the sub-block interleaver as 32 block copies.
+
+Cortex-A55 estimate: `tools/polar_a55.py` runs `tools/polar_trace.c` (one
+decode of the bench_polar inputs) under `qemu-aarch64 -cpu cortex-a55
+-one-insn-per-tb`, takes the dynamic instruction stream between two marker
+calls and feeds it to `llvm-mca -mcpu=cortex-a55` as straight-line code. It
+ignores branch mispredictions and cache misses (a lower bound), and models
+calls as their link-register write (llvm-mca would charge 100 cycles each).
+Cycles per block, original decoder (5f0ee7b) -> now:
+
+| Case | L=1 | L=2 | L=4 | L=8 |
+|---|---|---|---|---|
+| PBCH (K=56, N=512) | 73.6k -> 12.9k | 104k -> 36.1k | 175k -> 56.8k | 336k -> 98.3k |
+| DCI A=40, E=216 (N=256) | 35.3k -> 9.0k | 61.5k -> 27.4k | 129k -> 45.0k | 291k -> 81.8k |
+| DCI A=60, E=864 (N=512) | 83.7k -> 15.5k | | | 468k -> 134k |
+| UCI A=20, E=100 (PC bits) | 22.1k -> 7.4k | | | 140k -> 43.2k |
+| UCI A=100, E=300 | 67.0k -> 19.5k | | | 466k -> 135k |
+| UCI A=500, E=1200 (2 x N=1024) | 265k -> 76.2k | | | 1801k -> 532k |
+
+Those decodes reuse the cached construction. When the code changes
+(blind decoding over sizes) the construction and op list are rebuilt:
+DCI A=40 E=216 57k -> 25k cycles at L=1 and 313k -> 95k at L=8, UCI A=100
+E=300 95k -> 44k and 493k -> 154k. The op list is built from frozen and
+information bit masks, typing only visited nodes by popcounts over their
+range (same types as the bottom-up rules; checked on 9744 codes).
+
+Encoding (construction included, as the encoders run it on every call;
+info set from per-N reliability sequences in src/polar_qn.h, SIMD x G_N,
+block-copy rate matching): PBCH 78.1k -> 12.8k, DCI A=40 E=216 40.8k ->
+10.8k, DCI A=60 E=864 79.4k -> 14.2k, UCI A=20 E=100 27.0k -> 8.1k, UCI
+A=100 E=300 68.7k -> 18.7k, UCI A=500 E=1200 209k -> 56.9k.
+
+Kernel costs (llvm-mca, A55, one call): f 8 lanes 16 cycles, g 8 lanes 20,
+combine 16 bytes 5, hard decisions 16 lanes 13, least-reliable search 16
+positions 59 (64: 171), L = 8 selection of 16 candidates 134 cycles / 79
+instructions. Before, a list step averaged about 1030 instructions
+(insertion sort, kills, clones with reference counting and bit-array
+copies) and a least-reliable search about 300.
+
+Where L = 8 time goes now (DCI A=40): flip rounds of rate-1/SPC nodes
+about 45%, f/g/combine about 30%, repetition nodes 10%. The rounds are
+sequential (each prunes the list) and branchy; that is the next target.

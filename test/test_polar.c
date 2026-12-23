@@ -33,8 +33,64 @@ static void channel(const uint8_t *f, int E, double snr, int8_t *llr)
     }
 }
 
+/* Straightforward rate recovery (sequential saturating repetition sums,
+ * element-wise J), reference for nr5g_polar_rate_recover. */
+static void ref_rate_recover(const struct nr5g_polar *p, const int8_t *f, int16_t *d)
+{
+    const int N = p->N, E = p->E;
+    static int8_t e[8192];
+    if (p->i_bil) {
+        int T = 0;
+        while (T * (T + 1) / 2 < E)
+            T++;
+        int k = 0;
+        for (int j = 0; j < T; j++)
+            for (int i = 0; i < T - j; i++) {
+                int idx = i * T - i * (i - 1) / 2 + j;
+                if (idx < E)
+                    e[idx] = f[k++];
+            }
+    } else {
+        memcpy(e, f, E);
+    }
+    int16_t y[NR5G_POLAR_NMAX];
+    for (int k = 0; k < N; k++)
+        y[k] = p->mode == 2 ? 4096 : 0;
+    for (int k = 0; k < E; k++) {
+        int pos = p->mode == 0 ? k % N : p->mode == 1 ? k + N - E : k;
+        int v = p->mode == 0 ? y[pos] + e[k] : e[k];
+        y[pos] = v > 32767 ? 32767 : v < -32767 ? -32767 : v;
+    }
+    for (int k = 0; k < N; k++)
+        d[p->J[k]] = y[k];
+}
+
+static void check_rate_recover(void)
+{
+    static const int cfg[][4] = {{56, 864, 9, 0}, {64, 216, 9, 0}, {164, 1728, 9, 0}, {30, 8192, 9, 0},
+                                 {18, 8192, 10, 1}, {31, 100, 10, 1}, {111, 300, 10, 1}, {261, 600, 10, 1},
+                                 {520, 1001, 10, 1}, {20, 8000, 10, 1}, {12, 7000, 5, 0}, {12, 8192, 5, 0}};
+    static int8_t f[8192];
+    int16_t d1[NR5G_POLAR_NMAX], d2[NR5G_POLAR_NMAX];
+    for (unsigned c = 0; c < sizeof cfg / sizeof cfg[0]; c++)
+        for (int t = 0; t < 3; t++) {
+            struct nr5g_polar p;
+            int K = cfg[c][0], E = cfg[c][1];
+            if (nr5g_polar_setup(&p, K, E, cfg[c][2], 0, cfg[c][3], 0, 0)) {
+                CHECK(0, "rate recover setup K=%d E=%d", K, E);
+                continue;
+            }
+            for (int i = 0; i < E; i++)
+                f[i] = t == 0 ? -128 : t == 1 ? 127 : (int8_t)rnd();
+            ref_rate_recover(&p, f, d1);
+            nr5g_polar_rate_recover(&p, f, d2);
+            CHECK(!memcmp(d1, d2, sizeof(int16_t) * p.N), "rate recover K=%d E=%d t=%d", K, E, t);
+        }
+}
+
 int main(void)
 {
+    check_rate_recover();
     struct nr5g_polar_dec *d8 = nr5g_polar_dec_new(8), *d1 = nr5g_polar_dec_new(1);
     static uint8_t a[1706], b[1706], f[8192];
     static int8_t llr[8192];
