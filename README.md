@@ -140,6 +140,13 @@ per edge). Turbo: about 18 cycles per bit and half-iteration with int16
 (8 windows) and about 11 with int8 (16 windows; int8 shifts and the
 interleaver shuffle are single NEON instructions).
 
+CRC, bit packing and the (32, K) small-block decoder, same model: CRC24
+over bit-per-byte input 0.15 cycles/bit with PMULL (a 8448-bit code block
+in about 1.3k cycles), packed input 0.42 cycles/byte; pack 0.13 and unpack
+0.22 cycles/bit; (32, 11) ML decoding about 1.5k cycles (fast Hadamard
+transforms, decisions identical to exhaustive search). Details in
+docs/design.md.
+
 Estimated LDPC throughput, one core at 1.8 GHz, from those row costs plus
 about 15% for the syndrome check and column bookkeeping:
 
