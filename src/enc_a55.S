@@ -475,6 +475,167 @@ unpack_a55:	// 27.0 cycles per 128 bytes (model)
 	.byte	0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 1, 1, 1, 1
 	.size	unpack_a55, .-unpack_a55
 
+	.arch	armv8-a+crypto
+	.p2align	4
+	.globl	bch_fold_a55
+	.hidden	bch_fold_a55
+	.type	bch_fold_a55, %function
+bch_fold_a55:	// 66.0 cycles per 64 bytes (model)
+	stp	d8, d9, [sp, #-64]!
+	stp	d10, d11, [sp, #16]
+	stp	d12, d13, [sp, #32]
+	stp	d14, d15, [sp, #48]
+	ldp	q0, q1, [x2]
+	ldp	q2, q3, [x2, #32]
+	adr	x9, 3f
+	ldr	q4, [x9]
+	movi	v5.16b, #0
+	ldp	q16, q17, [x3]
+	ldp	q18, q19, [x3, #32]
+	ldp	q20, q21, [x3, #64]
+	ldr	q6, [x0, #0]
+	ldr	q7, [x0, #16]
+	ldr	q26, [x0, #32]
+	ldr	q27, [x0, #48]
+	add	x0, x0, #64
+	tbl	v22.16b, {v6.16b}, v4.16b
+	tbl	v23.16b, {v7.16b}, v4.16b
+	tbl	v24.16b, {v26.16b}, v4.16b
+	tbl	v25.16b, {v27.16b}, v4.16b
+	subs	x1, x1, #1
+	b.eq	2f
+1:
+	pmull2	v7.1q, v2.2d, v20.2d
+	pmull2	v26.1q, v3.2d, v17.2d
+	pmull2	v9.1q, v1.2d, v18.2d
+	pmull	v13.1q, v1.1d, v18.1d
+	pmull2	v8.1q, v2.2d, v21.2d
+	pmull2	v14.1q, v1.2d, v16.2d
+	pmull2	v30.1q, v0.2d, v20.2d
+	pmull2	v28.1q, v1.2d, v17.2d
+	pmull	v29.1q, v0.1d, v20.1d
+	pmull	v31.1q, v1.1d, v17.1d
+	pmull	v27.1q, v2.1d, v20.1d
+	pmull	v6.1q, v3.1d, v17.1d
+	eor	v27.16b, v27.16b, v7.16b
+	eor	v29.16b, v29.16b, v30.16b
+	eor	v6.16b, v6.16b, v26.16b
+	eor	v7.16b, v6.16b, v27.16b
+	eor	v13.16b, v13.16b, v9.16b
+	ldr	q26, [x0, #32]
+	pmull2	v27.1q, v0.2d, v21.2d
+	pmull	v11.1q, v0.1d, v21.1d
+	pmull2	v12.1q, v0.2d, v19.2d
+	pmull	v15.1q, v2.1d, v21.1d
+	pmull	v6.1q, v0.1d, v19.1d
+	subs	x1, x1, #1
+	eor	v11.16b, v11.16b, v27.16b
+	eor	v13.16b, v13.16b, v11.16b
+	eor	v6.16b, v6.16b, v12.16b
+	eor	v31.16b, v31.16b, v28.16b
+	eor	v31.16b, v31.16b, v29.16b
+	eor	v15.16b, v15.16b, v8.16b
+	ldr	q29, [x0, #48]
+	pmull2	v10.1q, v3.2d, v18.2d
+	pmull	v8.1q, v1.1d, v16.1d
+	pmull2	v9.1q, v2.2d, v19.2d
+	ext	v27.16b, v31.16b, v5.16b, #8
+	pmull	v11.1q, v2.1d, v19.1d
+	ldr	q30, [x0, #0]
+	eor	v8.16b, v8.16b, v14.16b
+	eor	v13.16b, v13.16b, v27.16b
+	eor	v11.16b, v11.16b, v9.16b
+	ldr	q28, [x0, #16]
+	pmull	v14.1q, v3.1d, v16.1d
+	ext	v27.16b, v7.16b, v5.16b, #8
+	pmull	v12.1q, v3.1d, v18.1d
+	pmull2	v9.1q, v3.2d, v16.2d
+	ext	v31.16b, v5.16b, v31.16b, #8
+	ext	v7.16b, v5.16b, v7.16b, #8
+	add	x0, x0, #64
+	eor	v14.16b, v14.16b, v9.16b
+	eor	v9.16b, v14.16b, v11.16b
+	eor	v11.16b, v8.16b, v6.16b
+	eor	v0.16b, v13.16b, v22.16b
+	eor	v14.16b, v12.16b, v10.16b
+	eor	v10.16b, v14.16b, v15.16b
+	eor	v8.16b, v10.16b, v27.16b
+	eor	v6.16b, v9.16b, v7.16b
+	eor	v12.16b, v11.16b, v31.16b
+	eor	v2.16b, v8.16b, v24.16b
+	eor	v1.16b, v12.16b, v23.16b
+	eor	v3.16b, v6.16b, v25.16b
+	tbl	v24.16b, {v26.16b}, v4.16b
+	tbl	v25.16b, {v29.16b}, v4.16b
+	tbl	v22.16b, {v30.16b}, v4.16b
+	tbl	v23.16b, {v28.16b}, v4.16b
+	b.ne	1b
+2:
+	pmull2	v26.1q, v0.2d, v20.2d
+	pmull	v9.1q, v0.1d, v21.1d
+	pmull2	v10.1q, v1.2d, v16.2d
+	pmull2	v28.1q, v2.2d, v20.2d
+	pmull	v7.1q, v0.1d, v20.1d
+	pmull	v31.1q, v3.1d, v17.1d
+	pmull2	v11.1q, v0.2d, v21.2d
+	pmull	v27.1q, v1.1d, v17.1d
+	pmull	v29.1q, v2.1d, v20.1d
+	pmull	v14.1q, v2.1d, v21.1d
+	pmull2	v6.1q, v1.2d, v17.2d
+	pmull2	v30.1q, v3.2d, v17.2d
+	pmull2	v8.1q, v2.2d, v21.2d
+	pmull	v13.1q, v3.1d, v16.1d
+	eor	v7.16b, v7.16b, v26.16b
+	eor	v26.16b, v29.16b, v28.16b
+	eor	v28.16b, v31.16b, v30.16b
+	eor	v14.16b, v14.16b, v8.16b
+	eor	v9.16b, v9.16b, v11.16b
+	eor	v29.16b, v27.16b, v6.16b
+	eor	v27.16b, v28.16b, v26.16b
+	eor	v6.16b, v29.16b, v7.16b
+	ext	v26.16b, v27.16b, v5.16b, #8
+	pmull	v7.1q, v3.1d, v18.1d
+	pmull	v31.1q, v1.1d, v16.1d
+	pmull2	v28.1q, v3.2d, v16.2d
+	pmull2	v11.1q, v3.2d, v18.2d
+	pmull	v15.1q, v2.1d, v19.1d
+	pmull2	v29.1q, v1.2d, v18.2d
+	eor	v13.16b, v13.16b, v28.16b
+	eor	v7.16b, v7.16b, v11.16b
+	pmull	v30.1q, v0.1d, v19.1d
+	ext	v8.16b, v6.16b, v5.16b, #8
+	pmull2	v28.1q, v0.2d, v19.2d
+	ext	v6.16b, v5.16b, v6.16b, #8
+	pmull2	v11.1q, v2.2d, v19.2d
+	ext	v27.16b, v5.16b, v27.16b, #8
+	pmull	v12.1q, v1.1d, v18.1d
+	eor	v15.16b, v15.16b, v11.16b
+	eor	v11.16b, v13.16b, v15.16b
+	eor	v13.16b, v7.16b, v14.16b
+	eor	v15.16b, v13.16b, v26.16b
+	eor	v2.16b, v15.16b, v24.16b
+	eor	v13.16b, v30.16b, v28.16b
+	eor	v7.16b, v12.16b, v29.16b
+	eor	v29.16b, v7.16b, v9.16b
+	eor	v26.16b, v31.16b, v10.16b
+	eor	v14.16b, v11.16b, v27.16b
+	eor	v11.16b, v29.16b, v8.16b
+	eor	v12.16b, v26.16b, v13.16b
+	eor	v0.16b, v11.16b, v22.16b
+	eor	v27.16b, v12.16b, v6.16b
+	eor	v3.16b, v14.16b, v25.16b
+	eor	v1.16b, v27.16b, v23.16b
+	stp	q0, q1, [x2]
+	stp	q2, q3, [x2, #32]
+	ldp	d10, d11, [sp, #16]
+	ldp	d12, d13, [sp, #32]
+	ldp	d14, d15, [sp, #48]
+	ldp	d8, d9, [sp], #64
+	ret
+	.p2align	4
+3:	.byte	15, 14, 13, 12, 11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1, 0
+	.size	bch_fold_a55, .-bch_fold_a55
+
 #endif
 #if defined(__linux__) && defined(__ELF__)
 	.section	.note.GNU-stack,"",%progbits

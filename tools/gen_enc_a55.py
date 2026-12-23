@@ -26,6 +26,15 @@ of edge i + 2.
 pack 128-byte blocks of bits (one per byte, 0/1) into 16 bytes MSB first
 (and copy the input to cp); unpack 16 bytes into 128 bit bytes. nblk >= 1.
 
+  void bch_fold_a55(const uint8_t *pk, long npair, uint8x16_t st[4],
+                    const poly64x2_t k[6]);
+
+DVB BCH carry-less folding (PMULL, needs the crypto extension), two
+chains: for each of the npair >= 1 pairs of 32-byte blocks (MSB first),
+A <- A x^512 + first block, B <- B x^512 + second; st = (A1, A0, B1, B0)
+in and out (128-bit halves, bit i = x^i); k = x^(512 + 64 i) mod g as
+(pieces 0 of i = 0, 1), (pieces 1), (pieces 2), then the same for i = 2, 3.
+
 Usage: tools/gen_enc_a55.py > src/enc_a55.S
 """
 import random
@@ -285,6 +294,86 @@ def gen_unpack():
     return L, c
 
 
+def build_fold(b, kind):
+    """BCH folding, two chains: per iteration the 32-byte blocks i, i + 1
+    (byte-reversed into lanes) are folded into A and B: X <- X x^512 + blk,
+    each 64-bit piece of X times the 192-bit constant x^(512 + 64 k) mod g
+    (KX0..2 for pieces 0, 1; KY0..2 for 2, 3)."""
+    uses_old = {}
+
+    def use(op, *vals):
+        for v in vals:
+            uses_old.setdefault(v, []).append(op)
+    if kind != 'pro':
+        for ch in 'AB':
+            hi, lo = ch + '1', ch + '0'
+            for j in range(3):
+                prods = []
+                for src, kk, two in ((lo, 'KX%d' % j, 0), (lo, 'KX%d' % j, 1),
+                                     (hi, 'KY%d' % j, 0), (hi, 'KY%d' % j, 1)):
+                    d = '%s_m%d_%d_%d' % (ch, j, len(prods), two)
+                    fmt_ = ('pmull2\t{d0}.1q, {s0}.2d, {s1}.2d' if two else
+                            'pmull\t{d0}.1q, {s0}.1d, {s1}.1d')
+                    o = b.add(Op('pmull', fmt_, [d], [src, kk], lat=4, fp=2))
+                    use(o, src)
+                    prods.append(d)
+                b.add(Op('eor', 'eor\t{d0}.16b, {s0}.16b, {s1}.16b', ['%s_x%d' % (ch, j)], prods[:2],
+                         lat=1, fp=2))
+                b.add(Op('eor', 'eor\t{d0}.16b, {s0}.16b, {s1}.16b', ['%s_y%d' % (ch, j)], prods[2:],
+                         lat=1, fp=2))
+                b.add(Op('eor', 'eor\t{d0}.16b, {s0}.16b, {s1}.16b', ['%s_s%d' % (ch, j)],
+                         ['%s_x%d' % (ch, j), '%s_y%d' % (ch, j)], lat=1, fp=2))
+            b.add(Op('ext', 'ext\t{d0}.16b, {s0}.16b, {s1}.16b, #8', [ch + '_el'], ['Z', ch + '_s1'],
+                     lat=4, fp=2))
+            b.add(Op('ext', 'ext\t{d0}.16b, {s0}.16b, {s1}.16b, #8', [ch + '_eh'], [ch + '_s1', 'Z'],
+                     lat=4, fp=2))
+            b.add(Op('eor', 'eor\t{d0}.16b, {s0}.16b, {s1}.16b', [ch + '_l'], [ch + '_s0', ch + '_el'],
+                     lat=1, fp=2))
+            b.add(Op('eor', 'eor\t{d0}.16b, {s0}.16b, {s1}.16b', [ch + '_h'], [ch + '_s2', ch + '_eh'],
+                     lat=1, fp=2))
+            o = b.add(Op('eor', 'eor\t{d0}.16b, {s0}.16b, {s1}.16b', [lo], [ch + '_l', ch + 'C0'],
+                         lat=1, fp=2))
+            o.redef = lo
+            use(o, ch + 'C0')
+            o = b.add(Op('eor', 'eor\t{d0}.16b, {s0}.16b, {s1}.16b', [hi], [ch + '_h', ch + 'C1'],
+                         lat=1, fp=2))
+            o.redef = hi
+            use(o, ch + 'C1')
+    if kind != 'epi':
+        # next blocks: raw loads, reversed into C regs
+        for k, nm in enumerate(('AC1', 'AC0', 'BC1', 'BC0')):
+            o = b.add(Op('ldr', 'ldr\tq{d0n}, [{s0}, #%d]' % (16 * k), ['r%dv' % k], ['IN'], lat=3, ld=1))
+            use(o, 'IN')
+            o = b.add(Op('tbl', 'tbl\t{d0}.16b, {{{s0}.16b}}, {s1}.16b', [nm], ['r%dv' % k, 'RV'],
+                         lat=4, fp=2))
+            o.redef = nm
+        o = b.add(Op('add', 'add\t{d0}, {s0}, #64', ['IN'], ['IN'], lat=3, alu=1))
+        o.redef = 'IN'
+    return uses_old
+
+
+def gen_fold():
+    fixed = {'IN': 'x0', 'A1': 'v0', 'A0': 'v1', 'B1': 'v2', 'B0': 'v3', 'RV': 'v4', 'Z': 'v5',
+             'KX0': 'v16', 'KX1': 'v17', 'KX2': 'v18', 'KY0': 'v19', 'KY1': 'v20', 'KY2': 'v21',
+             'AC1': 'v22', 'AC0': 'v23', 'BC1': 'v24', 'BC0': 'v25'}
+    # v8..v15 too (callee-saved low halves: saved and restored)
+    vpool = [v for v in VREGS if v not in fixed.values()] + ['v%d' % r for r in range(8, 16)]
+    # x2: state (A1, A0, B1, B0), x3: constants kx[3], ky[3] (16 bytes each)
+    pre = ['\tstp\td8, d9, [sp, #-64]!', '\tstp\td10, d11, [sp, #16]', '\tstp\td12, d13, [sp, #32]',
+           '\tstp\td14, d15, [sp, #48]', '\tldp\tq0, q1, [x2]', '\tldp\tq2, q3, [x2, #32]', '\tadr\tx9, 3f', '\tldr\tq4, [x9]',
+           '\tmovi\tv5.16b, #0', '\tldp\tq16, q17, [x3]', '\tldp\tq18, q19, [x3, #32]',
+           '\tldp\tq20, q21, [x3, #64]']
+    L, c = gen_loop('bch_fold_a55', build_fold, fixed, vpool, ['x%d' % r for r in range(10, 18)],
+                    pre, '64 bytes', 30, nreg='x1')
+    # the epilogue folds the last loaded pair; store the state
+    i = L.index('\tret')
+    L[i:i] = ['\tstp\tq0, q1, [x2]', '\tstp\tq2, q3, [x2, #32]', '\tldp\td10, d11, [sp, #16]',
+              '\tldp\td12, d13, [sp, #32]', '\tldp\td14, d15, [sp, #48]', '\tldp\td8, d9, [sp], #64']
+    L.insert(-1, '\t.p2align\t4')
+    L.insert(-1, '3:\t.byte\t15, 14, 13, 12, 11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1, 0')
+    return L, c
+
+
 def main():
     out = ['// Generated by tools/gen_enc_a55.py; do not edit.',
            '// LDPC encoder circulant accumulation (packed bits) for AArch64, scheduled',
@@ -302,6 +391,9 @@ def main():
     L, c = gen_unpack()
     print('unpack %.1f cycles per 128 bytes' % c, file=sys.stderr)
     out += L + ['']
+    L, c = gen_fold()
+    print('bch fold %.1f cycles per 64 bytes' % c, file=sys.stderr)
+    out += ['\t.arch\tarmv8-a+crypto'] + L + ['']
     out.append('#endif')
     out.append('#if defined(__linux__) && defined(__ELF__)')
     out.append('\t.section\t.note.GNU-stack,"",%progbits')

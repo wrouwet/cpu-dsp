@@ -48,8 +48,9 @@ struct bch_tab {
     int D, W;
     uint64_t t0[256][4], t1[256][4];            /* [3] unused (32-byte rows) */
     uint64_t g[3];                              /* g without x^D, left-aligned */
-    uint64_t kf[3][4];                          /* x^e mod g, e = 256 + 64 i: piece j
-                                                   (bits 64 j ..) of e index i */
+    uint64_t kf[3][4], kf2[3][4];                          /* x^e mod g, e = 256 + 64 i: piece j
+                                                   (bits 64 j ..) of e index i; kf2:
+                                                   e = 512 + 64 i */
 };
 static struct bch_tab *bch_tabs[3][13];         /* per frame size and t */
 
@@ -93,7 +94,7 @@ static const struct bch_tab *bch_tab(const struct dvb_code *code)
     /* Folding constants x^e mod g (bit i = x^i), e = 256, 320, 384, 448. */
     {
         uint64_t x[3] = {1, 0, 0};
-        for (int e = 1; e <= 448; e++) {
+        for (int e = 1; e <= 704; e++) {
             int top = (int)(x[(D - 1) / 64] >> ((D - 1) % 64) & 1);
             x[2] = x[2] << 1 | x[1] >> 63;
             x[1] = x[1] << 1 | x[0] >> 63;
@@ -103,9 +104,12 @@ static const struct bch_tab *bch_tab(const struct dvb_code *code)
             if (top)
                 for (int w = 0; w < 3; w++)
                     x[w] ^= g[w];
-            if (e >= 256 && e % 64 == 0)
+            if (e >= 256 && e < 512 && e % 64 == 0)
                 for (int j = 0; j < 3; j++)
                     tb->kf[j][(e - 256) / 64] = x[j];
+            if (e >= 512 && e % 64 == 0)
+                for (int j = 0; j < 3; j++)
+                    tb->kf2[j][(e - 512) / 64] = x[j];
         }
     }
     struct bch_tab *expect = NULL;
@@ -165,37 +169,63 @@ static void bch_lfsr(const struct bch_tab *tb, const uint8_t *pk, size_t n, uint
 }
 
 #if BCH_PMULL
-/* Carry-less folding (PMULL) over whole 32-byte blocks: a 256-bit value A
+void bch_fold_a55(const uint8_t *pk, long npair, uint8x16_t st[4], const poly64x2_t k[6]);
+
+/* One fold step on a 256-bit value (a1 = high 128 bits, a0 = low): the
+ * pieces a_i x^(64 i) times x^(E + 64 i) mod g (constants kx: i = 0, 1,
+ * ky: i = 2, 3), i.e. A x^E reduced to 256 bits, plus the block (c1, c0). */
+__attribute__((target(BCH_PMULL_TARGET))) static inline void
+bch_fold1(uint8x16_t *a1, uint8x16_t *a0, const poly64x2_t *kx, const poly64x2_t *ky,
+          uint8x16_t c1, uint8x16_t c0)
+{
+    const uint8x16_t z = vdupq_n_u8(0);
+    poly64x2_t p0 = vreinterpretq_p64_u8(*a0), p1 = vreinterpretq_p64_u8(*a1);
+    uint8x16_t sj[3];
+    for (int j = 0; j < 3; j++) {
+        uint8x16_t u = vreinterpretq_u8_p128(vmull_p64(vgetq_lane_p64(p0, 0), vgetq_lane_p64(kx[j], 0)));
+        uint8x16_t v = vreinterpretq_u8_p128(vmull_high_p64(p0, kx[j]));
+        uint8x16_t w = vreinterpretq_u8_p128(vmull_p64(vgetq_lane_p64(p1, 0), vgetq_lane_p64(ky[j], 0)));
+        uint8x16_t x = vreinterpretq_u8_p128(vmull_high_p64(p1, ky[j]));
+        sj[j] = veorq_u8(veorq_u8(u, v), veorq_u8(w, x));
+    }
+    *a0 = veorq_u8(veorq_u8(sj[0], vextq_u8(z, sj[1], 8)), c0);
+    *a1 = veorq_u8(veorq_u8(sj[2], vextq_u8(sj[1], z, 8)), c1);
+}
+
+/* Carry-less folding (PMULL) over whole 32-byte blocks: a 256-bit value
  * congruent to the processed prefix mod g, A <- A x^256 + block, each 64-bit
- * piece of A multiplied by the matching 192-bit x^e mod g. Returns the bytes
- * consumed; a[] gets A (32 bytes, MSB first) to finish with the LFSR. */
+ * piece of A multiplied by the matching 192-bit x^e mod g. Two chains over
+ * alternate blocks (A <- A x^512 + block) hide the multiply latency; they
+ * are joined as A x^256 + B. Returns the bytes consumed; a[] gets the value
+ * (32 bytes, MSB first) to finish with the LFSR. n >= 64. */
 __attribute__((target(BCH_PMULL_TARGET))) static size_t
 bch_fold(const struct bch_tab *tb, const uint8_t *pk, size_t n, uint8_t a[32])
 {
     static const uint8_t rvi[16] = {15, 14, 13, 12, 11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1, 0};
-    const uint8x16_t rv = vld1q_u8(rvi), z = vdupq_n_u8(0);
-    poly64x2_t kx[3], ky[3];
+    const uint8x16_t rv = vld1q_u8(rvi);
+    poly64x2_t kx[3], ky[3], kx2[3], ky2[3];
     for (int j = 0; j < 3; j++) {
         kx[j] = vreinterpretq_p64_u64(vld1q_u64(&tb->kf[j][0]));     /* e = 256, 320 */
         ky[j] = vreinterpretq_p64_u64(vld1q_u64(&tb->kf[j][2]));     /* e = 384, 448 */
+        kx2[j] = vreinterpretq_p64_u64(vld1q_u64(&tb->kf2[j][0]));   /* e = 512, 576 */
+        ky2[j] = vreinterpretq_p64_u64(vld1q_u64(&tb->kf2[j][2]));   /* e = 640, 704 */
     }
-    uint8x16_t a1 = vqtbl1q_u8(vld1q_u8(pk), rv), a0 = vqtbl1q_u8(vld1q_u8(pk + 16), rv);
+#define BLK(i, k) vqtbl1q_u8(vld1q_u8(pk + 32 * (i) + 16 * (k)), rv)
     size_t nblk = n / 32;
-    for (size_t b = 1; b < nblk; b++) {
-        uint8x16_t c1 = vqtbl1q_u8(vld1q_u8(pk + 32 * b), rv);
-        uint8x16_t c0 = vqtbl1q_u8(vld1q_u8(pk + 32 * b + 16), rv);
-        poly64x2_t p0 = vreinterpretq_p64_u8(a0), p1 = vreinterpretq_p64_u8(a1);
-        uint8x16_t sj[3];
-        for (int j = 0; j < 3; j++) {
-            uint8x16_t u = vreinterpretq_u8_p128(vmull_p64(vgetq_lane_p64(p0, 0), vgetq_lane_p64(kx[j], 0)));
-            uint8x16_t v = vreinterpretq_u8_p128(vmull_high_p64(p0, kx[j]));
-            uint8x16_t w = vreinterpretq_u8_p128(vmull_p64(vgetq_lane_p64(p1, 0), vgetq_lane_p64(ky[j], 0)));
-            uint8x16_t x = vreinterpretq_u8_p128(vmull_high_p64(p1, ky[j]));
-            sj[j] = veorq_u8(veorq_u8(u, v), veorq_u8(w, x));
-        }
-        a0 = veorq_u8(veorq_u8(sj[0], vextq_u8(z, sj[1], 8)), c0);
-        a1 = veorq_u8(veorq_u8(sj[2], vextq_u8(sj[1], z, 8)), c1);
+    uint8x16_t a1 = BLK(0, 0), a0 = BLK(0, 1), b1 = BLK(1, 0), b0 = BLK(1, 1);
+    size_t i = 2;
+    if (nblk >= 4) {                            /* src/enc_a55.S, scheduled for the A55 */
+        uint8x16_t st[4] = {a1, a0, b1, b0};
+        const poly64x2_t k[6] = {kx2[0], kx2[1], kx2[2], ky2[0], ky2[1], ky2[2]};
+        long np = (long)(nblk - 2) / 2;
+        bch_fold_a55(pk + 64, np, st, k);
+        a1 = st[0], a0 = st[1], b1 = st[2], b0 = st[3];
+        i += 2 * (size_t)np;
     }
+    bch_fold1(&a1, &a0, kx, ky, b1, b0);
+    if (i < nblk)
+        bch_fold1(&a1, &a0, kx, ky, BLK(i, 0), BLK(i, 1));
+#undef BLK
     vst1q_u8(a, vqtbl1q_u8(a1, rv));
     vst1q_u8(a + 16, vqtbl1q_u8(a0, rv));
     return 32 * nblk;
@@ -240,7 +270,15 @@ static void bch_encode_len(const struct dvb_code *code, int K, const uint8_t *m,
     const struct bch_tab *tb = bch_tab(code);
     uint64_t s[3];
     bch_feed(tb, m, K, c, s);
-    for (int i = 0; i < tb->D; i++)
+    int i = 0;
+#if __BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__
+    for (; i + 8 <= tb->D; i += 8) {            /* 8 register bits -> 8 bytes (spread) */
+        uint64_t b = s[i / 64] >> (56 - i % 64) & 0xff;
+        uint64_t w = ((b * 0x8040201008040201ull) >> 7) & 0x0101010101010101ull;
+        memcpy(c + K + i, &w, 8);
+    }
+#endif
+    for (; i < tb->D; i++)
         c[K + i] = (uint8_t)bch_regbit(s, i);
 }
 
@@ -319,7 +357,13 @@ static int bch_decode_len(const struct dvb_code *code, int N, uint8_t *c)
     const struct bch_tab *tb = bch_tab(code);
     uint64_t s[3];
     bch_feed(tb, c, N - D, NULL, s);
-    for (int i = 0; i < D; i++)
+    int i = 0;
+    for (; i + 8 <= D; i += 8) {                /* 8 bits -> one register byte */
+        uint64_t w;
+        memcpy(&w, c + N - D + i, 8);
+        s[i / 64] ^= ((w * 0x8040201008040201ull) >> 56) << (56 - i % 64);
+    }
+    for (; i < D; i++)
         s[i / 64] ^= (uint64_t)(c[N - D + i] & 1) << (63 - i % 64);
     if (!(s[0] | s[1] | s[2]))
         return 0;
@@ -511,14 +555,19 @@ void dvb_ldpc_encode(const struct dvb_code *code, const uint8_t *info, uint8_t *
     uint8_t *p = cw + K;
 
     pack_bits(info, (size_t)K / 8, pk, cw);
-    for (int g = 0; g < kb; g++) {
+    for (int g = 0; g < kb; g++) {              /* E = x x (first 16 bytes of x) */
         uint8_t *e = ext + g * DEB;
         const uint8_t *s = pk + 45 * g;
-        uint8_t v[48];
-        memcpy(v, s, 48);
-        memcpy(e, v, 48);
-        memcpy(e + 45, v, 48);
-        memcpy(e + 90, v, 16);
+#if NR5G_SIMD
+        pvec v0 = pv_ld(s), v1 = pv_ld(pv_base(s + 16)), v2 = pv_ld(pv_base(s + 32));
+        pv_st(e, v0), pv_st(e + 16, v1), pv_st(e + 32, v2);
+        pv_st(e + 45, v0), pv_st(e + 61, v1), pv_st(e + 77, v2);
+        pv_st(e + 90, v0);
+#else
+        memcpy(e, s, 45);
+        memcpy(e + 45, s, 45);
+        memcpy(e + 90, s, 16);
+#endif
     }
     /* Rows R_v, prefix Q_v = R_0 ^ .. ^ R_v: a running sum over the edges in
      * row order, stored at row v after each of its edges. */
@@ -578,15 +627,23 @@ void dvb_ldpc_encode(const struct dvb_code *code, const uint8_t *info, uint8_t *
 #define DBIT(i) _mm_and_si128(_mm_srli_epi16(tv[vb], 7 - i), one)
 #endif
 #define DROW(i)                                                                                    \
+        for (int vb = nb - 1; vb >= 0; vb--)                                                       \
+            pv_st(o + q * i + 16 * vb, DBIT(i));
+#define DROWC(i)                                                                                   \
         for (int vb = nb - 1; vb >= 0; vb--) {                                                     \
-            if (j >= 43 && o + q * i + 16 * vb + 16 > pe) {     /* would pass the end */          \
+            if (o + q * i + 16 * vb + 16 > pe) {        /* would pass the end */                  \
                 pv_st(last, DBIT(i));                                                              \
                 memcpy(o + q * i + 16 * vb, last, (size_t)(pe - (o + q * i + 16 * vb)));          \
             } else                                                                                 \
                 pv_st(o + q * i + 16 * vb, DBIT(i));                                               \
         }
-        DROW(0) DROW(1) DROW(2) DROW(3) DROW(4) DROW(5) DROW(6) DROW(7)
+        if (j < 43) {           /* q >= 5: only rows t > 360 - 16 / q can pass the end */
+            DROW(0) DROW(1) DROW(2) DROW(3) DROW(4) DROW(5) DROW(6) DROW(7)
+        } else {
+            DROWC(0) DROWC(1) DROWC(2) DROWC(3) DROWC(4) DROWC(5) DROWC(6) DROWC(7)
+        }
 #undef DROW
+#undef DROWC
 #undef DBIT
     }
 #else
@@ -763,28 +820,6 @@ static void il_index(int C, uint8_t lo[8][16], uint8_t hi[8][16], int inverse)
 
 #endif
 
-#if NR5G_NEON
-static inline __attribute__((always_inline)) uint8x16_t
-il_shuf(const uint8x16_t *v, const uint8_t *lo, const uint8_t *hi, const int C)
-{
-    uint8x16_t ilo = vld1q_u8(lo), t;
-    switch (C < 4 ? C : 4) {
-    case 3: t = vqtbl3q_u8((uint8x16x3_t){{v[0], v[1], v[2]}}, ilo); break;
-    default: t = vqtbl4q_u8((uint8x16x4_t){{v[0], v[1], v[2], v[3]}}, ilo); break;
-    }
-    if (C > 4) {
-        uint8x16_t ihi = vld1q_u8(hi);
-        switch (C) {
-        case 5: t = vqtbx1q_u8(t, v[4], ihi); break;
-        case 6: t = vqtbx2q_u8(t, (uint8x16x2_t){{v[4], v[5]}}, ihi); break;
-        case 7: t = vqtbx3q_u8(t, (uint8x16x3_t){{v[4], v[5], v[6]}}, ihi); break;
-        default: t = vqtbx4q_u8(t, (uint8x16x4_t){{v[4], v[5], v[6], v[7]}}, ihi); break;
-        }
-    }
-    return t;
-}
-#endif
-
 #if NR5G_SIMD
 static inline __attribute__((always_inline)) void
 il_blocks(const uint8_t *in, int R, int rl, const uint8_t *pat, uint8_t *out, const int C,
@@ -792,7 +827,97 @@ il_blocks(const uint8_t *in, int R, int rl, const uint8_t *pat, uint8_t *out, co
 {
     uint8_t lo[8][16], hi[8][16];
     il_index(C, lo, hi, inverse);
-#if NR5G_SSE
+    /* column pointers: input columns, or output columns when inverse */
+    const uint8_t *src[8];
+    uint8_t *dst[8];
+    for (int j = 0; j < C; j++) {
+        src[j] = inverse ? in + 16 * j : in + (size_t)pat[j] * R;
+        dst[j] = inverse ? out + (size_t)pat[j] * R : out + 16 * j;
+    }
+    const size_t si = inverse ? 16 * (size_t)C : 16, di = inverse ? 16 : 16 * (size_t)C;
+#if NR5G_NEON
+    uint8x16_t il[8], ih[8];
+    for (int o = 0; o < C; o++) {
+        il[o] = vld1q_u8(lo[o]);
+        ih[o] = vld1q_u8(hi[o]);
+    }
+    if (C == 3 || C == 4) {                     /* structure loads/stores */
+        for (int r = 0; r + 16 <= rl; r += 16) {
+            if (!inverse && C == 3)
+                vst3q_u8(out + 3 * (size_t)r, ((uint8x16x3_t){{vld1q_u8(src[0] + r),
+                          vld1q_u8(src[1] + r), vld1q_u8(src[2] + r)}}));
+            else if (!inverse)
+                vst4q_u8(out + 4 * (size_t)r, ((uint8x16x4_t){{vld1q_u8(src[0] + r),
+                          vld1q_u8(src[1] + r), vld1q_u8(src[2] + r), vld1q_u8(src[3] + r)}}));
+            else if (C == 3) {
+                uint8x16x3_t t = vld3q_u8(in + 3 * (size_t)r);
+                vst1q_u8(dst[0] + r, t.val[0]), vst1q_u8(dst[1] + r, t.val[1]);
+                vst1q_u8(dst[2] + r, t.val[2]);
+            } else {
+                uint8x16x4_t t = vld4q_u8(in + 4 * (size_t)r);
+                vst1q_u8(dst[0] + r, t.val[0]), vst1q_u8(dst[1] + r, t.val[1]);
+                vst1q_u8(dst[2] + r, t.val[2]), vst1q_u8(dst[3] + r, t.val[3]);
+            }
+        }
+        return;
+    }
+    if (C == 6 || C == 8) {                     /* byte pairs, then 16-bit st3/st4 (ld3/ld4) */
+        const int H = C / 2;
+        for (int r = 0; r + 16 <= rl; r += 16) {
+            uint16x8_t lo16[4], hi16[4];
+            if (!inverse) {
+                for (int k = 0; k < H; k++) {
+                    uint8x16_t a = vld1q_u8(src[2 * k] + r), b = vld1q_u8(src[2 * k + 1] + r);
+                    lo16[k] = vreinterpretq_u16_u8(vzip1q_u8(a, b));
+                    hi16[k] = vreinterpretq_u16_u8(vzip2q_u8(a, b));
+                }
+                uint16_t *o = (uint16_t *)(out + (size_t)C * r);
+                if (C == 6) {
+                    vst3q_u16(o, ((uint16x8x3_t){{lo16[0], lo16[1], lo16[2]}}));
+                    vst3q_u16(o + 24, ((uint16x8x3_t){{hi16[0], hi16[1], hi16[2]}}));
+                } else {
+                    vst4q_u16(o, ((uint16x8x4_t){{lo16[0], lo16[1], lo16[2], lo16[3]}}));
+                    vst4q_u16(o + 32, ((uint16x8x4_t){{hi16[0], hi16[1], hi16[2], hi16[3]}}));
+                }
+            } else {
+                const uint16_t *ip = (const uint16_t *)(in + (size_t)C * r);
+                if (C == 6) {
+                    uint16x8x3_t a = vld3q_u16(ip), b = vld3q_u16(ip + 24);
+                    for (int k = 0; k < 3; k++)
+                        lo16[k] = a.val[k], hi16[k] = b.val[k];
+                } else {
+                    uint16x8x4_t a = vld4q_u16(ip), b = vld4q_u16(ip + 32);
+                    for (int k = 0; k < 4; k++)
+                        lo16[k] = a.val[k], hi16[k] = b.val[k];
+                }
+                for (int k = 0; k < H; k++) {
+                    uint8x16_t a = vreinterpretq_u8_u16(lo16[k]), b = vreinterpretq_u8_u16(hi16[k]);
+                    vst1q_u8(dst[2 * k] + r, vuzp1q_u8(a, b));
+                    vst1q_u8(dst[2 * k + 1] + r, vuzp2q_u8(a, b));
+                }
+            }
+        }
+        return;
+    }
+    for (int r = 0; r + 16 <= rl; r += 16) {
+        uint8x16_t v[8];
+        for (int j = 0; j < C; j++)
+            v[j] = vld1q_u8(pv_base(src[j] + r / 16 * si));
+        for (int o = 0; o < C; o++) {
+            uint8x16_t t = C == 3 ? vqtbl3q_u8((uint8x16x3_t){{v[0], v[1], v[2]}}, il[o])
+                                  : vqtbl4q_u8((uint8x16x4_t){{v[0], v[1], v[2], v[3]}}, il[o]);
+            if (C == 5)
+                t = vqtbx1q_u8(t, v[4], ih[o]);
+            else if (C == 6)
+                t = vqtbx2q_u8(t, (uint8x16x2_t){{v[4], v[5]}}, ih[o]);
+            else if (C == 7)
+                t = vqtbx3q_u8(t, (uint8x16x3_t){{v[4], v[5], v[6]}}, ih[o]);
+            else if (C == 8)
+                t = vqtbx4q_u8(t, (uint8x16x4_t){{v[4], v[5], v[6], v[7]}}, ih[o]);
+            vst1q_u8(dst[o] + r / 16 * di, t);
+        }
+    }
+#else
     /* pshufb per (output, column) pair; lanes from other columns -> 0x80. */
     __m128i m[8][8];
     for (int o = 0; o < C; o++)
@@ -805,22 +930,18 @@ il_blocks(const uint8_t *in, int R, int rl, const uint8_t *pat, uint8_t *out, co
             }
             m[o][j] = _mm_loadu_si128((const __m128i *)b);
         }
-#endif
-    pvec v[8];
     for (int r = 0; r + 16 <= rl; r += 16) {
+        __m128i v[8];
         for (int j = 0; j < C; j++)
-            v[j] = pv_ld(inverse ? in + (size_t)r * C + 16 * j : in + (size_t)pat[j] * R + r);
+            v[j] = _mm_loadu_si128((const __m128i *)(src[j] + r / 16 * si));
         for (int o = 0; o < C; o++) {
-#if NR5G_NEON
-            pvec t = il_shuf(v, lo[o], hi[o], C);
-#else
-            pvec t = _mm_shuffle_epi8(v[0], m[o][0]);
+            __m128i t = _mm_shuffle_epi8(v[0], m[o][0]);
             for (int j = 1; j < C; j++)
                 t = _mm_or_si128(t, _mm_shuffle_epi8(v[j], m[o][j]));
-#endif
-            pv_st(inverse ? out + (size_t)pat[o] * R + r : out + (size_t)r * C + 16 * o, t);
+            _mm_storeu_si128((__m128i *)(dst[o] + r / 16 * di), t);
         }
     }
+#endif
 }
 
 /* Rows [0, return) handled with SIMD. */
