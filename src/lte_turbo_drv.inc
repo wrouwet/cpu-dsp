@@ -1,6 +1,7 @@
 /* LTE turbo driver template: one decode for metric type TT with W windows.
- * Include after defining TT, TSAT(x) (saturate an int to TT), TIN(x) (input LLR int8 -> TT channel
- * value), T_MINF, and DN(x) name mangling. */
+ * Include after defining TT, TSAT(x) (saturate an int to TT), THARD (hard
+ * decisions), TIN(x) (input LLR int8 -> TT channel value), T_MINF, and
+ * DN(x) name mangling. */
 
 /* beta at step K from the three tail steps (no a priori), normalized. */
 static void DN(tail_beta)(const int xs[3], const int zs[3], TT *beta)
@@ -64,8 +65,7 @@ static int DN(decode)(struct lte_turbo_dec *d, int K, int qi, const int8_t *w, i
         siso(lsi, la2, lp2, M, ainit[1], binit[1], alpha, le2);
         perm_rows((uint8_t *)la1, (const uint8_t *)le2, d->prow, d->pinv, M, rb, 1, rowperm);
         if (check || it == max_iter) {
-            for (int t = 0; t < K; t++)
-                c[d->nat[t]] = ls[t] + la1[t] + le1[t] < 0;
+            THARD(c, ls, la1, le1, K, W, d->nat, rowperm != rowperm_c);
             if (check && check(c, K, ctx))
                 return it;
         }

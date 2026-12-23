@@ -444,6 +444,100 @@ typedef void (*rowperm_fn)(void *, const void *, const uint8_t *, int);
 static inline int16_t sat16(int x) { return x > 32767 ? 32767 : x < -32768 ? -32768 : x; }
 static inline int8_t sat8(int x) { return x > 127 ? 127 : x < -128 ? -128 : x; }
 
+/* Hard decisions c[nat[t]] = (Ls + La + Le)[t] < 0. nat maps the
+ * window-transposed index t = j W + w to bit w M + j, so a block of 8
+ * steps by 8 windows is an 8 x 8 byte transpose. */
+#if NR5G_NEON
+static inline void transpose8(const uint8x8_t r[8], uint8x8_t o[8])
+{
+    uint8x8x2_t a0 = vtrn_u8(r[0], r[1]), a1 = vtrn_u8(r[2], r[3]);
+    uint8x8x2_t a2 = vtrn_u8(r[4], r[5]), a3 = vtrn_u8(r[6], r[7]);
+#define U16(x) vreinterpret_u16_u8(x)
+#define U32(x) vreinterpret_u32_u16(x)
+    uint16x4x2_t b0 = vtrn_u16(U16(a0.val[0]), U16(a1.val[0])), b1 = vtrn_u16(U16(a0.val[1]), U16(a1.val[1]));
+    uint16x4x2_t b2 = vtrn_u16(U16(a2.val[0]), U16(a3.val[0])), b3 = vtrn_u16(U16(a2.val[1]), U16(a3.val[1]));
+    uint32x2x2_t c0 = vtrn_u32(U32(b0.val[0]), U32(b2.val[0])), c1 = vtrn_u32(U32(b1.val[0]), U32(b3.val[0]));
+    uint32x2x2_t c2 = vtrn_u32(U32(b0.val[1]), U32(b2.val[1])), c3 = vtrn_u32(U32(b1.val[1]), U32(b3.val[1]));
+#undef U16
+#undef U32
+    o[0] = vreinterpret_u8_u32(c0.val[0]);
+    o[1] = vreinterpret_u8_u32(c1.val[0]);
+    o[2] = vreinterpret_u8_u32(c2.val[0]);
+    o[3] = vreinterpret_u8_u32(c3.val[0]);
+    o[4] = vreinterpret_u8_u32(c0.val[1]);
+    o[5] = vreinterpret_u8_u32(c1.val[1]);
+    o[6] = vreinterpret_u8_u32(c2.val[1]);
+    o[7] = vreinterpret_u8_u32(c3.val[1]);
+}
+#endif
+
+static void hard_16(uint8_t *c, const int16_t *ls, const int16_t *la, const int16_t *le, int K,
+                    int W, const uint16_t *nat, int fast)
+{
+    int t = 0;
+#if NR5G_NEON
+    if (fast && W == 8) {
+        const int M = K / 8;
+        for (int j0 = 0; j0 + 8 <= M; j0 += 8) {
+            uint8x8_t r[8], o[8];
+            for (int k = 0; k < 8; k++) {
+                int q = (j0 + k) * 8;       /* |sum| <= 127 + 2 * 2047: no overflow */
+                int16x8_t v = vaddq_s16(vaddq_s16(vld1q_s16(ls + q), vld1q_s16(la + q)), vld1q_s16(le + q));
+                r[k] = vshr_n_u8(vmovn_u16(vcltzq_s16(v)), 7);
+            }
+            transpose8(r, o);
+            for (int w = 0; w < 8; w++)
+                vst1_u8(c + w * M + j0, o[w]);
+        }
+        t = M / 8 * 64;
+        for (; t < K; t++)
+            c[nat[t]] = ls[t] + la[t] + le[t] < 0;
+        return;
+    }
+#endif
+    (void)W;
+    (void)fast;
+    for (; t < K; t++)
+        c[nat[t]] = ls[t] + la[t] + le[t] < 0;
+}
+
+static void hard_8(uint8_t *c, const int8_t *ls, const int8_t *la, const int8_t *le, int K,
+                   int W, const uint16_t *nat, int fast)
+{
+    int t = 0;
+#if NR5G_NEON
+    if (fast && W == 16) {
+        const int M = K / 16;
+        for (int j0 = 0; j0 + 16 <= M; j0 += 16) {
+            uint8x8_t lo[2][8], hi[2][8], o[8];
+            for (int k = 0; k < 16; k++) {
+                int q = (j0 + k) * 16;
+                /* |Ls + La| <= 94 is exact; saturating the last add keeps the sign */
+                int8x16_t v = vqaddq_s8(vaddq_s8(vld1q_s8(ls + q), vld1q_s8(la + q)), vld1q_s8(le + q));
+                uint8x16_t m = vshrq_n_u8(vcltzq_s8(v), 7);
+                lo[k >> 3][k & 7] = vget_low_u8(m);
+                hi[k >> 3][k & 7] = vget_high_u8(m);
+            }
+            for (int h = 0; h < 2; h++) {
+                for (int half = 0; half < 2; half++) {
+                    transpose8(half ? hi[h] : lo[h], o);
+                    for (int w = 0; w < 8; w++)
+                        vst1_u8(c + (8 * half + w) * M + j0 + 8 * h, o[w]);
+                }
+            }
+        }
+        t = M / 16 * 256;
+        for (; t < K; t++)
+            c[nat[t]] = ls[t] + la[t] + le[t] < 0;
+        return;
+    }
+#endif
+    (void)W;
+    (void)fast;
+    for (; t < K; t++)
+        c[nat[t]] = ls[t] + la[t] + le[t] < 0;
+}
+
 /* QPP between the decoders, row by row: dst row j = src row prow[j]
  * permuted (fwd), or dst row prow[j] = src row j permuted (inverse). Rows
  * of 16 bytes are shuffled inline rather than through rowperm. */
@@ -472,6 +566,7 @@ static void perm_rows(uint8_t *dst, const uint8_t *src, const uint16_t *prow, co
 static inline int8_t in8(int x) { x >>= 1; return x > 31 ? 31 : x < -31 ? -31 : x; }
 
 #define TT int16_t
+#define THARD hard_16
 #define TSAT sat16
 #define TIN(x) (x)
 #define T_MINF LTE_MINF
@@ -479,10 +574,12 @@ static inline int8_t in8(int x) { x >>= 1; return x > 31 ? 31 : x < -31 ? -31 : 
 #include "lte_turbo_drv.inc"
 #undef TT
 #undef TSAT
+#undef THARD
 #undef TIN
 #undef T_MINF
 #undef DN
 #define TT int8_t
+#define THARD hard_8
 #define TSAT sat8
 #define TIN(x) in8(x)
 #define T_MINF LTE_MINF8
@@ -490,6 +587,7 @@ static inline int8_t in8(int x) { x >>= 1; return x > 31 ? 31 : x < -31 ? -31 : 
 #include "lte_turbo_drv.inc"
 #undef TT
 #undef TSAT
+#undef THARD
 #undef TIN
 #undef T_MINF
 #undef DN
