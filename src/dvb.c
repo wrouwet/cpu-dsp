@@ -36,51 +36,6 @@ const struct dvb_code *dvb_code_find(int std, int frame, int num, int den)
     return NULL;
 }
 
-/* 8n bits, one per byte (0/1) -> n bytes MSB first; also copies the bits to
- * cp (cp may be NULL). */
-static void pack_bits(const uint8_t *in, size_t n, uint8_t *out, uint8_t *cp)
-{
-    size_t i = 0;
-#if NR5G_NEON
-    static const int8_t shv[16] = {7, 6, 5, 4, 3, 2, 1, 0, 7, 6, 5, 4, 3, 2, 1, 0};
-    const int8x16_t sh = vld1q_s8(shv);
-    for (; i + 16 <= n; i += 16) {
-        const uint8_t *p = in + 8 * i;
-        uint8x16_t v[8];
-        for (int k = 0; k < 8; k++)
-            v[k] = vld1q_u8(pv_base(p + 16 * k));          /* ldr q, not ldp q */
-        if (cp)
-            for (int k = 0; k < 8; k++)
-                vst1q_u8(cp + 8 * i + 16 * k, v[k]);
-        for (int k = 0; k < 8; k++)
-            v[k] = vshlq_u8(v[k], sh);
-        uint8x16_t b0 = vpaddq_u8(v[0], v[1]), b1 = vpaddq_u8(v[2], v[3]);
-        uint8x16_t b2 = vpaddq_u8(v[4], v[5]), b3 = vpaddq_u8(v[6], v[7]);
-        vst1q_u8(out + i, vpaddq_u8(vpaddq_u8(b0, b1), vpaddq_u8(b2, b3)));
-    }
-#elif NR5G_SSE
-    const __m128i rev = _mm_setr_epi8(7, 6, 5, 4, 3, 2, 1, 0, 15, 14, 13, 12, 11, 10, 9, 8);
-    for (; i + 8 <= n; i += 8) {
-        uint64_t w = 0;
-        for (int k = 0; k < 4; k++) {
-            __m128i v = _mm_loadu_si128((const __m128i *)(in + 8 * i + 16 * k));
-            if (cp)
-                _mm_storeu_si128((__m128i *)(cp + 8 * i + 16 * k), v);
-            v = _mm_slli_epi16(_mm_shuffle_epi8(v, rev), 7);
-            w |= (uint64_t)(uint16_t)_mm_movemask_epi8(v) << 16 * k;
-        }
-        memcpy(out + i, &w, 8);
-    }
-#endif
-    for (; i < n; i++) {
-        uint64_t w;
-        memcpy(&w, in + 8 * i, 8);
-        if (cp)
-            memcpy(cp + 8 * i, &w, 8);
-        out[i] = (uint8_t)((w * 0x8040201008040201ull) >> 56);
-    }
-}
-
 /* ---- BCH ----
  * Encoder and receiver remainder: an MSB-first LFSR on packed bits, 16
  * bits per step with two 256-entry tables (byte b times x^D and x^(D+8)
@@ -460,7 +415,8 @@ int dvb_bch_decode(const struct dvb_code *code, uint8_t *c)
 
 struct dvb_etab {
     uint16_t rs[DMAXQ + 1];                     /* row v: edges e[rs[v] .. rs[v + 1]) */
-    uint32_t e[];                               /* (g * DEB + shift / 8) << 3 | shift % 8 */
+    uint8_t empty;                              /* some row has no edge */
+    uint32_t e[];                               /* 48 v << 18 | (g DEB + shift / 8) << 3 | shift % 8 */
 };
 static struct dvb_etab *dvb_etabs[DVB_NCODES];
 
@@ -472,7 +428,7 @@ static const struct dvb_etab *dvb_etab(const struct dvb_code *code)
         return t;
     const int kb = code->K / 360, q = code->q;
     const uint32_t a0 = dvb_row_off[code->row0], a1 = dvb_row_off[code->row0 + kb];
-    t = calloc(1, sizeof *t + sizeof(uint32_t) * (a1 - a0 + 1));   /* + look-ahead pad */
+    t = calloc(1, sizeof *t + sizeof(uint32_t) * (a1 - a0 + 2));   /* + look-ahead pad */
     for (uint32_t j = a0; j < a1; j++)
         t->rs[dvb_addr[j] % q + 1]++;
     for (int v = 0; v < q; v++)
@@ -482,8 +438,10 @@ static const struct dvb_etab *dvb_etab(const struct dvb_code *code)
     for (int g = 0; g < kb; g++)
         for (uint32_t j = dvb_row_off[code->row0 + g]; j < dvb_row_off[code->row0 + g + 1]; j++) {
             int v = dvb_addr[j] % q, sh = (360 - dvb_addr[j] / q) % 360;
-            t->e[fill[v]++] = (uint32_t)(g * DEB + sh / 8) << 3 | sh % 8;
+            t->e[fill[v]++] = (uint32_t)(48 * v) << 18 | (uint32_t)(g * DEB + sh / 8) << 3 | sh % 8;
         }
+    for (int v = 0; v < q; v++)
+        t->empty |= t->rs[v] == t->rs[v + 1];
     struct dvb_etab *expect = NULL;
     if (!__atomic_compare_exchange_n(&dvb_etabs[idx], &expect, t, 0, __ATOMIC_ACQ_REL,
                                      __ATOMIC_ACQUIRE)) {
@@ -562,71 +520,17 @@ void dvb_ldpc_encode(const struct dvb_code *code, const uint8_t *info, uint8_t *
         memcpy(e + 45, v, 48);
         memcpy(e + 90, v, 16);
     }
-    /* Rows R_v, prefix Q_v. */
-#if NR5G_SIMD
-    /* One flat loop over all edges, software pipelined by hand: the loads
-     * of edge i + 1 are issued with the shift-XOR work of edge i (an
-     * in-order core cannot overlap them otherwise). e[] has a zero entry
-     * past the end for the last look-ahead. */
-    pvec q0 = PV_ZERO, q1 = PV_ZERO, q2 = PV_ZERO, a0 = PV_ZERO, a1 = PV_ZERO, a2 = PV_ZERO;
-    const int ne = et->rs[q];
-    int v = 0;
-    while (v < q && et->rs[v + 1] == 0) {       /* empty leading rows */
-        pv_st(rb + 48 * v, q0), pv_st(rb + 48 * v + 16, q1), pv_st(rb + 48 * v + 32, q2);
-        v++;
-    }
-    int rend = v < q ? et->rs[v + 1] : 0;
-#define DLOAD(x, l0, l1, l2, m0, m1, m2, k)                                                        \
-    do {                                                                                           \
-        const uint8_t *w_ = ext + ((x) >> 3), *w16_ = pv_base(w_ + 16), *w32_ = pv_base(w_ + 32);  \
-        k = pshift_of((x) & 7);                                                                    \
-        l0 = pv_ld(w_), m0 = pv_ld(w_ + 1), l1 = pv_ld(w16_), m1 = pv_ld(w16_ + 1);                \
-        l2 = pv_ld(w32_), m2 = pv_ld(w32_ + 1);                                                    \
-    } while (0)
-    pvec l0, l1, l2, m0, m1, m2;
-    struct pshift k;
-    DLOAD(et->e[0], l0, l1, l2, m0, m1, m2, k);
-    for (int i = 0; i < ne; i++) {
-        pvec n0, n1, n2, o0, o1, o2;
-        struct pshift kn;
-        DLOAD(et->e[i + 1], n0, n1, n2, o0, o1, o2, kn);
-#if NR5G_NEON
-        a0 = veorq_u8(a0, vorrq_u8(vshlq_u8(l0, k.l), vshlq_u8(m0, k.r)));
-        a1 = veorq_u8(a1, vorrq_u8(vshlq_u8(l1, k.l), vshlq_u8(m1, k.r)));
-        a2 = veorq_u8(a2, vorrq_u8(vshlq_u8(l2, k.l), vshlq_u8(m2, k.r)));
-#else
-#define DSH(l, m) _mm_or_si128(_mm_and_si128(_mm_sll_epi16(l, k.cl), k.ml),                     \
-                               _mm_and_si128(_mm_srl_epi16(m, k.cr), k.mr))
-        a0 = pv_xor(a0, DSH(l0, m0));
-        a1 = pv_xor(a1, DSH(l1, m1));
-        a2 = pv_xor(a2, DSH(l2, m2));
-#undef DSH
-#endif
-        l0 = n0, l1 = n1, l2 = n2, m0 = o0, m1 = o1, m2 = o2, k = kn;
-        if (i + 1 == rend) {
-            q0 = pv_xor(q0, a0), q1 = pv_xor(q1, a1), q2 = pv_xor(q2, a2);
-            a0 = a1 = a2 = PV_ZERO;
-            do {
-                pv_st(rb + 48 * v, q0), pv_st(rb + 48 * v + 16, q1), pv_st(rb + 48 * v + 32, q2);
-                v++;
-            } while (v < q && et->rs[v + 1] == i + 1);
-            rend = v < q ? et->rs[v + 1] : 0;
-        }
-    }
-#undef DLOAD
-#else
-    uint8_t qa[48] = {0};
-    for (int v = 0; v < q; v++) {
-        for (int i = et->rs[v]; i < et->rs[v + 1]; i++) {
-            uint32_t x = et->e[i];
-            const uint8_t *w = ext + (x >> 3);
-            int r = x & 7;
-            for (int j = 0; j < 45; j++)
-                qa[j] ^= (uint8_t)(w[j] << r | w[j + 1] >> (8 - r));
-        }
-        memcpy(rb + 48 * v, qa, 48);
-    }
-#endif
+    /* Rows R_v, prefix Q_v = R_0 ^ .. ^ R_v: a running sum over the edges in
+     * row order, stored at row v after each of its edges. */
+    pv_edges(ext, et->e, et->rs[q], rb, 3);
+    if (et->empty)
+        for (int v = 0; v < q; v++)
+            if (et->rs[v] == et->rs[v + 1]) {
+                if (v)
+                    memcpy(rb + 48 * v, rb + 48 * (v - 1), 48);
+                else
+                    memset(rb, 0, 48);
+            }
     /* sp[t] = XOR of S[t'] for t' < t, S = Q_{q-1} (exclusive bit prefix). */
     {
         const uint8_t *S = rb + 48 * (q - 1);
