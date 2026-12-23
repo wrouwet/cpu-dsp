@@ -2,6 +2,8 @@
 #include <string.h>
 #include "nr5g/nr5g.h"
 #include "nr5g/tables.h"
+#include "polar_xform.h"
+#include "polar_qn.h"
 
 static int ceil_log2(unsigned x)
 {
@@ -50,10 +52,10 @@ int nr5g_polar_setup(struct nr5g_polar *p, int K, int E, int nmax, int i_il, int
     p->N = N;
 
     /* 5.4.1.1: sub-block interleaver. */
-    for (int k = 0; k < N; k++) {
-        int i = 32 * k / N;
-        p->J[k] = nr5g_subblock_pi[i] * (N / 32) + k % (N / 32);
-    }
+    const int B = N / 32;
+    for (int i = 0; i < 32; i++)
+        for (int r = 0; r < B; r++)
+            p->J[i * B + r] = (uint16_t)(nr5g_subblock_pi[i] * B + r);
 
     /* 5.3.1.1: input interleaver. */
     if (i_il) {
@@ -81,11 +83,8 @@ int nr5g_polar_setup(struct nr5g_polar *p, int K, int E, int nmax, int i_il, int
                 ftmp[p->J[k]] = 1;
         }
     }
-    uint16_t qn[NR5G_POLAR_NMAX], info[NR5G_POLAR_NMAX];  /* ascending reliability */
-    int nq = 0;
-    for (int i = 0; i < 1024; i++)
-        if (nr5g_polar_q[i] < N)
-            qn[nq++] = nr5g_polar_q[i];
+    uint16_t info[NR5G_POLAR_NMAX];
+    const uint16_t *qn = polar_qn + polar_qn_off[n - 5];  /* ascending reliability */
     int ni = 0;
     for (int i = N - 1; i >= 0 && ni < K + n_pc; i--)
         if (!ftmp[qn[i]])
@@ -117,13 +116,25 @@ int nr5g_polar_setup(struct nr5g_polar *p, int K, int E, int nmax, int i_il, int
 void nr5g_polar_encode(const struct nr5g_polar *p, const uint8_t *c, uint8_t *f)
 {
     const int N = p->N, K = p->K, E = p->E;
-    uint8_t cc[1024], u[NR5G_POLAR_NMAX];
+    uint8_t cc[1024 + 8], u[NR5G_POLAR_NMAX];
     for (int k = 0; k < K; k++)
         cc[k] = p->i_il ? c[p->pi[k]] : c[k];
 
     /* u: info bits in index order, PC bits from the 5-bit cyclic register. */
     unsigned y = 0;
-    for (int i = 0, k = 0; i < N; i++) {
+    if (!p->n_pc && __BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__) {
+        /* kind is 0/1: 8 indices at a time, offsets from byte prefix sums. */
+        memset(cc + K, 0, 8);
+        for (int i = 0, k = 0; i < N; i += 8) {
+            uint64_t w;
+            memcpy(&w, p->kind + i, 8);
+            uint64_t ex = w * 0x0101010101010100ull;   /* exclusive prefix sums */
+            for (int j = 0; j < 8; j++)
+                u[i + j] = cc[k + (int)(ex >> (8 * j) & 0xff)] & (uint8_t)(w >> (8 * j));
+            k += (int)((w * 0x0101010101010101ull) >> 56);
+        }
+    }
+    for (int i = 0, k = 0; (p->n_pc || __BYTE_ORDER__ != __ORDER_LITTLE_ENDIAN__) && i < N; i++) {
         y = (y >> 1) | ((y & 1) << 4);
         if (p->kind[i] == 1) {
             u[i] = cc[k++];
@@ -135,28 +146,32 @@ void nr5g_polar_encode(const struct nr5g_polar *p, const uint8_t *c, uint8_t *f)
         }
     }
     /* d = u G_N */
-    for (int len = 1; len < N; len <<= 1)
-        for (int b = 0; b < N; b += 2 * len)
-            for (int j = b; j < b + len; j++)
-                u[j] ^= u[j + len];
+    encode_bytes(u, N);
 
-    uint8_t e[8192];
+    /* 5.4.1.1-2: y[k] = d[J[k]] (blocks of N/32), then bit selection. */
+    uint8_t yv[NR5G_POLAR_NMAX], e[8192];
+    const int B = N / 32;
+    for (int i = 0; i < 32; i++)
+        memcpy(yv + i * B, u + nr5g_subblock_pi[i] * B, B);
     uint8_t *out = p->i_bil ? e : f;
-    for (int k = 0; k < E; k++) {
-        int pos = p->mode == 0 ? k % N : p->mode == 1 ? k + N - E : k;
-        out[k] = u[p->J[pos]];
+    if (p->mode == 0) {
+        for (int b = 0; b < E; b += N)
+            memcpy(out + b, yv, E - b < N ? E - b : N);
+    } else {
+        memcpy(out, yv + (p->mode == 1 ? N - E : 0), E);
     }
     if (p->i_bil) {
-        /* 5.4.1.3: triangular interleaver. */
+        /* 5.4.1.3: triangular interleaver; row i of the triangle starts at
+         * i*T - i*(i-1)/2. */
         int T = 0;
         while (T * (T + 1) / 2 < E)
             T++;
-        int k = 0;
+        int rs[129], k = 0;
+        for (int i = 0, r = 0; i < T; i++, r += T - i + 1)
+            rs[i] = r;
         for (int j = 0; j < T; j++)
             for (int i = 0; i < T - j; i++) {
-                /* v[i][j] holds e[idx] where idx counts row-major over the
-                 * triangle: row i starts at i*T - i*(i-1)/2. */
-                int idx = i * T - i * (i - 1) / 2 + j;
+                int idx = rs[i] + j;
                 if (idx < E)
                     f[k++] = e[idx];
             }

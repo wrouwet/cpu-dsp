@@ -1,5 +1,6 @@
-/* One polar decode between two marker calls, for instruction-trace cost
- * models (tools/polar_a55.py). polar_trace <case 0..5> <L> */
+/* One polar decode (or, with "enc", one encode) between two marker calls,
+ * for instruction-trace cost models (tools/polar_a55.py).
+ * polar_trace <case 0..5> <L> [enc] */
 #include <stdio.h>
 #include <stdlib.h>
 #include "nr5g/nr5g.h"
@@ -16,22 +17,27 @@ int main(int argc, char **argv)
     int A = cases[c].A, E = cases[c].E, type = cases[c].type;
     static uint8_t a[1706], b[1706], f[8192];
     static int8_t llr[8192];
+    int enc = argc > 3 && argv[3][0] == 'e';
     srand(1);
     for (int k = 0; k < A; k++)
         a[k] = rand() & 1;
-    if (type == 0) nr5g_uci_polar_encode(a, A, E, f);
-    else if (type == 1) nr5g_dci_encode(a, A, 0x4321, E, f);
-    else nr5g_pbch_encode(a, f);
+    for (int it = 0; it < 1 + enc; it++) {
+        if (it) trace_begin();
+        if (type == 0) nr5g_uci_polar_encode(a, A, E, f);
+        else if (type == 1) nr5g_dci_encode(a, A, 0x4321, E, f);
+        else nr5g_pbch_encode(a, f);
+        if (it) trace_end();
+    }
     for (int i = 0; i < E; i++)
         llr[i] = (f[i] ? -12 : 12) + (rand() % 17 - 8);
     struct nr5g_polar_dec *d = nr5g_polar_dec_new(L);
     int r = 0;
     for (int it = 0; it < 2; it++) {
-        if (it) trace_begin();
+        if (it && !enc) trace_begin();
         if (type == 0) r = nr5g_uci_polar_decode(d, llr, A, E, b);
         else if (type == 1) r = nr5g_dci_decode(d, llr, A, 0x4321, E, b);
         else r = nr5g_pbch_decode(d, llr, b);
-        if (it) trace_end();
+        if (it && !enc) trace_end();
     }
     int bad = 0;
     for (int k = 0; k < A; k++)

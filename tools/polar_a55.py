@@ -10,7 +10,7 @@ function.
 
 Build: aarch64-linux-gnu-gcc -O3 -mcpu=cortex-a55 -static -Iinclude
        tools/polar_trace.c build-a64/libnr5g.a -o build-a64/polar_trace
-polar_a55.py <polar_trace binary> <case> <L> [--funcs]
+polar_a55.py <polar_trace binary> <case> <L> [enc] [--funcs] [--lines]
 """
 import collections, re, subprocess, sys, tempfile, os
 
@@ -44,11 +44,11 @@ def disasm(binary):
         ins[int(m.group(1), 16)] = txt
     return ins
 
-def trace(binary, case, L):
+def trace(binary, case, L, extra=()):
     with tempfile.TemporaryDirectory() as td:
         log = os.path.join(td, 'log')
         subprocess.run(['qemu-aarch64', '-cpu', 'cortex-a55', '-one-insn-per-tb', '-d', 'exec,nochain', '-D', log,
-                        binary, str(case), str(L)], check=True, capture_output=True)
+                        binary, str(case), str(L)] + list(extra), check=True, capture_output=True)
         pcs = []
         with open(log) as f:
             for ln in f:
@@ -74,7 +74,7 @@ def main():
     syms = symbols(binary)
     addr = {n: a for a, s, n in syms}
     ins = disasm(binary)
-    pcs = trace(binary, case, L)
+    pcs = trace(binary, case, L, ['enc'] if 'enc' in sys.argv[4:] else [])
     b = pcs.index(addr['trace_begin'])
     e = pcs.index(addr['trace_end'], b)
     seg = pcs[b + 2:e]                       # skip trace_begin's body (ret)
