@@ -131,9 +131,10 @@ timed on the same core with a local harness:
 | UCI A=100, E=300 | 6.0 µs | 14.7 µs | 48.0 µs |
 
 These cpu-fec columns predate the decoder rework of 2026-12-22 (same
-decisions, see docs/design.md); an interleaved A/B of bench_polar on one
-core of a busy test host measured it 2.9-6.0x faster at L=1 and 2.8-3.9x
-at L=8. A re-measurement on an idle host is pending.
+decisions, see docs/design.md); interleaved A/B runs of bench_polar on
+one core of a busy test host measured it about 2-6x faster depending on
+the case, at L=1 and L=8 alike. A re-measurement on an idle host is
+pending.
 
 ### Cortex-A55 (model)
 
@@ -145,8 +146,9 @@ per edge). Turbo: about 18 cycles per bit and half-iteration with int16
 (8 windows) and about 11 with int8 (16 windows; int8 shifts and the
 interleaver shuffle are single NEON instructions). Polar (CA-SCL, from
 the qemu instruction trace of one decode fed to llvm-mca, a lower bound):
-DCI A=40 E=216 about 9k cycles at L=1 and 82k at L=8, PBCH 13k and 99k
-(3.5-5.7x fewer than before the decoder rework; table in docs/design.md).
+DCI A=40 E=216 about 9k cycles at L=1 and 82k at L=8, PBCH 13k and 98k
+(3.4-5.7x fewer than before the rework; encoding 3-6x fewer; tables in
+docs/design.md).
 
 Estimated LDPC throughput, one core at 1.8 GHz, from those row costs plus
 about 15% for the syndrome check and column bookkeeping:

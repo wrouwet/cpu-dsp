@@ -186,12 +186,25 @@ Cycles per block, original decoder (5f0ee7b) -> now:
 
 | Case | L=1 | L=2 | L=4 | L=8 |
 |---|---|---|---|---|
-| PBCH (K=56, N=512) | 73.6k -> 12.9k | 104k -> 36.3k | 175k -> 57.1k | 336k -> 98.6k |
-| DCI A=40, E=216 (N=256) | 35.3k -> 9.0k | 61.5k -> 27.6k | 129k -> 45.2k | 291k -> 82.0k |
+| PBCH (K=56, N=512) | 73.6k -> 12.9k | 104k -> 36.1k | 175k -> 56.8k | 336k -> 98.3k |
+| DCI A=40, E=216 (N=256) | 35.3k -> 9.0k | 61.5k -> 27.4k | 129k -> 45.0k | 291k -> 81.8k |
 | DCI A=60, E=864 (N=512) | 83.7k -> 15.5k | | | 468k -> 134k |
-| UCI A=20, E=100 (PC bits) | 22.1k -> 7.4k | | | 140k -> 43.3k |
+| UCI A=20, E=100 (PC bits) | 22.1k -> 7.4k | | | 140k -> 43.2k |
 | UCI A=100, E=300 | 67.0k -> 19.5k | | | 466k -> 135k |
-| UCI A=500, E=1200 (2 x N=1024) | 265k -> 76.3k | | | 1801k -> 533k |
+| UCI A=500, E=1200 (2 x N=1024) | 265k -> 76.2k | | | 1801k -> 532k |
+
+Those decodes reuse the cached construction. When the code changes
+(blind decoding over sizes) the construction and op list are rebuilt:
+DCI A=40 E=216 57k -> 25k cycles at L=1 and 313k -> 95k at L=8, UCI A=100
+E=300 95k -> 44k and 493k -> 154k. The op list is built from frozen and
+information bit masks, typing only visited nodes by popcounts over their
+range (same types as the bottom-up rules; checked on 9744 codes).
+
+Encoding (construction included, as the encoders run it on every call;
+info set from per-N reliability sequences in src/polar_qn.h, SIMD x G_N,
+block-copy rate matching): PBCH 78.1k -> 12.8k, DCI A=40 E=216 40.8k ->
+10.8k, DCI A=60 E=864 79.4k -> 14.2k, UCI A=20 E=100 27.0k -> 8.1k, UCI
+A=100 E=300 68.7k -> 18.7k, UCI A=500 E=1200 209k -> 56.9k.
 
 Kernel costs (llvm-mca, A55, one call): f 8 lanes 16 cycles, g 8 lanes 20,
 combine 16 bytes 5, hard decisions 16 lanes 13, least-reliable search 16
