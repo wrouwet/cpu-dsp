@@ -92,6 +92,67 @@ static inline uint32_t fill_hi(const struct nr5g_ldpc_seg *s) { return s->K - 2 
         }                                                                      \
     } while (0)
 
+static inline int8_t sat_add8(int8_t a, int8_t b)
+{
+    int v = a + b;
+    return v > 127 ? 127 : v < -127 ? -127 : v;
+}
+
+/* e'[i*R + j] (bit selection order) is e[j*Qm + i]. Runs of e' are cut at
+ * multiples of R; within a piece i is fixed and e is strided by Qm. */
+static void scatter(uint8_t *e, const uint8_t *in, uint32_t k, uint32_t len, uint32_t R, uint32_t Qm)
+{
+    uint32_t i = k / R, j = k - i * R;
+    while (len) {
+        uint32_t n = R - j < len ? R - j : len;
+        uint8_t *o = e + (size_t)j * Qm + i;
+        for (uint32_t m = 0; m < n; m++)
+            o[(size_t)m * Qm] = in[m];
+        in += n;
+        len -= n;
+        i++;
+        j = 0;
+    }
+}
+
+static void gather_add(int8_t *o, const int8_t *e, uint32_t k, uint32_t len, uint32_t R, uint32_t Qm)
+{
+    uint32_t i = k / R, j = k - i * R;
+    while (len) {
+        uint32_t n = R - j < len ? R - j : len;
+        const int8_t *in = e + (size_t)j * Qm + i;
+        uint32_t m = 0;
+#if NR5G_NEON
+        /* De-interleaving loads; a group of 16 reads up to Qm - 1 bytes past
+         * its last element, so stop one group early unless rows follow. */
+        for (; m + 16 < n || (m + 16 == n && j + n < R); m += 16) {
+            const int8_t *q = in + (size_t)m * Qm;
+            int8x16_t v;
+            if (Qm == 2) {
+                v = vld2q_s8(q).val[0];
+            } else if (Qm == 4) {
+                v = vld4q_s8(q).val[0];
+            } else if (Qm == 6) {
+                v = vuzp1q_s8(vreinterpretq_s8_s16(vld3q_s16((const int16_t *)q).val[0]),
+                              vreinterpretq_s8_s16(vld3q_s16((const int16_t *)(q + 48)).val[0]));
+            } else if (Qm == 8) {
+                v = vuzp1q_s8(vreinterpretq_s8_s16(vld4q_s16((const int16_t *)q).val[0]),
+                              vreinterpretq_s8_s16(vld4q_s16((const int16_t *)(q + 64)).val[0]));
+            } else {
+                break;
+            }
+            vst1q_s8(o + m, vmaxq_s8(vqaddq_s8(vld1q_s8(o + m), v), vdupq_n_s8(-127)));
+        }
+#endif
+        for (; m < n; m++)
+            o[m] = sat_add8(o[m], in[(size_t)m * Qm]);
+        o += n;
+        len -= n;
+        i++;
+        j = 0;
+    }
+}
+
 void nr5g_ldpc_rate_match(const struct nr5g_ldpc_seg *s, const struct nr5g_ldpc_rm *rm,
                           const uint8_t *d, uint8_t *e)
 {
@@ -100,19 +161,7 @@ void nr5g_ldpc_rate_match(const struct nr5g_ldpc_seg *s, const struct nr5g_ldpc_
         FOR_EACH_RUN(s, rm, { memcpy(e + RUN_K, d + RUN_POS, RUN_LEN); });
         return;
     }
-    /* e'[i*R + j] (bit selection order) goes to e[j*Qm + i]. */
-    FOR_EACH_RUN(s, rm, {
-        for (uint32_t t = 0; t < RUN_LEN; t++) {
-            uint32_t k = RUN_K + t;
-            e[(k % R) * Qm + k / R] = d[RUN_POS + t];
-        }
-    });
-}
-
-static inline int8_t sat_add8(int8_t a, int8_t b)
-{
-    int v = a + b;
-    return v > 127 ? 127 : v < -127 ? -127 : v;
+    FOR_EACH_RUN(s, rm, { scatter(e, d + RUN_POS, RUN_K, RUN_LEN, R, Qm); });
 }
 
 void nr5g_ldpc_rate_recover(const struct nr5g_ldpc_seg *s, const struct nr5g_ldpc_rm *rm,
@@ -132,12 +181,7 @@ void nr5g_ldpc_rate_recover(const struct nr5g_ldpc_seg *s, const struct nr5g_ldp
                 w[RUN_POS + t] = sat_add8(w[RUN_POS + t], e[RUN_K + t]);
         });
     } else {
-        FOR_EACH_RUN(s, rm, {
-            for (uint32_t t = 0; t < RUN_LEN; t++) {
-                uint32_t k = RUN_K + t;
-                w[RUN_POS + t] = sat_add8(w[RUN_POS + t], e[(k % R) * Qm + k / R]);
-            }
-        });
+        FOR_EACH_RUN(s, rm, { gather_add(w + RUN_POS, e, RUN_K, RUN_LEN, R, Qm); });
     }
     memset(w + fill_lo(s), 127, fill_hi(s) - fill_lo(s));
 }
