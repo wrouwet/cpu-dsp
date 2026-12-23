@@ -55,6 +55,8 @@ target_include_directories(bler_ldpc PRIVATE src)
 
 add_executable(bench_dvb bench/bench_dvb.c)
 target_link_libraries(bench_dvb nr5g m)
+add_executable(bench_dvb_enc bench/bench_dvb_enc.c)
+target_link_libraries(bench_dvb_enc nr5g)
 add_executable(bench_turbo bench/bench_turbo.c)
 target_link_libraries(bench_turbo nr5g m)
 add_executable(bench_polar bench/bench_polar.c)
