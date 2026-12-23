@@ -443,6 +443,7 @@ typedef void (*rowperm_fn)(void *, const void *, const uint8_t *, int);
 
 static inline int16_t sat16(int x) { return x > 32767 ? 32767 : x < -32768 ? -32768 : x; }
 static inline int8_t sat8(int x) { return x > 127 ? 127 : x < -128 ? -128 : x; }
+static inline int8_t in8(int x) { x >>= 1; return x > 31 ? 31 : x < -31 ? -31 : x; }
 
 /* Hard decisions c[nat[t]] = (Ls + La + Le)[t] < 0. nat maps the
  * window-transposed index t = j W + w to bit w M + j, so a block of 8
@@ -538,6 +539,60 @@ static void hard_8(uint8_t *c, const int8_t *ls, const int8_t *la, const int8_t 
         c[nat[t]] = ls[t] + la[t] + le[t] < 0;
 }
 
+/* Channel values into the window-transposed layout: o[j W + w] =
+ * TIN(in[nat[j W + w]]) = TIN(in[w M + j]), by 8 x 8 transposes on NEON. */
+static void load_16(int16_t *o, const int8_t *in, int K, int W, const uint16_t *nat, int fast)
+{
+    int t = 0;
+#if NR5G_NEON
+    if (fast && W == 8) {
+        const int M = K / 8;
+        for (int j0 = 0; j0 + 8 <= M; j0 += 8) {
+            uint8x8_t r[8], c[8];
+            for (int w = 0; w < 8; w++)
+                r[w] = vld1_u8((const uint8_t *)in + w * M + j0);
+            transpose8(r, c);
+            for (int k = 0; k < 8; k++)
+                vst1q_s16(o + (j0 + k) * 8, vmovl_s8(vreinterpret_s8_u8(c[k])));
+        }
+        t = M / 8 * 64;
+    }
+#endif
+    (void)W;
+    (void)fast;
+    for (; t < K; t++)
+        o[t] = in[nat[t]];
+}
+
+static void load_8(int8_t *o, const int8_t *in, int K, int W, const uint16_t *nat, int fast)
+{
+    int t = 0;
+#if NR5G_NEON
+    if (fast && W == 16) {
+        const int M = K / 16;
+        for (int j0 = 0; j0 + 16 <= M; j0 += 16)
+            for (int h = 0; h < 2; h++) {
+                uint8x8_t r[8], c[2][8];
+                for (int g = 0; g < 2; g++) {
+                    for (int w = 0; w < 8; w++)
+                        r[w] = vld1_u8((const uint8_t *)in + (8 * g + w) * M + j0 + 8 * h);
+                    transpose8(r, c[g]);
+                }
+                for (int k = 0; k < 8; k++) {
+                    int8x16_t v = vreinterpretq_s8_u8(vcombine_u8(c[0][k], c[1][k]));
+                    v = vmaxq_s8(vminq_s8(vshrq_n_s8(v, 1), vdupq_n_s8(31)), vdupq_n_s8(-31));
+                    vst1q_s8(o + (j0 + 8 * h + k) * 16, v);
+                }
+            }
+        t = M / 16 * 256;
+    }
+#endif
+    (void)W;
+    (void)fast;
+    for (; t < K; t++)
+        o[t] = in8(in[nat[t]]);
+}
+
 /* QPP between the decoders, row by row: dst row j = src row prow[j]
  * permuted (fwd), or dst row prow[j] = src row j permuted (inverse). Rows
  * of 16 bytes are shuffled inline rather than through rowperm. */
@@ -563,10 +618,10 @@ static void perm_rows(uint8_t *dst, const uint8_t *src, const uint16_t *prow, co
         rowperm(dst + (size_t)(inv ? prow[j] : j) * rb, src + (size_t)(inv ? j : prow[j]) * rb,
                 idx + (size_t)j * rb, rb);
 }
-static inline int8_t in8(int x) { x >>= 1; return x > 31 ? 31 : x < -31 ? -31 : x; }
 
 #define TT int16_t
 #define THARD hard_16
+#define TLOAD load_16
 #define TSAT sat16
 #define TIN(x) (x)
 #define T_MINF LTE_MINF
@@ -575,11 +630,13 @@ static inline int8_t in8(int x) { x >>= 1; return x > 31 ? 31 : x < -31 ? -31 : 
 #undef TT
 #undef TSAT
 #undef THARD
+#undef TLOAD
 #undef TIN
 #undef T_MINF
 #undef DN
 #define TT int8_t
 #define THARD hard_8
+#define TLOAD load_8
 #define TSAT sat8
 #define TIN(x) in8(x)
 #define T_MINF LTE_MINF8
@@ -588,6 +645,7 @@ static inline int8_t in8(int x) { x >>= 1; return x > 31 ? 31 : x < -31 ? -31 : 
 #undef TT
 #undef TSAT
 #undef THARD
+#undef TLOAD
 #undef TIN
 #undef T_MINF
 #undef DN
