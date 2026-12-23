@@ -3,11 +3,13 @@
 LTE turbo SISO (lte_turbo_kernel.inc) for int16 x 8 and int8 x 16 windows as
 AArch64 assembly scheduled for the Cortex-A55 (tools/a55sched.py).
 
-  void lte_a55_fw<b>(const T *A, const T *B, long M, T st[8][TW], T *alpha);
+  void lte_a55_fw<b>(const T *L, const T *La, const T *B, long M, T st[8][TW],
+                     T *alpha);
       alpha recursion over steps 0..M-1; st holds the 8 state vectors (in
       and out); step j's states are stored at alpha + (8 j + s) TW.
-  void lte_a55_bw<b>(const T *A, const T *B, long M, T st[8][TW],
+  void lte_a55_bw<b>(const T *L, const T *La, const T *B, long M, T st[8][TW],
                      const T *alpha, T *Le, const T k[3][TW]);
+      A = sat(L + La) is formed on the fly.
       beta recursion and extrinsic output over steps M-1..0; alpha + 8 j TW
       holds the states before step j; k = {T_MINV, -T_LE, T_LE}.
 
@@ -53,6 +55,14 @@ class Gen:
             f = '%s\t{d0}.%s, {s0}.%s, {s1}.%s' % (mn, E, E, E)
         return b.add(Op(mn, f, [d], list(srcs)))
 
+    def ldx(s, b, u, off, prev):
+        """x = sat(L + La) of step u at byte offset off; loads after op prev."""
+        for d, p in (('xl%d' % u, 'L'), ('xa%d' % u, 'La')):
+            o = s.ld(b, d, p, off)
+            if prev is not None:
+                o.after.add(prev)
+        s.v(b, 'sqadd', 'x%d' % u, 'xl%d' % u, 'xa%d' % u)
+
     def ld(s, b, d, ptr, off):
         return b.add(Op('ldr', 'ldr\tq{d0n}, [{s0}, #%d]' % off, [d], [ptr], lat=3, ld=1))
 
@@ -92,10 +102,9 @@ class Gen:
         cur = ['S%d' % k for k in range(8)]
         prev = None
         for u in range(U):
-            lx = s.ld(b, 'x%d' % u, 'A', 16 * u)
+            s.ldx(b, u, 16 * u, prev)
             ly = s.ld(b, 'y%d' % u, 'B', 16 * u)
             if prev is not None:             # bound the loads in flight
-                lx.after.add(prev)
                 ly.after.add(prev)
             prev = len(b.ops)
             g0, g1 = 'g0_%d' % u, 'g1_%d' % u
@@ -120,7 +129,7 @@ class Gen:
                 s.st(b, nl[k], 'al', (8 * u + k) * 16)
             cur = nl
         s.rename(b, cur)
-        s.ptr_steps(b, (('A', 16 * U), ('B', 16 * U), ('al', 128 * U)))
+        s.ptr_steps(b, (('L', 16 * U), ('La', 16 * U), ('B', 16 * U), ('al', 128 * U)))
         return b
 
     def bw_block(s, U, normed, last_norm_only, W=3):
@@ -131,10 +140,9 @@ class Gen:
         nbop = []
         for u in range(U):
             r = U - 1 - u                    # row within the block
-            lx = s.ld(b, 'x%d' % u, 'A', 16 * r)
+            s.ldx(b, u, 16 * r, prev)
             ly = s.ld(b, 'y%d' % u, 'B', 16 * r)
             if prev is not None:             # bound the loads in flight
-                lx.after.add(prev)
                 ly.after.add(prev)
             g0, g1 = 'g0_%d' % u, 'g1_%d' % u
             s.v(b, 'sqadd', g0, 'x%d' % u, 'y%d' % u)
@@ -152,9 +160,14 @@ class Gen:
                 s.ld(b, a, 'al', (8 * r + S) * 16).after.add(len(b.ops) - 2)
                 s.v(b, 'sqadd', 'q0_%d_%d' % (u, S), a, c0)
                 s.v(b, 'sqadd', 'q1_%d_%d' % (u, S), a, c1)
-                s.v(b, 'smax', 'm0_%d_%d' % (u, S), m0, 'q0_%d_%d' % (u, S))
-                s.v(b, 'smax', 'm1_%d_%d' % (u, S), m1, 'q1_%d_%d' % (u, S))
-                m0, m1 = 'm0_%d_%d' % (u, S), 'm1_%d_%d' % (u, S)
+                if s.narrow and i == 0:
+                    # int8: max(T_MINV, t) differs from t only for t = -128,
+                    # and -128 >> 1 = -127 >> 1, so the extrinsic is the same
+                    m0, m1 = 'q0_%d_%d' % (u, S), 'q1_%d_%d' % (u, S)
+                else:
+                    s.v(b, 'smax', 'm0_%d_%d' % (u, S), m0, 'q0_%d_%d' % (u, S))
+                    s.v(b, 'smax', 'm1_%d_%d' % (u, S), m1, 'q1_%d_%d' % (u, S))
+                    m0, m1 = 'm0_%d_%d' % (u, S), 'm1_%d_%d' % (u, S)
                 nb[S] = 'nb%d_%d' % (u, S)
                 nbop.append(len(b.ops))
                 s.v(b, 'smax', nb[S], c0, c1)
@@ -178,7 +191,8 @@ class Gen:
             s.st(b, 'l5_%d' % u, 'le', 16 * r)
             cur = nl
         s.rename(b, cur)
-        s.ptr_steps(b, (('A', -16 * U), ('B', -16 * U), ('al', -128 * U), ('le', -16 * U)))
+        s.ptr_steps(b, (('L', -16 * U), ('La', -16 * U), ('B', -16 * U), ('al', -128 * U),
+                        ('le', -16 * U)))
         return b
 
     def rename(s, b, cur):
@@ -238,7 +252,7 @@ def gen(bits, kind):
     g = Gen(bits)
     rng = random.Random(bits * 10 + (kind == 'bw'))
     fixed = {'S%d' % k: 'v%d' % k for k in range(8)}
-    fixed.update({'A': 'x0', 'B': 'x1', 'n': 'x9', 'nzcv': 'nzcv', 'al': 'x4', 'le': 'x5'})
+    fixed.update({'L': 'x0', 'La': 'x1', 'B': 'x2', 'n': 'x9', 'nzcv': 'nzcv', 'al': 'x5', 'le': 'x6'})
     nv = 8
     if kind == 'bw':
         fixed.update({'MINV': 'v8', 'LEN': 'v9', 'LEP': 'v10'})
@@ -281,30 +295,32 @@ def gen(bits, kind):
          '%s:\t// %.1f cycles per step (model), %d-step body' % (name, c / U, U)]
     L += ['\tstp\td8, d9, [sp, #-64]!', '\tstp\td10, d11, [sp, #16]',
           '\tstp\td12, d13, [sp, #32]', '\tstp\td14, d15, [sp, #48]']
-    L += ['\tldp\tq0, q1, [x3]', '\tldp\tq2, q3, [x3, #32]', '\tldp\tq4, q5, [x3, #64]',
-          '\tldp\tq6, q7, [x3, #96]']
+    L += ['\tldp\tq0, q1, [x4]', '\tldp\tq2, q3, [x4, #32]', '\tldp\tq4, q5, [x4, #64]',
+          '\tldp\tq6, q7, [x4, #96]']
     if kind == 'bw':
-        L += ['\tldp\tq8, q9, [x6]', '\tldr\tq10, [x6, #32]']
+        L += ['\tldp\tq8, q9, [x7]', '\tldr\tq10, [x7, #32]']
         # pointers to the lowest step of the first U-step block (row M - U)
-        L += ['\tsub\tx10, x2, #%d' % U, '\tadd\tx0, x0, x10, lsl #4', '\tadd\tx1, x1, x10, lsl #4',
-              '\tadd\tx5, x5, x10, lsl #4', '\tadd\tx4, x4, x10, lsl #7']
+        L += ['\tsub\tx10, x3, #%d' % U, '\tadd\tx0, x0, x10, lsl #4', '\tadd\tx1, x1, x10, lsl #4',
+              '\tadd\tx2, x2, x10, lsl #4', '\tadd\tx6, x6, x10, lsl #4',
+              '\tadd\tx5, x5, x10, lsl #7']
     if U == 1:
-        L += ['\tmov\tx9, x2', '1:']
+        L += ['\tmov\tx9, x3', '1:']
         L += [fmtx(o, reg, '1b') for o, reg, _ in out]
         L += ['\tb\t4f', '2:']
     else:
-        L += ['\tlsr\tx9, x2, #%d' % {2: 1, 4: 2, 8: 3}[U], '\tcbz\tx9, 2f', '1:']
+        L += ['\tlsr\tx9, x3, #%d' % {2: 1, 4: 2, 8: 3}[U], '\tcbz\tx9, 2f', '1:']
         L += [fmtx(o, reg, '1b') for o, reg, _ in out]
-        L += ['2:', '\tands\tx9, x2, #%d' % (U - 1), '\tb.eq\t4f']
+        L += ['2:', '\tands\tx9, x3, #%d' % (U - 1), '\tb.eq\t4f']
     if kind == 'bw':
         # one-step blocks: the pointers move from row M - U - ... to the row
         # of the next step
         L += ['\tadd\tx0, x0, #%d' % (16 * (U - 1)), '\tadd\tx1, x1, #%d' % (16 * (U - 1)),
-              '\tadd\tx5, x5, #%d' % (16 * (U - 1)), '\tadd\tx4, x4, #%d' % (128 * (U - 1))]
+              '\tadd\tx2, x2, #%d' % (16 * (U - 1)), '\tadd\tx6, x6, #%d' % (16 * (U - 1)),
+              '\tadd\tx5, x5, #%d' % (128 * (U - 1))]
     L += ['3:']
     L += [fmtx(o, reg, '3b') for o, reg, _ in tout]
-    L += ['4:', '\tstp\tq0, q1, [x3]', '\tstp\tq2, q3, [x3, #32]', '\tstp\tq4, q5, [x3, #64]',
-          '\tstp\tq6, q7, [x3, #96]']
+    L += ['4:', '\tstp\tq0, q1, [x4]', '\tstp\tq2, q3, [x4, #32]', '\tstp\tq4, q5, [x4, #64]',
+          '\tstp\tq6, q7, [x4, #96]']
     L += ['\tldp\td10, d11, [sp, #16]', '\tldp\td12, d13, [sp, #32]', '\tldp\td14, d15, [sp, #48]',
           '\tldp\td8, d9, [sp], #64', '\tret', '\t.size\t%s, .-%s' % (name, name)]
     return L, c / U, tc

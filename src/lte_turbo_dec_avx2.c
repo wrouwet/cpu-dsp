@@ -21,8 +21,8 @@
 #define t_sra2(a) _mm256_srai_epi16(a, 2)
 #define TN(x) x##_v16_impl
 #include "lte_turbo_kernel.inc"
-void lte_siso_v16(const int16_t *A, const int16_t *B, int M, int16_t *ai, int16_t *bi,
-                  int16_t *al, int16_t *Le) { siso_v16_impl(A, B, M, ai, bi, al, Le); }
+void lte_siso_v16(const int16_t *L, const int16_t *La, const int16_t *B, int M, int16_t *ai,
+                  int16_t *bi, int16_t *al, int16_t *Le) { siso_v16_impl(L, La, B, M, ai, bi, al, Le); }
 #undef TW
 #undef TT
 #undef T_MINV
@@ -60,8 +60,8 @@ static inline __m256i avx_sra8(__m256i a, int n)
 #define t_sra2(a) avx_sra8(a, 2)
 #define TN(x) x##_v8x32_impl
 #include "lte_turbo_kernel.inc"
-void lte_siso8_v32(const int8_t *A, const int8_t *B, int M, int8_t *ai, int8_t *bi,
-                   int8_t *al, int8_t *Le) { siso_v8x32_impl(A, B, M, ai, bi, al, Le); }
+void lte_siso8_v32(const int8_t *L, const int8_t *La, const int8_t *B, int M, int8_t *ai,
+                   int8_t *bi, int8_t *al, int8_t *Le) { siso_v8x32_impl(L, La, B, M, ai, bi, al, Le); }
 
 /* 32-byte shuffle across both 128-bit halves: pick from the low or high
  * half by bit 4 of the index. */
