@@ -627,10 +627,11 @@ static inline void merge44(int32x4_t x, int32x4_t y, int32x4_t *lo, int32x4_t *h
     *hi = vzip2q_s32(a, b);
 }
 
-/* keep[j] = key[j] is among the 8 smallest of 16 distinct keys: sort
- * columns, transpose, merge rows to two sorted 8s A and B; the 8 smallest
- * are min(A[i], B[7-i]) (bitonic split), the threshold their maximum. */
-static void keep8(const int32_t *cand, uint8_t *keep)
+/* keep[j] = key[j] is among the L (4 or 8) smallest of 16 distinct keys:
+ * sort columns, transpose, merge rows to two sorted 8s A and B; the L
+ * smallest are min(A[i], B[L-1-i]) (bitonic split), the threshold their
+ * maximum. */
+static void keep8(const int32_t *cand, uint8_t *keep, int L)
 {
     static const int32_t ix[16] = {0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15};
     int32x4_t k0 = vsliq_n_s32(vld1q_s32(ix), vld1q_s32(cand), 6);
@@ -651,7 +652,8 @@ static void keep8(const int32_t *cand, uint8_t *keep)
     int32x4_t alo, ahi, blo, bhi;
     merge44(r0, r1, &alo, &ahi);
     merge44(r2, r3, &blo, &bhi);
-    int32x4_t m = vmaxq_s32(vminq_s32(alo, rev4(bhi)), vminq_s32(ahi, rev4(blo)));
+    int32x4_t m = L == 8 ? vmaxq_s32(vminq_s32(alo, rev4(bhi)), vminq_s32(ahi, rev4(blo)))
+                         : vminq_s32(alo, rev4(blo));
     int32x4_t thr = vdupq_n_s32(vmaxvq_s32(m));
     uint16x8_t c01 = vcombine_u16(vmovn_u32(vcleq_s32(k0, thr)), vmovn_u32(vcleq_s32(k1, thr)));
     uint16x8_t c23 = vcombine_u16(vmovn_u32(vcleq_s32(k2, thr)), vmovn_u32(vcleq_s32(k3, thr)));
@@ -678,7 +680,7 @@ static inline void merge44(__m128i x, __m128i y, __m128i *lo, __m128i *hi)
     *hi = _mm_unpackhi_epi32(a, b);
 }
 
-static void keep8(const int32_t *cand, uint8_t *keep)
+static void keep8(const int32_t *cand, uint8_t *keep, int L)
 {
 #define KEY(j) _mm_or_si128(_mm_slli_epi32(_mm_loadu_si128((const __m128i *)(cand + j)), 6), \
                             _mm_setr_epi32(j, j + 1, j + 2, j + 3))
@@ -697,8 +699,9 @@ static void keep8(const int32_t *cand, uint8_t *keep)
     __m128i alo, ahi, blo, bhi;
     merge44(r0, r1, &alo, &ahi);
     merge44(r2, r3, &blo, &bhi);
-    __m128i m = _mm_max_epi32(_mm_min_epi32(alo, _mm_shuffle_epi32(bhi, 0x1b)),
-                              _mm_min_epi32(ahi, _mm_shuffle_epi32(blo, 0x1b)));
+    __m128i m = L == 8 ? _mm_max_epi32(_mm_min_epi32(alo, _mm_shuffle_epi32(bhi, 0x1b)),
+                                       _mm_min_epi32(ahi, _mm_shuffle_epi32(blo, 0x1b)))
+                       : _mm_min_epi32(alo, _mm_shuffle_epi32(blo, 0x1b));
     m = _mm_max_epi32(m, _mm_shuffle_epi32(m, 0x4e));
     m = _mm_max_epi32(m, _mm_shuffle_epi32(m, 0xb1));
     __m128i g = _mm_packs_epi16(_mm_packs_epi32(_mm_cmpgt_epi32(k0, m), _mm_cmpgt_epi32(k1, m)),
@@ -718,11 +721,23 @@ static void select_keep(int32_t *cand, int nc, int L, uint8_t *keep)
             keep[j] = 1;
         return;
     }
+    if (L == 2) {                        /* nc is 3 or 4: ranks by compares */
+        int32_t k[4];
+        for (int j = 0; j < 4; j++)
+            k[j] = j < nc ? cand[j] << 6 | j : INT32_MAX;
+        int c01 = k[1] < k[0], c02 = k[2] < k[0], c03 = k[3] < k[0];
+        int c12 = k[2] < k[1], c13 = k[3] < k[1], c23 = k[3] < k[2];
+        keep[0] = c01 + c02 + c03 < 2;
+        keep[1] = 1 - c01 + c12 + c13 < 2;
+        keep[2] = 2 - c02 - c12 + c23 < 2;
+        keep[3] = 3 - c03 - c13 - c23 < 2;
+        return;
+    }
 #if NR5G_SIMD
-    if (L == 8) {
+    if (L == 8 || L == 4) {
         for (int j = nc; j < 16; j++)    /* cand has room for 2 * LMAX */
             cand[j] = (1 << 25) - 1;
-        keep8(cand, keep);
+        keep8(cand, keep, L);
         return;
     }
 #endif
@@ -976,14 +991,23 @@ static void order_small(const int16_t *al, int m, uint8_t *idx, int32_t *dl)
     int32_t k[4];
     for (int j = 0; j < m; j++)
         k[j] = absv(al[j]) << 10 | j;
+    if (m == 4) {                        /* ranks from 6 independent compares */
+        int c01 = k[1] < k[0], c02 = k[2] < k[0], c03 = k[3] < k[0];
+        int c12 = k[2] < k[1], c13 = k[3] < k[1], c23 = k[3] < k[2];
+        int r0 = c01 + c02 + c03, r1 = 1 - c01 + c12 + c13;
+        int r2 = 2 - c02 - c12 + c23, r3 = 3 - c03 - c13 - c23;
+        idx[r0] = 0;
+        idx[r1] = 1;
+        idx[r2] = 2;
+        idx[r3] = 3;
+        dl[r0] = k[0] >> 10;
+        dl[r1] = k[1] >> 10;
+        dl[r2] = k[2] >> 10;
+        dl[r3] = k[3] >> 10;
+        return;
+    }
 #define CX(i, j) do { int32_t lo = k[i] < k[j] ? k[i] : k[j]; k[j] ^= k[i] ^ lo; k[i] = lo; } while (0)
-    if (m == 4) {
-        CX(0, 1);
-        CX(2, 3);
-        CX(0, 2);
-        CX(1, 3);
-        CX(1, 2);
-    } else if (m == 2) {
+    if (m == 2) {
         CX(0, 1);
     }
 #undef CX
@@ -1012,42 +1036,49 @@ static void flips(struct nr5g_polar_dec *d, const struct op *o, int t0, int T, s
                   const uint32_t *mask0, const int32_t *sgn0)
 {
     const int s = o->s, m = 1 << s, na = d->nact, L = d->L;
-    struct vpath { int32_t pm, sgn; uint32_t mask; int32_t o; } vb[2][LMAX], *vp = vb[0];
-    int nv = na;
-    for (int a = 0; a < na; a++)
+    struct vpath { int32_t pm, sgn; uint32_t mask; int32_t o; } vb[2][LMAX + 1], *vp = vb[0];
+    int nv = na, minnf = 99;
+    int32_t maxpm = -1;
+    for (int a = 0; a < na; a++) {
         vp[a] = (struct vpath){d->pm[d->act[a]], sgn0[a], mask0[a], a};
+        maxpm = vp[a].pm > maxpm ? vp[a].pm : maxpm;
+        minnf = fs->nf[a] < minnf ? fs->nf[a] : minnf;
+    }
     for (int t = t0, cur = 0; t < T; t++) {
         /* With a full list a flip above every unflipped metric is rejected
          * for sure; a lower bound (the last position found) is enough to
          * skip finding its position, and a round without a possible flip
          * ends the node (later candidates are never smaller). */
-        const int full = nv == L;
-        int32_t maxpm = INT32_MAX;
-        if (full) {
-            maxpm = vp[0].pm;
-            for (int v = 1; v < nv; v++)
-                maxpm = vp[v].pm > maxpm ? vp[v].pm : maxpm;
-        }
+        const int32_t lim = nv == L ? maxpm : INT32_MAX;
         int32_t cand[2 * LMAX];
         int live = 0;
-        for (int v = 0; v < nv; v++) {
-            int a = vp[v].o;
-            int32_t base = vp[v].pm + vp[v].sgn, c1;
-            cand[2 * v] = vp[v].pm;
-            if (fs->nf[a] <= t) {
-                int32_t lb = fs->nf[a] ? fs->dl[a][fs->nf[a] - 1] : 0;
-                if (base + lb > maxpm) {
-                    cand[2 * v + 1] = (1 << 25) - 1;
-                    continue;
-                }
-                while (fs->nf[a] <= t) {
-                    fs->idx[a][fs->nf[a]] = (uint8_t)next_least(fs->al[a], m, &fs->last[a]);
-                    fs->dl[a][fs->nf[a]++] = fs->last[a] >> 10;
-                }
+        if (minnf > t) {                 /* all positions known */
+            for (int v = 0; v < nv; v++) {
+                int32_t c1 = vp[v].pm + vp[v].sgn + fs->dl[vp[v].o][t];
+                cand[2 * v] = vp[v].pm;
+                cand[2 * v + 1] = c1;
+                live |= c1 <= lim;
             }
-            c1 = base + fs->dl[a][t];
-            live |= c1 <= maxpm;
-            cand[2 * v + 1] = c1;
+        } else {
+            for (int v = 0; v < nv; v++) {
+                int a = vp[v].o;
+                int32_t base = vp[v].pm + vp[v].sgn, c1;
+                cand[2 * v] = vp[v].pm;
+                if (fs->nf[a] <= t) {
+                    int32_t lb = fs->nf[a] ? fs->dl[a][fs->nf[a] - 1] : 0;
+                    if (base + lb > lim) {
+                        cand[2 * v + 1] = (1 << 25) - 1;
+                        continue;
+                    }
+                    while (fs->nf[a] <= t) {
+                        fs->idx[a][fs->nf[a]] = (uint8_t)next_least(fs->al[a], m, &fs->last[a]);
+                        fs->dl[a][fs->nf[a]++] = fs->last[a] >> 10;
+                    }
+                }
+                c1 = base + fs->dl[a][t];
+                live |= c1 <= lim;
+                cand[2 * v + 1] = c1;
+            }
         }
         if (!live)
             break;
@@ -1056,12 +1087,16 @@ static void flips(struct nr5g_polar_dec *d, const struct op *o, int t0, int T, s
         struct vpath *v2 = vb[cur ^ 1];
         int n2 = 0, flipped = 0;
         const uint32_t fl = 1u << t | (t0 ? 1u : 0u);
+        maxpm = -1;
         for (int v = 0; v < nv; v++) {
-            if (keep[2 * v])
+            if (keep[2 * v]) {
                 v2[n2++] = vp[v];
+                maxpm = vp[v].pm > maxpm ? vp[v].pm : maxpm;
+            }
             if (keep[2 * v + 1]) {
-                v2[n2] = (struct vpath){cand[2 * v + 1], -vp[v].sgn, vp[v].mask ^ fl, vp[v].o};
-                n2++;
+                int32_t c1 = cand[2 * v + 1];
+                v2[n2++] = (struct vpath){c1, -vp[v].sgn, vp[v].mask ^ fl, vp[v].o};
+                maxpm = c1 > maxpm ? c1 : maxpm;
                 flipped = 1;
             }
         }
@@ -1070,6 +1105,11 @@ static void flips(struct nr5g_polar_dec *d, const struct op *o, int t0, int T, s
         vp = v2;
         if (!flipped)
             break;                       /* no later round can accept a flip */
+        if (minnf <= t + 1) {
+            minnf = 99;
+            for (int v = 0; v < nv; v++)
+                minnf = fs->nf[vp[v].o] < minnf ? fs->nf[vp[v].o] : minnf;
+        }
     }
     /* Materialize: survivors keep their id, extra copies are clones. */
     int used[LMAX] = {0}, ids[LMAX];
