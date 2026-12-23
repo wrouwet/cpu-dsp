@@ -133,12 +133,29 @@ timed on the same core with a local harness:
 ### Cortex-A55 (model)
 
 Until the hardware arrives, llvm-mca's Cortex-A55 model gives per-step costs
-for the NEON kernels (see docs/design.md). LDPC: about 64 cycles per 16
-checks for a degree-5 row (generated assembly, tools/gen_ldpc_a55.py). Turbo: about 18 cycles per bit and half-iteration
-with int16 (8 windows) and about 11 with int8 (16 windows; int8 shifts and
-the interleaver shuffle are single NEON instructions). Rough expectation at
-1.8 GHz, one core: a few tens of Mbps for 10 LDPC iterations, 5-10 Mbps for
-6 turbo iterations. Measurements will replace these.
+for the NEON kernels (see docs/design.md). LDPC, generated assembly
+(tools/gen_ldpc_a55.py), cycles per 16 checks: 63 for a degree-4 row plus
+its degree-1 edge, 120 for degree 8 + 1, 265 for degree 19 (about 14 cycles
+per edge). Turbo: about 18 cycles per bit and half-iteration with int16
+(8 windows) and about 11 with int8 (16 windows; int8 shifts and the
+interleaver shuffle are single NEON instructions).
+
+Estimated LDPC throughput, one core at 1.8 GHz, from those row costs plus
+about 15% for the syndrome check and column bookkeeping:
+
+| Code (Z = 384) | Model cycles / iteration | 10 fixed iterations | Early termination |
+|---|---|---|---|
+| BG1 R=1/3 (all 46 rows) | ~115k | ~13 Mbps | ~18 Mbps (~7 it) |
+| BG1 R=8/9 (4 core rows) | ~30k | ~50 Mbps | ~150 Mbps (~3.4 it) |
+| BG2 R=1/5 (all 42 rows) | ~83k | ~8 Mbps | ~9 Mbps |
+
+Expect real numbers below these, mostly at low rates: there the check-node
+messages (about 120 KB for BG1 R=1/3) do not fit the A55's L1 data cache
+and stream from L2/L3, which the model ignores. The model also assumes
+in-order write-back behaviour that the scheduling relies on and that is
+not yet confirmed on silicon. Code blocks are independent, so throughput
+scales with cores until shared-cache bandwidth limits it. Turbo: roughly
+5-10 Mbps for 6 iterations. Measurements will replace these estimates.
 
 ## SNR performance
 
