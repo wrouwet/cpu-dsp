@@ -31,7 +31,7 @@
 #define SMAX 10
 #define OPMAX (4 * NR5G_POLAR_NMAX)
 
-enum { OP_F, OP_G, OP_C, OP_R0, OP_REP, OP_R1, OP_SPC, OP_LEAF };
+enum { OP_F, OP_G, OP_C, OP_R0, OP_REP, OP_R1, OP_SPC, OP_LEAF, OP_G0 };
 enum { T_GEN, T_R0, T_R1, T_REP, T_SPC };
 
 struct op {
@@ -110,9 +110,16 @@ static void build(struct nr5g_polar_dec *d, uint8_t (*nt)[NR5G_POLAR_NMAX], int 
             break;
         }
         const int h = 1 << (s - 1);
-        d->ops[d->nops++] = (struct op){OP_F, (uint8_t)s, 0, 0};
-        build(d, nt, s - 1, off, 1, 0);
-        d->ops[d->nops++] = (struct op){OP_G, (uint8_t)s, 0, 0};
+        if (d->L == 1 && nt[s - 1][off >> (s - 1)] == T_R0) {
+            /* SC: a frozen left child needs no LLRs (no metric), and g
+             * with u = 0 is a saturating add. */
+            d->ops[d->nops++] = (struct op){OP_R0, (uint8_t)(s - 1), 1, 0};
+            d->ops[d->nops++] = (struct op){OP_G0, (uint8_t)s, 0, 0};
+        } else {
+            d->ops[d->nops++] = (struct op){OP_F, (uint8_t)s, 0, 0};
+            build(d, nt, s - 1, off, 1, 0);
+            d->ops[d->nops++] = (struct op){OP_G, (uint8_t)s, 0, 0};
+        }
         build(d, nt, s - 1, off + h, 0, spine);
         o.type = OP_C;
         if (spine) {
@@ -288,6 +295,26 @@ INLINE void g_vec(const int16_t *in, const uint8_t *u, int16_t *o, int h)
 #endif
     for (; j < h; j++)
         o[j] = g_op(in[j], in[j + h], u[j]);
+}
+
+/* g with u = 0: o[j] = sat(in[j] + in[j+h]), clamped to -32767. */
+static void g0_vec(const int16_t *in, int16_t *o, int h)
+{
+    int j = 0;
+#if NR5G_NEON
+    for (; j + 8 <= h; j += 8) {
+        int16x8_t r = vqaddq_s16(vld1q_s16(in + j + h), vld1q_s16(in + j));
+        vst1q_s16(o + j, vmaxq_s16(r, vdupq_n_s16(-32767)));
+    }
+#elif NR5G_SSE
+    for (; j + 8 <= h; j += 8) {
+        __m128i r = _mm_adds_epi16(_mm_loadu_si128((const __m128i *)(in + j + h)),
+                                   _mm_loadu_si128((const __m128i *)(in + j)));
+        _mm_storeu_si128((__m128i *)(o + j), _mm_max_epi16(r, _mm_set1_epi16(-32767)));
+    }
+#endif
+    for (; j < h; j++)
+        o[j] = g_op(in[j], in[j + h], 0);
 }
 
 /* o[j] = l[j] ^ r[j], o[j + h] = r[j]. */
@@ -1212,6 +1239,9 @@ static void decode_sc(struct nr5g_polar_dec *d)
             default: f_vec(al, d->alpha[s - 1], m / 2); break;
             }
             break;
+        case OP_G0:
+            g0_vec(al, d->alpha[s - 1], m / 2);
+            break;
         case OP_G:
             switch (s) {
             case 1: g_vec(al, d->bl[1], d->alpha[0], 1); break;
@@ -1281,30 +1311,61 @@ const struct nr5g_polar *nr5g_polar_dec_code(struct nr5g_polar_dec *d, int K, in
     return &d->cache;
 }
 
+#if NR5G_NEON
+INLINE void encode_chains(uint8_t *u, int q)
+{
+    for (int j = 0; j < 4; j++) {
+        uint8x16_t x[16];
+        for (int k = 0; k < q; k++)
+            x[k] = vld1q_u8(u + 16 * (j + 4 * k));
+        for (int len = 1; len < q; len <<= 1)
+            for (int b = 0; b < q; b += 2 * len)
+                for (int k = b; k < b + len; k++)
+                    x[k] = veorq_u8(x[k], x[k + len]);
+        for (int k = 0; k < q; k++)
+            vst1q_u8(u + 16 * (j + 4 * k), x[k]);
+    }
+}
+#endif
+
 /* u = x G_N (N >= 32, a power of two), bytes holding 0/1: butterflies of
  * 1, 2 and 4 bytes as shifts within 64-bit lanes, then whole lanes and
  * vectors. */
 static void encode_bytes(uint8_t *u, int N)
 {
 #if NR5G_NEON
+    /* Pass 1: 64-byte groups (within-vector stages, then vectors 1, 2
+     * apart). Pass 2: the stages 4 vectors apart and more, on the vectors
+     * j, j + 4, j + 8, ... held in registers. */
     const int nv = N / 16;
-    uint8x16_t w[NR5G_POLAR_NMAX / 16];
     const uint64x2_t m1 = vdupq_n_u64(0x00ff00ff00ff00ffull), m2 = vdupq_n_u64(0x0000ffff0000ffffull);
     const uint64x2_t m4 = vdupq_n_u64(0x00000000ffffffffull);
-    for (int i = 0; i < nv; i++) {
-        uint64x2_t x = vreinterpretq_u64_u8(vld1q_u8(u + 16 * i));
-        x = veorq_u64(x, vandq_u64(vshrq_n_u64(x, 8), m1));
-        x = veorq_u64(x, vandq_u64(vshrq_n_u64(x, 16), m2));
-        x = veorq_u64(x, vandq_u64(vshrq_n_u64(x, 32), m4));
-        x = veorq_u64(x, vextq_u64(x, vdupq_n_u64(0), 1));
-        w[i] = vreinterpretq_u8_u64(x);
+    for (int i = 0; i < nv; i += 2) {
+        uint64x2_t x[4];
+        int g = nv - i >= 4 ? 4 : 2;
+        for (int k = 0; k < g; k++) {
+            uint64x2_t v = vreinterpretq_u64_u8(vld1q_u8(u + 16 * (i + k)));
+            v = veorq_u64(v, vandq_u64(vshrq_n_u64(v, 8), m1));
+            v = veorq_u64(v, vandq_u64(vshrq_n_u64(v, 16), m2));
+            v = veorq_u64(v, vandq_u64(vshrq_n_u64(v, 32), m4));
+            x[k] = veorq_u64(v, vextq_u64(v, vdupq_n_u64(0), 1));
+        }
+        x[0] = veorq_u64(x[0], x[1]);
+        if (g == 4) {
+            x[2] = veorq_u64(x[2], x[3]);
+            x[0] = veorq_u64(x[0], x[2]);
+            x[1] = veorq_u64(x[1], x[3]);
+        }
+        for (int k = 0; k < g; k++)
+            vst1q_u8(u + 16 * (i + k), vreinterpretq_u8_u64(x[k]));
+        i += g - 2;
     }
-    for (int len = 1; len < nv; len <<= 1)
-        for (int b = 0; b < nv; b += 2 * len)
-            for (int j = b; j < b + len; j++)
-                w[j] = veorq_u8(w[j], w[j + len]);
-    for (int i = 0; i < nv; i++)
-        vst1q_u8(u + 16 * i, w[i]);
+    switch (nv) {                        /* 2..16 vectors per chain */
+    case 8: encode_chains(u, 2); break;
+    case 16: encode_chains(u, 4); break;
+    case 32: encode_chains(u, 8); break;
+    case 64: encode_chains(u, 16); break;
+    }
 #elif NR5G_SSE
     const int nv = N / 16;
     __m128i w[NR5G_POLAR_NMAX / 16];
