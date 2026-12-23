@@ -80,6 +80,14 @@ operating point where both decode every frame (OAI up to 25 iterations,
 cpu-fec up to 10, both stopping early) cpu-fec is 4.3-7.0x faster per
 code block.
 
+**Arm RAN Acceleration Library** (ArmRAL 26.10, NEON) on a native Arm
+core (Neoverse N2 CI runner), same frames
+([details](docs/armral_comparison.md)): cpu-fec is 2.2-2.6x faster for
+LDPC at fixed iterations (2.9-7x with early termination), 3.2-3.3x for
+turbo, 1.5x for polar CA-SCL L=8 (3.7x at L=1), and equal on CRC. ArmRAL
+also needs 0.2-0.4 dB more Es/N0 for LDPC and 0.2-0.3 dB for turbo at the
+same LLR scale.
+
 All baselines were built from source here with `-march=native`. OCUDU
 commit 04251f9; AFF3CT 4.8.0-3-g8980061; OAI c5d3ed2. Cortex-A55 numbers
 come once the code runs on hardware (qemu checks correctness only).

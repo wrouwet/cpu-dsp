@@ -61,10 +61,34 @@ on ArmRAL's candidates, in list order.
 
 ## Throughput
 
-Pending: the native Arm CI job (`ci.yml`, job `arm64`) runs
-`armral_vs_cpufec speed` on GitHub's Arm runner, and the Cortex-A55
-board will give the target numbers. Results will be added here; qemu
-timings are not meaningful.
+GitHub's native Arm runner (`ubuntu-24.04-arm`: Neoverse N2, 128-bit
+SVE2, so cpu-fec runs its NEON kernels; ArmRAL built with
+`ARMRAL_ARCH=NEON`), one core pinned with `taskset`, GCC 13, from the CI
+job of 2026-12-23. A shared cloud VM: indicative, and a big out-of-order
+core rather than the Cortex-A55 this library is tuned for.
+
+| Case | cpu-fec | ArmRAL | ArmRAL time / cpu-fec time |
+|---|---|---|---|
+| LDPC BG1 Z=384 R=1/3, 10 fixed iterations | 183 us (46.1 Mbps) | 467 us (18.1 Mbps) | 2.6x |
+| LDPC BG1 Z=384 R=1/3, early termination, -0.5 dB | 140 us (7.2 it) | 822 us (8.7 it) | 5.9x |
+| LDPC BG1 Z=384 R=8/9, 10 fixed iterations | 48.0 us (176 Mbps) | 108 us (78 Mbps) | 2.3x |
+| LDPC BG1 Z=384 R=8/9, early termination, 7.5 dB | 17.6 us (3.1 it) | 123 us (3.8 it) | 7.0x |
+| LDPC BG2 Z=384 R=1/5, 10 fixed iterations | 114 us (33.7 Mbps) | 281 us (13.7 Mbps) | 2.5x |
+| LDPC BG2 Z=384 R=2/3, 10 fixed iterations | 30.3 us (127 Mbps) | 67.6 us (57 Mbps) | 2.2x |
+| Polar A=40 E=180, L=8 | 4.10 us | 6.15 us | 1.5x |
+| Polar A=200 E=864, L=8 | 16.5 us | 25.2 us | 1.5x |
+| Polar A=40 E=180, L=1 | 0.66 us | 2.43 us | 3.7x |
+| Turbo K=6144, 6 iterations | 154 us (39.8 Mbps) | 509 us (12.1 Mbps) | 3.3x |
+| Turbo K=1024, 6 iterations | 26.3 us | 84.4 us | 3.2x |
+| CRC24A, 8448 bits packed | 0.061 us | 0.063 us | 1.0x |
+
+Fixed-iteration LDPC runs use random LLRs with ArmRAL's parity check
+disabled, so both do exactly 10 iterations. With early termination
+ArmRAL's per-iteration parity check is expensive (its time goes up, not
+down, against fixed iterations at R=1/3), and it needs more iterations
+at the same Es/N0. Polar times include CRC-aided selection (cpu-fec's
+CRC on ArmRAL's candidates). Cortex-A55 numbers follow when the hardware
+is available.
 
 ## Reproducing
 
