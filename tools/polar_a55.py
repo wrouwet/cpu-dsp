@@ -3,8 +3,9 @@
 tools/polar_trace.c (static AArch64 build) under qemu with one instruction
 per TB, keep the dynamic instruction stream between trace_begin() and
 trace_end(), and feed it to llvm-mca -mcpu=cortex-a55 as straight-line
-code (in chunks). Ignores branch mispredictions and cache misses, so it is
-a lower bound on real cycles. Also prints the instruction count per
+code (in chunks). Calls are modeled as their link-register write (llvm-mca
+would charge 100 cycles each). Ignores branch mispredictions and cache
+misses, so it is a lower bound on real cycles. Also prints the instruction count per
 function.
 
 Build: aarch64-linux-gnu-gcc -O3 -mcpu=cortex-a55 -static -Iinclude
@@ -35,6 +36,8 @@ def disasm(binary):
         txt = m.group(2).split('//')[0].split(';')[0].strip()
         txt = re.sub(r'\s*<[^>]*>', '', txt)
         mn = txt.split()[0] if txt else ''
+        if mn in ('bl', 'blr'):              # llvm-mca gives calls 100 cycles;
+            txt, mn = 'adr\tx30, .Lt', 'adr'  # model as the LR write they are
         # branch/literal targets -> a label
         if re.match(r'(b|bl|b\..*|cbz|cbnz|tbz|tbnz|adr|adrp|ldr|ldrsw|prfm)$', mn):
             txt = re.sub(r'(,\s*|\s+)([0-9a-f]+)$', r'\1.Lt', txt)
