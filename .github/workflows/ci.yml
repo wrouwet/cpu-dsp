@@ -54,3 +54,13 @@ jobs:
           for b in bench_ldpc bench_turbo bench_polar bench_dvb; do
             echo "== $b"; taskset -c 1 build/$b
           done
+      - name: ArmRAL comparison (same frames; FER and speed on this core)
+        run: |
+          git clone -q --depth 1 --branch armral-26.10 https://gitlab.arm.com/networking/ral.git armral
+          cmake -S armral -B armral/build -DCMAKE_BUILD_TYPE=Release -DARMRAL_ARCH=NEON -DBUILD_SIMULATION=OFF > /dev/null
+          cmake --build armral/build -j > /dev/null
+          gcc -O2 -mcpu=native bench/armral/armral_vs_cpufec.c -Iarmral/include -Iinclude \
+              build/libnr5g.a armral/build/libarmral.a -lstdc++ -lm -o armral_vs_cpufec
+          ./armral_vs_cpufec check
+          taskset -c 1 ./armral_vs_cpufec speed 1 10
+          ./armral_vs_cpufec fer 100 10
