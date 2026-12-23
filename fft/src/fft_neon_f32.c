@@ -1,0 +1,326 @@
+/* NEON float engine: Stockham passes over split planes (re[], im[]),
+ * four complex points per vector.
+ *
+ *  - first pass: radix 4, vectorised over p (four consecutive p per
+ *    vector) straight from the interleaved user input (LD2), twiddles as
+ *    vectors over p, results transposed for free by ST4 into the planes;
+ *  - middle passes: radix 2/3/4/5, vectorised over q (s >= 4), one
+ *    twiddle per p used by element;
+ *  - last pass (m = 1): radix 2/3/4/5/8 without twiddles, written to the
+ *    user output with ST2 (or converted to Q15).
+ * The inverse transform swaps re and im on input and output, so all
+ * kernels are forward DFTs.
+ */
+#include <arm_neon.h>
+#include "fft_internal.h"
+
+typedef float32x4_t V;
+
+#define C3  (-0.5f)
+#define S3  0.86602540378443865f
+#define C51 0.30901699437494742f
+#define C52 (-0.80901699437494742f)
+#define S51 0.95105651629515357f
+#define S52 0.58778525229247313f
+#define R2  0.70710678118654752f
+
+/* ---- in-register DFTs on (re[], im[]) ---- */
+
+static inline __attribute__((always_inline)) void dft2(V *r, V *i)
+{
+    V ar = r[0], ai = i[0];
+    r[0] = vaddq_f32(ar, r[1]); i[0] = vaddq_f32(ai, i[1]);
+    r[1] = vsubq_f32(ar, r[1]); i[1] = vsubq_f32(ai, i[1]);
+}
+
+static inline __attribute__((always_inline)) void dft4(V *r, V *i)
+{
+    V t0r = vaddq_f32(r[0], r[2]), t0i = vaddq_f32(i[0], i[2]);
+    V t1r = vsubq_f32(r[0], r[2]), t1i = vsubq_f32(i[0], i[2]);
+    V t2r = vaddq_f32(r[1], r[3]), t2i = vaddq_f32(i[1], i[3]);
+    V t3r = vsubq_f32(r[1], r[3]), t3i = vsubq_f32(i[1], i[3]);
+    r[0] = vaddq_f32(t0r, t2r); i[0] = vaddq_f32(t0i, t2i);
+    r[2] = vsubq_f32(t0r, t2r); i[2] = vsubq_f32(t0i, t2i);
+    r[1] = vaddq_f32(t1r, t3i); i[1] = vsubq_f32(t1i, t3r);
+    r[3] = vsubq_f32(t1r, t3i); i[3] = vaddq_f32(t1i, t3r);
+}
+
+static inline __attribute__((always_inline)) void dft3(V *r, V *i)
+{
+    V t1r = vaddq_f32(r[1], r[2]), t1i = vaddq_f32(i[1], i[2]);
+    V t2r = vsubq_f32(r[1], r[2]), t2i = vsubq_f32(i[1], i[2]);
+    V mr = vfmaq_n_f32(r[0], t1r, C3), mi = vfmaq_n_f32(i[0], t1i, C3);
+    r[0] = vaddq_f32(r[0], t1r); i[0] = vaddq_f32(i[0], t1i);
+    r[1] = vfmaq_n_f32(mr, t2i, S3); i[1] = vfmsq_n_f32(mi, t2r, S3);
+    r[2] = vfmsq_n_f32(mr, t2i, S3); i[2] = vfmaq_n_f32(mi, t2r, S3);
+}
+
+static inline __attribute__((always_inline)) void dft5(V *r, V *i)
+{
+    V b1r = vaddq_f32(r[1], r[4]), b1i = vaddq_f32(i[1], i[4]);
+    V d1r = vsubq_f32(r[1], r[4]), d1i = vsubq_f32(i[1], i[4]);
+    V b2r = vaddq_f32(r[2], r[3]), b2i = vaddq_f32(i[2], i[3]);
+    V d2r = vsubq_f32(r[2], r[3]), d2i = vsubq_f32(i[2], i[3]);
+    V m1r = vfmaq_n_f32(vfmaq_n_f32(r[0], b1r, C51), b2r, C52);
+    V m1i = vfmaq_n_f32(vfmaq_n_f32(i[0], b1i, C51), b2i, C52);
+    V m2r = vfmaq_n_f32(vfmaq_n_f32(r[0], b1r, C52), b2r, C51);
+    V m2i = vfmaq_n_f32(vfmaq_n_f32(i[0], b1i, C52), b2i, C51);
+    V n1r = vfmaq_n_f32(vmulq_n_f32(d1r, S51), d2r, S52);
+    V n1i = vfmaq_n_f32(vmulq_n_f32(d1i, S51), d2i, S52);
+    V n2r = vfmsq_n_f32(vmulq_n_f32(d1r, S52), d2r, S51);
+    V n2i = vfmsq_n_f32(vmulq_n_f32(d1i, S52), d2i, S51);
+    r[0] = vaddq_f32(r[0], vaddq_f32(b1r, b2r)); i[0] = vaddq_f32(i[0], vaddq_f32(b1i, b2i));
+    r[1] = vaddq_f32(m1r, n1i); i[1] = vsubq_f32(m1i, n1r);
+    r[4] = vsubq_f32(m1r, n1i); i[4] = vaddq_f32(m1i, n1r);
+    r[2] = vaddq_f32(m2r, n2i); i[2] = vsubq_f32(m2i, n2r);
+    r[3] = vsubq_f32(m2r, n2i); i[3] = vaddq_f32(m2i, n2r);
+}
+
+static inline __attribute__((always_inline)) void dft8(V *r, V *i)
+{
+    V er[4] = {r[0], r[2], r[4], r[6]}, ei[4] = {i[0], i[2], i[4], i[6]};
+    V or_[4] = {r[1], r[3], r[5], r[7]}, oi[4] = {i[1], i[3], i[5], i[7]};
+    dft4(er, ei);
+    dft4(or_, oi);
+    V t;
+    t = vmulq_n_f32(vaddq_f32(or_[1], oi[1]), R2);
+    oi[1] = vmulq_n_f32(vsubq_f32(oi[1], or_[1]), R2); or_[1] = t;
+    t = or_[2]; or_[2] = oi[2]; oi[2] = vnegq_f32(t);
+    t = vmulq_n_f32(vsubq_f32(oi[3], or_[3]), R2);
+    oi[3] = vmulq_n_f32(vaddq_f32(or_[3], oi[3]), -R2); or_[3] = t;
+    for (int k = 0; k < 4; k++) {
+        r[k] = vaddq_f32(er[k], or_[k]); i[k] = vaddq_f32(ei[k], oi[k]);
+        r[k + 4] = vsubq_f32(er[k], or_[k]); i[k + 4] = vsubq_f32(ei[k], oi[k]);
+    }
+}
+
+static inline __attribute__((always_inline)) void dft(int R, V *r, V *i)
+{
+    switch (R) {
+    case 2: dft2(r, i); break;
+    case 3: dft3(r, i); break;
+    case 4: dft4(r, i); break;
+    case 5: dft5(r, i); break;
+    case 8: dft8(r, i); break;
+    }
+}
+
+/* (r, i) *= (t[L], t[L+1]) */
+#define CMULL(r, i, t, L) do { \
+        V _r = vfmsq_laneq_f32(vmulq_laneq_f32(r, t, L), i, t, (L) + 1); \
+        i = vfmaq_laneq_f32(vmulq_laneq_f32(r, t, (L) + 1), i, t, L); \
+        r = _r; } while (0)
+#define CMULV(r, i, wr, wi) do { \
+        V _r = vfmsq_f32(vmulq_f32(r, wr), i, wi); \
+        i = vfmaq_f32(vmulq_f32(r, wi), i, wr); \
+        r = _r; } while (0)
+
+/* ---- first pass: radix 4 over p, user input -> planes ---- */
+
+static inline __attribute__((always_inline)) void load4(const void *in, int itype, size_t idx,
+                                                        int inv, V *r, V *i)
+{
+    V a, b;
+    if (itype == 0) {
+        float32x4x2_t v = vld2q_f32((const float *)in + 2 * idx);
+        a = v.val[0]; b = v.val[1];
+    } else {
+        int16x4x2_t v = vld2_s16((const int16_t *)in + 2 * idx);
+        a = vcvtq_f32_s32(vmovl_s16(v.val[0]));
+        b = vcvtq_f32_s32(vmovl_s16(v.val[1]));
+    }
+    if (inv) { *r = b; *i = a; } else { *r = a; *i = b; }
+}
+
+static inline __attribute__((always_inline)) void first4_t(const void *in, int itype, int inv,
+                                                           float *yr, float *yi, int m,
+                                                           const float *T)
+{
+    for (int p0 = 0; p0 < m; p0 += 4) {
+        int p = p0 + 4 <= m ? p0 : m - 4;     /* overlap the last group */
+        V r[4], i[4];
+        for (int k = 0; k < 4; k++)
+            load4(in, itype, (size_t)p + (size_t)m * k, inv, &r[k], &i[k]);
+        dft4(r, i);
+        CMULV(r[1], i[1], vld1q_f32(T + p), vld1q_f32(T + m + p));
+        CMULV(r[2], i[2], vld1q_f32(T + 2 * m + p), vld1q_f32(T + 3 * m + p));
+        CMULV(r[3], i[3], vld1q_f32(T + 4 * m + p), vld1q_f32(T + 5 * m + p));
+        float32x4x4_t o;
+        o.val[0] = r[0]; o.val[1] = r[1]; o.val[2] = r[2]; o.val[3] = r[3];
+        vst4q_f32(yr + 4 * p, o);
+        o.val[0] = i[0]; o.val[1] = i[1]; o.val[2] = i[2]; o.val[3] = i[3];
+        vst4q_f32(yi + 4 * p, o);
+    }
+}
+
+/* m < 4 (n = 12): plain C */
+static void first4_small(const void *in, int itype, int inv, float *yr, float *yi, int m,
+                         const float *T)
+{
+    for (int p = 0; p < m; p++) {
+        float ar[4], ai[4];
+        for (int k = 0; k < 4; k++) {
+            size_t x = 2 * ((size_t)p + (size_t)m * k);
+            float a = itype ? ((const int16_t *)in)[x] : ((const float *)in)[x];
+            float b = itype ? ((const int16_t *)in)[x + 1] : ((const float *)in)[x + 1];
+            ar[k] = inv ? b : a; ai[k] = inv ? a : b;
+        }
+        float t0r = ar[0] + ar[2], t0i = ai[0] + ai[2], t1r = ar[0] - ar[2], t1i = ai[0] - ai[2];
+        float t2r = ar[1] + ar[3], t2i = ai[1] + ai[3], t3r = ar[1] - ar[3], t3i = ai[1] - ai[3];
+        float yr_[4] = {t0r + t2r, t1r + t3i, t0r - t2r, t1r - t3i};
+        float yi_[4] = {t0i + t2i, t1i - t3r, t0i - t2i, t1i + t3r};
+        for (int j = 0; j < 4; j++) {
+            float wr = j ? T[(2 * j - 2) * m + p] : 1, wi = j ? T[(2 * j - 1) * m + p] : 0;
+            yr[4 * p + j] = yr_[j] * wr - yi_[j] * wi;
+            yi[4 * p + j] = yr_[j] * wi + yi_[j] * wr;
+        }
+    }
+}
+
+/* ---- middle passes: over q, twiddles by element ---- */
+
+static inline __attribute__((always_inline)) void twid(int R, V *r, V *i, V t0, V t1)
+{
+    CMULL(r[1], i[1], t0, 0);
+    if (R >= 3) CMULL(r[2], i[2], t0, 2);
+    if (R >= 4) CMULL(r[3], i[3], t1, 0);
+    if (R >= 5) CMULL(r[4], i[4], t1, 2);
+}
+
+/* one group of four q at offset o (elements) */
+static inline __attribute__((always_inline)) void mid_group(int R, const float *ar, const float *ai,
+                                                            float *br, float *bi, size_t sm,
+                                                            size_t s, V t0, V t1)
+{
+    V r[5], i[5];
+    for (int k = 0; k < R; k++) {
+        r[k] = vld1q_f32(ar + sm * k);
+        i[k] = vld1q_f32(ai + sm * k);
+    }
+    dft(R, r, i);
+    twid(R, r, i, t0, t1);
+    for (int j = 0; j < R; j++) {
+        vst1q_f32(br + s * j, r[j]);
+        vst1q_f32(bi + s * j, i[j]);
+    }
+}
+
+static inline __attribute__((always_inline)) void mid_t(int R, const float *xr, const float *xi,
+                                                        float *yr, float *yi, int m, int s,
+                                                        const float *T)
+{
+    const int ts = R == 2 || R == 3 ? 4 : 8;
+    size_t sm = (size_t)s * m;
+    if (s == 4) {
+        /* one group per p: walk p two at a time */
+        int p = 0;
+        for (; p + 2 <= m; p += 2) {
+            const float *t = T + ts * p;
+            V t0 = vld1q_f32(t), t1 = R >= 4 ? vld1q_f32(t + 4) : t0;
+            V u0 = vld1q_f32(t + ts), u1 = R >= 4 ? vld1q_f32(t + ts + 4) : u0;
+            mid_group(R, xr + 4 * p, xi + 4 * p, yr + 4 * R * p, yi + 4 * R * p, sm, 4, t0, t1);
+            mid_group(R, xr + 4 * p + 4, xi + 4 * p + 4, yr + 4 * R * p + 4 * R,
+                      yi + 4 * R * p + 4 * R, sm, 4, u0, u1);
+        }
+        if (p < m) {
+            const float *t = T + ts * p;
+            V t0 = vld1q_f32(t), t1 = R >= 4 ? vld1q_f32(t + 4) : t0;
+            mid_group(R, xr + 4 * p, xi + 4 * p, yr + 4 * R * p, yi + 4 * R * p, sm, 4, t0, t1);
+        }
+        return;
+    }
+    for (int p = 0; p < m; p++) {
+        const float *t = T + ts * p;
+        V t0 = vld1q_f32(t), t1 = R >= 4 ? vld1q_f32(t + 4) : t0;
+        const float *ar = xr + (size_t)s * p, *ai = xi + (size_t)s * p;
+        float *br = yr + (size_t)s * R * p, *bi = yi + (size_t)s * R * p;
+        int q = 0;
+        for (; q + 8 <= s; q += 8) {
+            mid_group(R, ar + q, ai + q, br + q, bi + q, sm, s, t0, t1);
+            mid_group(R, ar + q + 4, ai + q + 4, br + q + 4, bi + q + 4, sm, s, t0, t1);
+        }
+        if (q < s)
+            mid_group(R, ar + q, ai + q, br + q, bi + q, sm, s, t0, t1);
+    }
+}
+
+/* ---- last pass: m = 1, planes -> user output ---- */
+
+static inline __attribute__((always_inline)) void store4(void *out, int otype, size_t idx,
+                                                         int inv, V r, V i, float scale)
+{
+    V a = inv ? i : r, b = inv ? r : i;
+    if (otype == 0) {
+        float32x4x2_t v = {{a, b}};
+        vst2q_f32((float *)out + 2 * idx, v);
+    } else {
+        int16x4x2_t v;
+        v.val[0] = vqmovn_s32(vcvtnq_s32_f32(vmulq_n_f32(a, scale)));
+        v.val[1] = vqmovn_s32(vcvtnq_s32_f32(vmulq_n_f32(b, scale)));
+        vst2_s16((int16_t *)out + 2 * idx, v);
+    }
+}
+
+static inline __attribute__((always_inline)) void last_t(int R, const float *xr, const float *xi,
+                                                         void *out, int otype, int inv, int s,
+                                                         float scale)
+{
+    for (int q = 0; q < s; q += 4) {
+        V r[8], i[8];
+        for (int k = 0; k < R; k++) {
+            r[k] = vld1q_f32(xr + q + (size_t)s * k);
+            i[k] = vld1q_f32(xi + q + (size_t)s * k);
+        }
+        dft(R, r, i);
+        for (int j = 0; j < R; j++)
+            store4(out, otype, (size_t)q + (size_t)s * j, inv, r[j], i[j], scale);
+    }
+}
+
+/* ---- instantiations ---- */
+
+#define FIRST(it, inv) \
+    static void first4_##it##inv(const void *in, float *yr, float *yi, int m, const float *T) \
+    { first4_t(in, it, inv, yr, yi, m, T); }
+FIRST(0, 0) FIRST(0, 1) FIRST(1, 0) FIRST(1, 1)
+
+#define MID(R) \
+    static void mid##R(const float *xr, const float *xi, float *yr, float *yi, int m, int s, \
+                       const float *T) { mid_t(R, xr, xi, yr, yi, m, s, T); }
+MID(2) MID(3) MID(4) MID(5)
+
+#define LAST(R, ot, inv) \
+    static void last##R##_##ot##inv(const float *xr, const float *xi, void *out, int s, float sc) \
+    { last_t(R, xr, xi, out, ot, inv, s, sc); }
+#define LASTS(R) LAST(R, 0, 0) LAST(R, 0, 1) LAST(R, 1, 0) LAST(R, 1, 1)
+LASTS(2) LASTS(3) LASTS(4) LASTS(5) LASTS(8)
+
+typedef void (*last_fn)(const float *, const float *, void *, int, float);
+#define LROW(R) {last##R##_00, last##R##_01, last##R##_10, last##R##_11}
+
+void fft_f32_run(const dsp_fft_plan *p, const void *in, int itype, void *out, int otype,
+                 int inverse, float scale, void *work)
+{
+    int nc = p->nc, ns = p->ns;
+    float *w[2] = {(float *)work, (float *)((char *)work + 8 * (size_t)nc + 64)};
+    const struct fft_stage *st = p->st;
+    /* first pass */
+    if (st[0].m < 4) first4_small(in, itype, inverse, w[0], w[0] + nc, st[0].m, st[0].tw);
+    else if (itype == 0) (inverse ? first4_01 : first4_00)(in, w[0], w[0] + nc, st[0].m, st[0].tw);
+    else (inverse ? first4_11 : first4_10)(in, w[0], w[0] + nc, st[0].m, st[0].tw);
+    int cur = 0;
+    for (int k = 1; k < ns - 1; k++) {
+        float *x = w[cur], *y = w[cur ^ 1];
+        switch (st[k].r) {
+        case 2: mid2(x, x + nc, y, y + nc, st[k].m, st[k].s, st[k].tw); break;
+        case 3: mid3(x, x + nc, y, y + nc, st[k].m, st[k].s, st[k].tw); break;
+        case 4: mid4(x, x + nc, y, y + nc, st[k].m, st[k].s, st[k].tw); break;
+        case 5: mid5(x, x + nc, y, y + nc, st[k].m, st[k].s, st[k].tw); break;
+        }
+        cur ^= 1;
+    }
+    static const last_fn tab[9][4] = {
+        [2] = LROW(2), [3] = LROW(3), [4] = LROW(4), [5] = LROW(5), [8] = LROW(8)};
+    const struct fft_stage *l = &st[ns - 1];
+    tab[l->r][2 * otype + inverse](w[cur], w[cur] + nc, out, l->s, scale);
+}
