@@ -2,12 +2,23 @@
  * fast-SSCL special nodes: an all-frozen subtree costs one metric update,
  * a repetition subtree one two-way decision, an all-information subtree
  * hard decisions plus up to L-1 single-bit flips of its least reliable
- * positions. Subtrees holding parity-check bits are decoded bit by bit.
+ * positions, a single-parity-check subtree an even-parity hard decision
+ * plus up to L-1 double flips. Other subtrees holding parity-check bits
+ * are decoded bit by bit.
  *
- * Paths share per-stage LLR (alpha) and partial-sum (beta) buffers with
- * copy-on-write: cloning a path only bumps reference counts, alpha buffers
- * are taken fresh when written (they are always fully overwritten) and
- * beta buffers are copied only when a shared one is updated.
+ * The node tree is flattened once per code into an op list (cached with
+ * the construction). All active paths walk it in lock step, so a stage is
+ * always rewritten by every path at once: each path writes its own buffer
+ * (indexed by path id) and keeps, per stage, the id of the buffer it reads
+ * (alpha: LLRs; bl: left-child partial sums). Cloning a path copies those
+ * two small rows; nothing is reference counted and no buffer is copied.
+ * A node's partial sums go straight to the parent's left-child buffer (left
+ * child) or to a per-stage output buffer read by the parent's combine
+ * (right child). Decoded bits are not tracked per path: the codeword
+ * estimate of a surviving path is re-encoded (u = x G_N) when its CRC is
+ * checked. Rate-1 and SPC flip rounds run on (path, flip set, metric)
+ * triples and touch path state only once at the end; they stop early
+ * when a round accepts no flip, since later candidates are never better.
  * Stage s holds 2^s values; stage n alpha is the channel.
  */
 #include <stdlib.h>
@@ -17,29 +28,39 @@
 
 #define LMAX 32
 #define SMAX 10
+#define OPMAX (4 * NR5G_POLAR_NMAX)
+
+enum { OP_F, OP_G, OP_C, OP_R0, OP_REP, OP_R1, OP_SPC, OP_LEAF };
+enum { T_GEN, T_R0, T_R1, T_REP, T_SPC };
+
+struct op {
+    uint8_t type, s;
+    uint8_t left;                        /* output to the parent's left-child buffer */
+    uint8_t kind;                        /* OP_LEAF: 0 frozen, 2 parity check */
+};
 
 struct nr5g_polar_dec {
     int L;
-    int16_t *abuf[SMAX + 1];             /* [slot][2^s] */
-    uint8_t *bbuf[SMAX + 1];
-    uint8_t aslot[SMAX + 1][LMAX], bslot[SMAX + 1][LMAX];
-    uint8_t aref[SMAX + 1][LMAX], bref[SMAX + 1][LMAX];
+    int16_t *alpha[SMAX + 1];            /* [id][2^s] */
+    uint8_t *bl[SMAX + 1];               /* [id][2^(s-1)] left child of a stage-s node */
+    uint8_t *out[SMAX + 1];              /* [id][2^s] right child output */
+    uint8_t row[LMAX][32];               /* per id: [s] alpha buffer, [16 + s] bl buffer */
     int32_t pm[LMAX];
     uint8_t y[LMAX];                     /* PC shift register */
-    uint8_t *bits;                       /* [path][K] decoded info bits */
-    int act[LMAX], nact;                 /* active path ids */
+    int act[LMAX], nact;                 /* active path ids, in list order */
     int freeid[LMAX], nfree;
-    /* node types per stage, index off >> s */
+    /* flattened tree, cached with the construction */
+    struct op ops[OPMAX], spine[SMAX + 1];
+    int nops, nspine;
+    uint16_t info[NR5G_POLAR_NMAX];      /* info bit u indices, ascending */
     uint8_t ntype[SMAX + 1][NR5G_POLAR_NMAX];
-    uint8_t flipidx[LMAX][LMAX];         /* rate-1 / SPC flip order per path */
-    uint8_t diff0[LMAX];                 /* SPC: least reliable bit differs from HD */
-    /* cached construction */
+    const struct nr5g_polar *sched_for;
     struct nr5g_polar cache;
     int cache_key[7];
     /* per decode */
     const struct nr5g_polar *p;
     const int16_t *ch;
-    int n, kpos;
+    int n, n_pc;
 };
 
 struct nr5g_polar_dec *nr5g_polar_dec_new(int L)
@@ -51,10 +72,10 @@ struct nr5g_polar_dec *nr5g_polar_dec_new(int L)
         return NULL;
     d->L = L;
     for (int s = 0; s <= SMAX; s++) {
-        d->abuf[s] = malloc(sizeof(int16_t) * L << s);
-        d->bbuf[s] = malloc((size_t)L << s);
+        d->alpha[s] = malloc(sizeof(int16_t) * L << s);
+        d->bl[s] = malloc(((size_t)L << s) / 2 + 1);
+        d->out[s] = malloc((size_t)L << s);
     }
-    d->bits = malloc((size_t)L * 1024);
     return d;
 }
 
@@ -63,81 +84,68 @@ void nr5g_polar_dec_free(struct nr5g_polar_dec *d)
     if (!d)
         return;
     for (int s = 0; s <= SMAX; s++) {
-        free(d->abuf[s]);
-        free(d->bbuf[s]);
+        free(d->alpha[s]);
+        free(d->bl[s]);
+        free(d->out[s]);
     }
-    free(d->bits);
     free(d);
 }
 
-static int take_slot(uint8_t *ref, int L)
+/* ---- schedule ---- */
+
+static void build(struct nr5g_polar_dec *d, uint8_t (*nt)[NR5G_POLAR_NMAX], int s, int off,
+                  int left, int spine)
 {
-    for (int i = 0; i < L; i++)
-        if (!ref[i]) {
-            ref[i] = 1;
-            return i;
+    struct op o = {0, (uint8_t)s, (uint8_t)left, 0};
+    switch (nt[s][off >> s]) {
+    case T_R0: o.type = OP_R0; break;
+    case T_REP: o.type = OP_REP; break;
+    case T_SPC: o.type = OP_SPC; break;
+    case T_R1: o.type = s ? OP_R1 : OP_REP; break;
+    default:
+        if (s == 0) {
+            o.type = OP_LEAF;
+            o.kind = d->p->kind[off];
+            break;
         }
-    abort();
-}
-
-static const int16_t *alpha_r(struct nr5g_polar_dec *d, int s, int p)
-{
-    return s == d->n ? d->ch : d->abuf[s] + ((size_t)d->aslot[s][p] << s);
-}
-
-static int16_t *alpha_w(struct nr5g_polar_dec *d, int s, int p)
-{
-    int sl = d->aslot[s][p];
-    if (d->aref[s][sl] > 1) {
-        d->aref[s][sl]--;
-        sl = d->aslot[s][p] = take_slot(d->aref[s], d->L);
+        const int h = 1 << (s - 1);
+        d->ops[d->nops++] = (struct op){OP_F, (uint8_t)s, 0, 0};
+        build(d, nt, s - 1, off, 1, 0);
+        d->ops[d->nops++] = (struct op){OP_G, (uint8_t)s, 0, 0};
+        build(d, nt, s - 1, off + h, 0, spine);
+        o.type = OP_C;
+        if (spine) {
+            d->spine[d->nspine++] = o;   /* only needed for the paths we check */
+            return;
+        }
+        break;
     }
-    return d->abuf[s] + ((size_t)sl << s);
+    d->ops[d->nops++] = o;
 }
 
-static const uint8_t *beta_r(struct nr5g_polar_dec *d, int s, int p)
+static void schedule(struct nr5g_polar_dec *d, const struct nr5g_polar *p)
 {
-    return d->bbuf[s] + ((size_t)d->bslot[s][p] << s);
+    uint8_t (*t)[NR5G_POLAR_NMAX] = d->ntype;
+    for (int i = 0; i < p->N; i++)
+        t[0][i] = p->kind[i] == 0 ? T_R0 : p->kind[i] == 1 ? T_R1 : T_GEN;
+    for (int st = 1; st <= p->n; st++)
+        for (int i = 0; i < p->N >> st; i++) {
+            int l = t[st - 1][2 * i], r = t[st - 1][2 * i + 1];
+            t[st][i] = l == T_R0 && r == T_R0 ? T_R0
+                     : l == T_R1 && r == T_R1 ? T_R1
+                     : l == T_R0 && (r == T_REP || (st == 1 && r == T_R1)) ? T_REP
+                     : r == T_R1 && (l == T_SPC || (st == 2 && l == T_REP)) ? T_SPC
+                     : T_GEN;
+        }
+    d->p = p;
+    d->nops = d->nspine = 0;
+    build(d, t, p->n, 0, 0, 1);
+    for (int i = 0, k = 0; i < p->N; i++)
+        if (p->kind[i] == 1)
+            d->info[k++] = i;
 }
 
-static uint8_t *beta_w(struct nr5g_polar_dec *d, int s, int p, int keep)
-{
-    int sl = d->bslot[s][p];
-    if (d->bref[s][sl] > 1) {
-        d->bref[s][sl]--;
-        int ns = take_slot(d->bref[s], d->L);
-        if (keep)
-            memcpy(d->bbuf[s] + ((size_t)ns << s), d->bbuf[s] + ((size_t)sl << s), (size_t)1 << s);
-        sl = d->bslot[s][p] = ns;
-    }
-    return d->bbuf[s] + ((size_t)sl << s);
-}
-
-static void kill_path(struct nr5g_polar_dec *d, int p)
-{
-    for (int s = 0; s <= d->n; s++) {
-        d->aref[s][d->aslot[s][p]]--;
-        d->bref[s][d->bslot[s][p]]--;
-    }
-    d->freeid[d->nfree++] = p;
-}
-
-static int clone_path(struct nr5g_polar_dec *d, int p)
-{
-    int q = d->freeid[--d->nfree];
-    for (int s = 0; s <= d->n; s++) {
-        d->aslot[s][q] = d->aslot[s][p];
-        d->aref[s][d->aslot[s][p]]++;
-        d->bslot[s][q] = d->bslot[s][p];
-        d->bref[s][d->bslot[s][p]]++;
-    }
-    d->pm[q] = d->pm[p];
-    d->y[q] = d->y[p];
-    memcpy(d->bits + q * 1024, d->bits + p * 1024, d->kpos);
-    memcpy(d->flipidx[q], d->flipidx[p], LMAX);
-    d->diff0[q] = d->diff0[p];
-    return q;
-}
+/* ---- kernels ---- */
 
 static inline int16_t f_op(int16_t a, int16_t b)
 {
@@ -199,174 +207,67 @@ static void g_vec(const int16_t *in, const uint8_t *u, int16_t *o, int h)
         o[j] = g_op(in[j], in[j + h], u[j]);
 }
 
-static inline int32_t penalty(int16_t llr, int u)
+/* o[j] = l[j] ^ r[j], o[j + h] = r[j]. */
+static void combine(const uint8_t *l, const uint8_t *r, uint8_t *o, int h)
 {
-    return (llr < 0) != u ? (llr < 0 ? -llr : llr) : 0;
+    for (int j = 0; j < h; j++) {
+        o[j] = l[j] ^ r[j];
+        o[j + h] = r[j];
+    }
 }
 
-enum { T_GEN, T_R0, T_R1, T_REP, T_SPC };
-
-/* List step: cand[2a + u] is the metric of active path a taking value u.
- * Keeps the best L, kills/clones paths, sets metrics. On return path[i]
- * took value u[i], for i < returned count. */
-static int branch(struct nr5g_polar_dec *d, const int32_t *cand, int *path, uint8_t *uv)
+/* x[j] = al[j] < 0 */
+static void hard(const int16_t *al, uint8_t *x, int m)
 {
-    int na = d->nact;
-    uint8_t keep[2 * LMAX];
-    if (2 * na <= d->L) {
-        memset(keep, 1, 2 * na);
-    } else {
-        /* Partial insertion sort: indices of the L smallest metrics. */
-        int top[LMAX + 1], nt = 0;
-        for (int j = 0; j < 2 * na; j++) {
-            if (nt == d->L && cand[j] >= cand[top[nt - 1]])
-                continue;
-            int k = nt < d->L ? nt++ : nt - 1;
-            while (k > 0 && cand[top[k - 1]] > cand[j]) {
-                top[k] = top[k - 1];
-                k--;
-            }
-            top[k] = j;
-        }
-        memset(keep, 0, 2 * na);
-        for (int t = 0; t < nt; t++)
-            keep[top[t]] = 1;
-    }
-    int old[LMAX];
-    memcpy(old, d->act, sizeof(int) * na);
-    for (int a = 0; a < na; a++)
-        if (!keep[2 * a] && !keep[2 * a + 1])
-            kill_path(d, old[a]);
-    int nn = 0;
-    for (int a = 0; a < na; a++) {
-        int p = old[a], k0 = keep[2 * a], k1 = keep[2 * a + 1];
-        if (!k0 && !k1)
-            continue;
-        int q = k0 && k1 ? clone_path(d, p) : -1;
-        int up = k0 ? 0 : 1;
-        d->pm[p] = cand[2 * a + up];
-        path[nn] = p;
-        uv[nn++] = up;
-        if (q >= 0) {
-            d->pm[q] = cand[2 * a + 1];
-            path[nn] = q;
-            uv[nn++] = 1;
-        }
-    }
-    memcpy(d->act, path, sizeof(int) * nn);
-    d->nact = nn;
-    return nn;
+    for (int j = 0; j < m; j++)
+        x[j] = al[j] < 0;
 }
+
+/* Sum of max(-al[j], 0). */
+static int32_t sum_neg(const int16_t *al, int m)
+{
+    int32_t s = 0;
+    for (int j = 0; j < m; j++)
+        s += al[j] < 0 ? -al[j] : 0;
+    return s;
+}
+
+/* Sums of max(-al, 0) and max(al, 0). */
+static void sum_np(const int16_t *al, int m, int32_t *neg, int32_t *pos)
+{
+    int32_t n = 0, p = 0;
+    for (int j = 0; j < m; j++) {
+        if (al[j] < 0)
+            n -= al[j];
+        else
+            p += al[j];
+    }
+    *neg = n;
+    *pos = p;
+}
+
+/* Index of the smallest key (|al[j]| << 10 | j) above *last; updates *last.
+ * Successive calls give the positions in ascending reliability, ties by
+ * index. */
+static int next_least(const int16_t *al, int m, int32_t *last)
+{
+    uint32_t lim = (uint32_t)(*last + 1), best = ~0u;
+    for (int j = 0; j < m; j++) {
+        uint32_t k = ((uint32_t)(al[j] < 0 ? -al[j] : al[j]) << 10 | j) - lim;
+        best = k < best ? k : best;
+    }
+    best += lim;
+    *last = (int32_t)best;
+    return best & 1023;
+}
+
+static inline int32_t absv(int16_t v) { return v < 0 ? -v : v; }
 
 static inline unsigned rot5(unsigned y, int times)
 {
     for (times %= 5; times > 0; times--)
         y = (y >> 1) | ((y & 1) << 4);
     return y;
-}
-
-/* Single leaf holding a parity-check bit (or any leaf in a mixed subtree). */
-static void leaf(struct nr5g_polar_dec *d, int i)
-{
-    int kind = d->p->kind[i];
-    for (int a = 0; a < d->nact; a++) {
-        int p = d->act[a];
-        d->y[p] = rot5(d->y[p], 1);
-    }
-    if (kind != 1) {
-        for (int a = 0; a < d->nact; a++) {
-            int p = d->act[a];
-            int u = kind == 2 ? d->y[p] & 1 : 0;
-            d->pm[p] += penalty(alpha_r(d, 0, p)[0], u);
-            beta_w(d, 0, p, 0)[0] = u;
-        }
-        return;
-    }
-    int32_t cand[2 * LMAX];
-    for (int a = 0; a < d->nact; a++) {
-        int p = d->act[a];
-        int16_t l = alpha_r(d, 0, p)[0];
-        cand[2 * a] = d->pm[p] + penalty(l, 0);
-        cand[2 * a + 1] = d->pm[p] + penalty(l, 1);
-    }
-    int path[LMAX];
-    uint8_t uv[LMAX];
-    int nn = branch(d, cand, path, uv);
-    for (int i2 = 0; i2 < nn; i2++) {
-        int p = path[i2];
-        d->bits[p * 1024 + d->kpos] = uv[i2];
-        d->y[p] ^= uv[i2];
-        beta_w(d, 0, p, 0)[0] = uv[i2];
-    }
-    d->kpos++;
-}
-
-/* All frozen: x = 0. */
-static void rate0(struct nr5g_polar_dec *d, int s)
-{
-    const int m = 1 << s;
-    for (int a = 0; a < d->nact; a++) {
-        int p = d->act[a];
-        const int16_t *al = alpha_r(d, s, p);
-        int32_t pen = 0;
-        for (int j = 0; j < m; j++)
-            pen += al[j] < 0 ? -al[j] : 0;
-        d->pm[p] += pen;
-        memset(beta_w(d, s, p, 0), 0, m);
-        if (d->p->n_pc)
-            d->y[p] = rot5(d->y[p], m);
-    }
-}
-
-/* Frozen except the last bit: x = u repeated. */
-static void rep(struct nr5g_polar_dec *d, int s)
-{
-    const int m = 1 << s;
-    int32_t cand[2 * LMAX];
-    for (int a = 0; a < d->nact; a++) {
-        int p = d->act[a];
-        const int16_t *al = alpha_r(d, s, p);
-        int32_t neg = 0, pos = 0;
-        for (int j = 0; j < m; j++) {
-            if (al[j] < 0)
-                neg -= al[j];
-            else
-                pos += al[j];
-        }
-        cand[2 * a] = d->pm[p] + neg;
-        cand[2 * a + 1] = d->pm[p] + pos;
-    }
-    int path[LMAX];
-    uint8_t uv[LMAX];
-    int nn = branch(d, cand, path, uv);
-    for (int i = 0; i < nn; i++) {
-        int p = path[i];
-        memset(beta_w(d, s, p, 0), uv[i], m);
-        d->bits[p * 1024 + d->kpos] = uv[i];
-        if (d->p->n_pc)
-            d->y[p] = rot5(d->y[p], m) ^ uv[i];
-    }
-    d->kpos++;
-}
-
-/* idx[0..T-1] = indices of the T smallest |al[j]|, ascending. */
-static void least_reliable(const int16_t *al, int m, int T, uint8_t *idx)
-{
-    int16_t mv[LMAX + 1];
-    int nt = 0;
-    for (int j = 0; j < m && T; j++) {
-        int16_t v = al[j] < 0 ? -al[j] : al[j];
-        if (nt == T && v >= mv[nt - 1])
-            continue;
-        int k = nt < T ? nt++ : nt - 1;
-        while (k > 0 && mv[k - 1] > v) {
-            mv[k] = mv[k - 1];
-            idx[k] = idx[k - 1];
-            k--;
-        }
-        mv[k] = v;
-        idx[k] = j;
-    }
 }
 
 /* u = x G_m in place. */
@@ -378,160 +279,312 @@ static void transform(uint8_t *u, int m)
                 u[j] ^= u[j + len];
 }
 
-/* Single parity check (first bit frozen, rest information): even-parity
- * hard decision (least reliable bit flipped if needed), then flip that bit
- * together with the next least reliable ones, pruning after each. */
-static void spc(struct nr5g_polar_dec *d, int s)
+/* ---- list management ---- */
+
+/* keep[j] = 1 for the L smallest cand[0..nc-1], ties to the lower index. */
+static void select_keep(const int32_t *cand, int nc, int L, uint8_t *keep)
 {
-    const int m = 1 << s;
-    int T = d->L < m ? d->L : m;
-    for (int a = 0; a < d->nact; a++) {
-        int p = d->act[a];
-        const int16_t *al = alpha_r(d, s, p);
-        uint8_t *x = beta_w(d, s, p, 0);
-        int par = 0;
-        for (int j = 0; j < m; j++)
-            par ^= x[j] = al[j] < 0;
-        least_reliable(al, m, T, d->flipidx[p]);
-        int i0 = d->flipidx[p][0];
-        d->diff0[p] = par;
-        if (par) {
-            x[i0] ^= 1;
-            d->pm[p] += al[i0] < 0 ? -al[i0] : al[i0];
+    if (nc <= L) {
+        for (int j = 0; j < nc; j++)
+            keep[j] = 1;
+        return;
+    }
+    int top[LMAX + 1], nt = 0;
+    for (int j = 0; j < nc; j++) {
+        if (nt == L && cand[j] >= cand[top[nt - 1]])
+            continue;
+        int k = nt < L ? nt++ : nt - 1;
+        while (k > 0 && cand[top[k - 1]] > cand[j]) {
+            top[k] = top[k - 1];
+            k--;
+        }
+        top[k] = j;
+    }
+    for (int j = 0; j < nc; j++)
+        keep[j] = 0;
+    for (int t = 0; t < nt; t++)
+        keep[top[t]] = 1;
+}
+
+static inline int clone_path(struct nr5g_polar_dec *d, int p)
+{
+    int q = d->freeid[--d->nfree];
+    memcpy(d->row[q], d->row[p], 32);
+    d->y[q] = d->y[p];
+    return q;
+}
+
+/* One list step: cand[2a + u] is the metric of active path a taking u.
+ * Keeps the best L; on return path[i] took uv[i], i < returned count, in
+ * the new list order (each survivor, then its clone). */
+static int branch(struct nr5g_polar_dec *d, const int32_t *cand, int *path, uint8_t *uv)
+{
+    int na = d->nact;
+    uint8_t keep[2 * LMAX];
+    select_keep(cand, 2 * na, d->L, keep);
+    for (int a = 0; a < na; a++)
+        if (!keep[2 * a] && !keep[2 * a + 1])
+            d->freeid[d->nfree++] = d->act[a];
+    int nn = 0;
+    for (int a = 0; a < na; a++) {
+        int p = d->act[a], k0 = keep[2 * a], k1 = keep[2 * a + 1];
+        if (!k0 && !k1)
+            continue;
+        int up = k0 ? 0 : 1;
+        d->pm[p] = cand[2 * a + up];
+        path[nn] = p;
+        uv[nn++] = up;
+        if (k0 && k1) {
+            int q = clone_path(d, p);
+            d->pm[q] = cand[2 * a + 1];
+            path[nn] = q;
+            uv[nn++] = 1;
         }
     }
-    for (int t = 1; t < T; t++) {
+    memcpy(d->act, path, sizeof(int) * nn);
+    d->nact = nn;
+    return nn;
+}
+
+/* ---- nodes ---- */
+
+static inline const int16_t *alpha_r(const struct nr5g_polar_dec *d, int s, int p)
+{
+    return s == d->n ? d->ch : d->alpha[s] + ((size_t)d->row[p][s] << s);
+}
+
+/* Output buffer of a stage-s node for path p. */
+static inline uint8_t *node_out(struct nr5g_polar_dec *d, const struct op *o, int p)
+{
+    int s = o->s;
+    if (o->left) {
+        d->row[p][17 + s] = (uint8_t)p;
+        return d->bl[s + 1] + ((size_t)p << s);
+    }
+    return d->out[s] + ((size_t)p << s);
+}
+
+static void op_f(struct nr5g_polar_dec *d, int s)
+{
+    const int h = 1 << (s - 1);
+    for (int a = 0; a < d->nact; a++) {
+        int p = d->act[a];
+        f_vec(alpha_r(d, s, p), d->alpha[s - 1] + ((size_t)p << (s - 1)), h);
+        d->row[p][s - 1] = (uint8_t)p;
+    }
+}
+
+static void op_g(struct nr5g_polar_dec *d, int s)
+{
+    const int h = 1 << (s - 1);
+    for (int a = 0; a < d->nact; a++) {
+        int p = d->act[a];
+        const uint8_t *u = d->bl[s] + ((size_t)d->row[p][16 + s] << (s - 1));
+        g_vec(alpha_r(d, s, p), u, d->alpha[s - 1] + ((size_t)p << (s - 1)), h);
+        d->row[p][s - 1] = (uint8_t)p;
+    }
+}
+
+static void op_c(struct nr5g_polar_dec *d, const struct op *o, int p)
+{
+    int s = o->s;
+    const int h = 1 << (s - 1);
+    const uint8_t *l = d->bl[s] + ((size_t)d->row[p][16 + s] << (s - 1));
+    const uint8_t *r = d->out[s - 1] + ((size_t)p << (s - 1));
+    combine(l, r, node_out(d, o, p), h);
+}
+
+/* Parity-check (or frozen) leaf inside a general subtree. */
+static void op_leaf(struct nr5g_polar_dec *d, const struct op *o)
+{
+    for (int a = 0; a < d->nact; a++) {
+        int p = d->act[a];
+        d->y[p] = rot5(d->y[p], 1);
+        int u = o->kind == 2 ? d->y[p] & 1 : 0;
+        int16_t l = alpha_r(d, 0, p)[0];
+        d->pm[p] += (l < 0) != u ? absv(l) : 0;
+        node_out(d, o, p)[0] = (uint8_t)u;
+    }
+}
+
+/* All frozen: x = 0. */
+static void op_r0(struct nr5g_polar_dec *d, const struct op *o)
+{
+    const int s = o->s, m = 1 << s;
+    for (int a = 0; a < d->nact; a++) {
+        int p = d->act[a];
+        d->pm[p] += sum_neg(alpha_r(d, s, p), m);
+        memset(node_out(d, o, p), 0, m);
+        if (d->n_pc)
+            d->y[p] = rot5(d->y[p], m);
+    }
+}
+
+/* Frozen except the last bit: x = u repeated. */
+static void op_rep(struct nr5g_polar_dec *d, const struct op *o)
+{
+    const int s = o->s, m = 1 << s;
+    int32_t cand[2 * LMAX];
+    for (int a = 0; a < d->nact; a++) {
+        int p = d->act[a];
+        int32_t neg, pos;
+        sum_np(alpha_r(d, s, p), m, &neg, &pos);
+        cand[2 * a] = d->pm[p] + neg;
+        cand[2 * a + 1] = d->pm[p] + pos;
+    }
+    int path[LMAX];
+    uint8_t uv[LMAX];
+    int nn = branch(d, cand, path, uv);
+    for (int i = 0; i < nn; i++) {
+        int p = path[i];
+        memset(node_out(d, o, p), uv[i], m);
+        if (d->n_pc)
+            d->y[p] = rot5(d->y[p], m) ^ uv[i];
+    }
+}
+
+/* Flip rounds of a rate-1 (spc = 0) or SPC (spc = 1) node over (origin,
+ * flip set, metric) triples, then the surviving paths' partial sums. For
+ * SPC, flip t also flips the least reliable bit, and the parity fix of
+ * that bit (par[a]) is already in the metrics. */
+static void flips(struct nr5g_polar_dec *d, const struct op *o, int spc, int T,
+                  uint8_t (*fidx)[LMAX], const uint8_t *par)
+{
+    const int s = o->s, m = 1 << s, na = d->nact;
+    const int16_t *al[LMAX];
+    int32_t last[LMAX];
+    int nf[LMAX];
+    int vo[LMAX], nv = na;               /* origin (index into act) */
+    int32_t vpm[LMAX];
+    uint32_t vmask[LMAX];
+    for (int a = 0; a < na; a++) {
+        al[a] = alpha_r(d, s, d->act[a]);
+        nf[a] = spc;
+        last[a] = spc ? (int32_t)(absv(al[a][fidx[a][0]]) << 10 | fidx[a][0]) : -1;
+        vo[a] = a;
+        vpm[a] = d->pm[d->act[a]];
+        vmask[a] = 0;
+    }
+    for (int t = spc; t < T; t++) {
         int32_t cand[2 * LMAX];
-        for (int a = 0; a < d->nact; a++) {
-            int p = d->act[a];
-            const int16_t *al = alpha_r(d, s, p);
-            int it = d->flipidx[p][t], i0 = d->flipidx[p][0];
-            int at = al[it] < 0 ? -al[it] : al[it], a0 = al[i0] < 0 ? -al[i0] : al[i0];
-            cand[2 * a] = d->pm[p];
-            cand[2 * a + 1] = d->pm[p] + at + (d->diff0[p] ? -a0 : a0);
-        }
-        int path[LMAX];
-        uint8_t uv[LMAX];
-        int nn = branch(d, cand, path, uv);
-        for (int i = 0; i < nn; i++)
-            if (uv[i]) {
-                int p = path[i];
-                uint8_t *x = beta_w(d, s, p, 1);
-                x[d->flipidx[p][t]] ^= 1;
-                x[d->flipidx[p][0]] ^= 1;
-                d->diff0[p] ^= 1;
+        for (int v = 0; v < nv; v++) {
+            int a = vo[v];
+            if (nf[a] == t) {
+                fidx[a][t] = (uint8_t)next_least(al[a], m, &last[a]);
+                nf[a]++;
             }
+            int32_t delta = absv(al[a][fidx[a][t]]);
+            if (spc) {
+                int32_t a0 = absv(al[a][fidx[a][0]]);
+                delta += (par[a] ^ __builtin_popcount(vmask[v])) & 1 ? -a0 : a0;
+            }
+            cand[2 * v] = vpm[v];
+            cand[2 * v + 1] = vpm[v] + delta;
+        }
+        uint8_t keep[2 * LMAX];
+        select_keep(cand, 2 * nv, d->L, keep);
+        int vo2[LMAX], n2 = 0, flipped = 0;
+        int32_t vpm2[LMAX];
+        uint32_t vmask2[LMAX];
+        for (int v = 0; v < nv; v++) {
+            if (keep[2 * v]) {
+                vo2[n2] = vo[v];
+                vpm2[n2] = cand[2 * v];
+                vmask2[n2++] = vmask[v];
+            }
+            if (keep[2 * v + 1]) {
+                vo2[n2] = vo[v];
+                vpm2[n2] = cand[2 * v + 1];
+                vmask2[n2++] = vmask[v] | 1u << t;
+                flipped = 1;
+            }
+        }
+        nv = n2;
+        memcpy(vo, vo2, sizeof(int) * nv);
+        memcpy(vpm, vpm2, sizeof(int32_t) * nv);
+        memcpy(vmask, vmask2, sizeof(uint32_t) * nv);
+        if (!flipped)
+            break;                       /* no later round can accept a flip */
     }
-    for (int a = 0; a < d->nact; a++) {
-        int p = d->act[a];
-        uint8_t u[NR5G_POLAR_NMAX];
-        memcpy(u, beta_r(d, s, p), m);
-        transform(u, m);
-        memcpy(d->bits + p * 1024 + d->kpos, u + 1, m - 1);
-        if (d->p->n_pc) {
-            d->y[p] = rot5(d->y[p], 1);
-            for (int j = 1; j < m; j++)
-                d->y[p] = rot5(d->y[p], 1) ^ u[j];
+    /* Materialize: survivors keep their id, extra copies are clones. */
+    int used[LMAX] = {0}, ids[LMAX];
+    for (int v = 0; v < nv; v++)
+        used[vo[v]]++;
+    for (int a = 0; a < na; a++)
+        if (!used[a])
+            d->freeid[d->nfree++] = d->act[a];
+    int first[LMAX] = {0};
+    for (int v = 0; v < nv; v++) {
+        int a = vo[v], p = d->act[a];
+        ids[v] = first[a]++ ? clone_path(d, p) : p;
+        d->pm[ids[v]] = vpm[v];
+    }
+    for (int v = 0; v < nv; v++) {
+        int a = vo[v], p = ids[v];
+        uint8_t *x = node_out(d, o, p);
+        hard(al[a], x, m);
+        if (spc)
+            x[fidx[a][0]] ^= (par[a] ^ __builtin_popcount(vmask[v])) & 1;
+        for (uint32_t mk = vmask[v]; mk; mk &= mk - 1)
+            x[fidx[a][__builtin_ctz(mk)]] ^= 1;
+        if (d->n_pc) {
+            uint8_t u[NR5G_POLAR_NMAX];
+            memcpy(u, x, m);
+            transform(u, m);
+            unsigned y = d->y[p];
+            if (spc)
+                y = rot5(y, 1);
+            for (int j = spc; j < m; j++)
+                y = rot5(y, 1) ^ u[j];
+            d->y[p] = (uint8_t)y;
         }
     }
-    d->kpos += m - 1;
+    memcpy(d->act, ids, sizeof(int) * nv);
+    d->nact = nv;
 }
 
 /* All information: hard decisions, then flip the least reliable positions
  * one at a time (up to L-1), pruning after each. */
-static void rate1(struct nr5g_polar_dec *d, int s)
+static void op_r1(struct nr5g_polar_dec *d, const struct op *o)
 {
-    const int m = 1 << s;
+    const int m = 1 << o->s;
     int T = d->L - 1 < m ? d->L - 1 : m;
+    uint8_t fidx[LMAX][LMAX];
+    flips(d, o, 0, T, fidx, NULL);
+}
+
+/* Single parity check (first bit frozen, rest information): even-parity
+ * hard decision (least reliable bit flipped if needed), then flip that bit
+ * together with the next least reliable ones, pruning after each. */
+static void op_spc(struct nr5g_polar_dec *d, const struct op *o)
+{
+    const int s = o->s, m = 1 << s;
+    int T = d->L < m ? d->L : m;
+    uint8_t fidx[LMAX][LMAX], par[LMAX];
     for (int a = 0; a < d->nact; a++) {
         int p = d->act[a];
         const int16_t *al = alpha_r(d, s, p);
-        uint8_t *x = beta_w(d, s, p, 0);
+        int pa = 0;
         for (int j = 0; j < m; j++)
-            x[j] = al[j] < 0;
-        least_reliable(al, m, T, d->flipidx[p]);
+            pa ^= al[j] < 0;
+        int32_t last = -1;
+        int i0 = next_least(al, m, &last);
+        fidx[a][0] = (uint8_t)i0;
+        par[a] = (uint8_t)pa;
+        if (pa)
+            d->pm[p] += absv(al[i0]);
     }
-    for (int t = 0; t < T; t++) {
-        int32_t cand[2 * LMAX];
-        for (int a = 0; a < d->nact; a++) {
-            int p = d->act[a];
-            int16_t l = alpha_r(d, s, p)[d->flipidx[p][t]];
-            cand[2 * a] = d->pm[p];
-            cand[2 * a + 1] = d->pm[p] + (l < 0 ? -l : l);
-        }
-        int path[LMAX];
-        uint8_t uv[LMAX];
-        int nn = branch(d, cand, path, uv);
-        for (int i = 0; i < nn; i++)
-            if (uv[i])
-                beta_w(d, s, path[i], 1)[d->flipidx[path[i]][t]] ^= 1;
-    }
-    /* u = x G_m, appended in leaf order. */
-    for (int a = 0; a < d->nact; a++) {
-        int p = d->act[a];
-        uint8_t *u = d->bits + p * 1024 + d->kpos;
-        memcpy(u, beta_r(d, s, p), m);
-        transform(u, m);
-        if (d->p->n_pc)
-            for (int j = 0; j < m; j++)
-                d->y[p] = rot5(d->y[p], 1) ^ u[j];
-    }
-    d->kpos += m;
+    flips(d, o, 1, T, fidx, par);
 }
 
-static void node(struct nr5g_polar_dec *d, int s, int off)
-{
-    switch (d->ntype[s][off >> s]) {
-    case T_R0:
-        rate0(d, s);
-        return;
-    case T_REP:
-        rep(d, s);
-        return;
-    case T_SPC:
-        spc(d, s);
-        return;
-    case T_R1:
-        if (s == 0)
-            rep(d, 0);
-        else
-            rate1(d, s);
-        return;
-    }
-    if (s == 0) {
-        leaf(d, off);
-        return;
-    }
-    const int h = 1 << (s - 1);
-    for (int a = 0; a < d->nact; a++) {
-        int p = d->act[a];
-        f_vec(alpha_r(d, s, p), alpha_w(d, s - 1, p), h);
-    }
-    node(d, s - 1, off);
-    for (int a = 0; a < d->nact; a++) {
-        int p = d->act[a];
-        const uint8_t *bl = beta_r(d, s - 1, p);
-        uint8_t *bs = beta_w(d, s, p, 0);
-        memcpy(bs, bl, h);
-        g_vec(alpha_r(d, s, p), bs, alpha_w(d, s - 1, p), h);
-    }
-    node(d, s - 1, off + h);
-    for (int a = 0; a < d->nact; a++) {
-        int p = d->act[a];
-        const uint8_t *br = beta_r(d, s - 1, p);
-        uint8_t *bs = beta_w(d, s, p, 1);
-        for (int j = 0; j < h; j++) {
-            bs[j] ^= br[j];
-            bs[j + h] = br[j];
-        }
-    }
-}
+/* ---- decoder ---- */
 
 const struct nr5g_polar *nr5g_polar_dec_code(struct nr5g_polar_dec *d, int K, int E, int nmax,
                                              int i_il, int i_bil, int n_pc, int n_pc_wm)
 {
     int key[7] = {K, E, nmax, i_il, i_bil, n_pc, n_pc_wm};
     if (memcmp(key, d->cache_key, sizeof key)) {
+        d->sched_for = NULL;
         if (nr5g_polar_setup(&d->cache, K, E, nmax, i_il, i_bil, n_pc, n_pc_wm)) {
             memset(d->cache_key, 0, sizeof d->cache_key);
             return NULL;
@@ -541,15 +594,41 @@ const struct nr5g_polar *nr5g_polar_dec_code(struct nr5g_polar_dec *d, int K, in
     return &d->cache;
 }
 
+/* u = x G_N (N >= 32, a power of two), bytes holding 0/1. */
+static void encode_bytes(uint8_t *u, int N)
+{
+#if defined(__BYTE_ORDER__) && __BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__
+    uint64_t w[NR5G_POLAR_NMAX / 8];
+    int nw = N / 8;
+    memcpy(w, u, N);
+    for (int i = 0; i < nw; i++) {
+        uint64_t x = w[i];
+        x ^= (x >> 8) & 0x00ff00ff00ff00ffull;
+        x ^= (x >> 16) & 0x0000ffff0000ffffull;
+        x ^= (x >> 32) & 0x00000000ffffffffull;
+        w[i] = x;
+    }
+    for (int len = 1; len < nw; len <<= 1)
+        for (int b = 0; b < nw; b += 2 * len)
+            for (int j = b; j < b + len; j++)
+                w[j] ^= w[j + len];
+    memcpy(u, w, N);
+#else
+    transform(u, N);
+#endif
+}
+
 int nr5g_polar_decode(struct nr5g_polar_dec *d, const struct nr5g_polar *p, const int16_t *llr,
                       nr5g_polar_check_fn check, void *ctx, uint8_t *c)
 {
+    if (d->sched_for != p || p != &d->cache) {
+        schedule(d, p);
+        d->sched_for = p == &d->cache ? p : NULL;
+    }
     d->p = p;
     d->ch = llr;
     d->n = p->n;
-    d->kpos = 0;
-    memset(d->aref, 0, sizeof d->aref);
-    memset(d->bref, 0, sizeof d->bref);
+    d->n_pc = p->n_pc;
     d->nfree = 0;
     for (int i = d->L - 1; i > 0; i--)
         d->freeid[d->nfree++] = i;
@@ -557,24 +636,22 @@ int nr5g_polar_decode(struct nr5g_polar_dec *d, const struct nr5g_polar *p, cons
     d->nact = 1;
     d->pm[0] = 0;
     d->y[0] = 0;
-    for (int s = 0; s <= p->n; s++) {
-        d->aslot[s][0] = 0;
-        d->aref[s][0] = 1;
-        d->bslot[s][0] = 0;
-        d->bref[s][0] = 1;
-    }
-    for (int i = 0; i < p->N; i++)
-        d->ntype[0][i] = p->kind[i] == 0 ? T_R0 : p->kind[i] == 1 ? T_R1 : T_GEN;
-    for (int st = 1; st <= p->n; st++)
-        for (int i = 0; i < p->N >> st; i++) {
-            int l = d->ntype[st - 1][2 * i], r = d->ntype[st - 1][2 * i + 1];
-            d->ntype[st][i] = l == T_R0 && r == T_R0 ? T_R0
-                            : l == T_R1 && r == T_R1 ? T_R1
-                            : l == T_R0 && (r == T_REP || (st == 1 && r == T_R1)) ? T_REP
-                            : r == T_R1 && (l == T_SPC || (st == 2 && l == T_REP)) ? T_SPC
-                            : T_GEN;
+    for (int i = 0; i < d->nops; i++) {
+        const struct op *o = &d->ops[i];
+        switch (o->type) {
+        case OP_F: op_f(d, o->s); break;
+        case OP_G: op_g(d, o->s); break;
+        case OP_C:
+            for (int a = 0; a < d->nact; a++)
+                op_c(d, o, d->act[a]);
+            break;
+        case OP_R0: op_r0(d, o); break;
+        case OP_REP: op_rep(d, o); break;
+        case OP_R1: op_r1(d, o); break;
+        case OP_SPC: op_spc(d, o); break;
+        default: op_leaf(d, o); break;
         }
-    node(d, p->n, 0);
+    }
 
     /* Paths in order of metric; first that passes the check wins. */
     int order[LMAX], na = d->nact;
@@ -585,16 +662,23 @@ int nr5g_polar_decode(struct nr5g_polar_dec *d, const struct nr5g_polar *p, cons
             order[j] = order[j - 1];
             order[j - 1] = t;
         }
-    const int K = p->K;
+    const int K = p->K, N = p->N;
     for (int i = 0; i < na; i++) {
-        const uint8_t *b = d->bits + order[i] * 1024;
+        int q = order[i];
+        for (int k = 0; k < d->nspine; k++)
+            op_c(d, &d->spine[k], q);
+        uint8_t u[NR5G_POLAR_NMAX];
+        memcpy(u, d->out[d->n] + ((size_t)q << d->n), N);
+        encode_bytes(u, N);
         for (int k = 0; k < K; k++)
-            c[p->i_il ? p->pi[k] : k] = b[k];
+            c[p->i_il ? p->pi[k] : k] = u[d->info[k]];
         if (!check || check(c, K, ctx))
             return 0;
     }
-    const uint8_t *b = d->bits + order[0] * 1024;
+    uint8_t u[NR5G_POLAR_NMAX];          /* spine already combined for order[0] */
+    memcpy(u, d->out[d->n] + ((size_t)order[0] << d->n), N);
+    encode_bytes(u, N);
     for (int k = 0; k < K; k++)
-        c[p->i_il ? p->pi[k] : k] = b[k];
+        c[p->i_il ? p->pi[k] : k] = u[d->info[k]];
     return -1;
 }
