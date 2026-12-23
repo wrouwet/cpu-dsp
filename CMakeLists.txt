@@ -28,7 +28,7 @@ add_library(nr5g STATIC
   src/dvb_tables.c src/dvb.c)
 if(CMAKE_SYSTEM_PROCESSOR MATCHES "aarch64|arm64")
   enable_language(ASM)
-  target_sources(nr5g PRIVATE src/ldpc_dec_a55.S)
+  target_sources(nr5g PRIVATE src/ldpc_dec_a55.S src/lte_turbo_a55.S)
 endif()
 option(CPUFEC_SVE "aarch64: add SVE kernels (256/512-bit), chosen at run time" ON)
 if(CMAKE_SYSTEM_PROCESSOR MATCHES "aarch64|arm64" AND CPUFEC_SVE)

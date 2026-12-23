@@ -33,6 +33,14 @@ static void TN(siso)(const TT *A, const TT *B, int M, TT *ainit, TT *binit,
     /* Forward. */
     for (int s = 0; s < 8; s++)
         t_st(alpha + s * TW, a[s]);
+#ifdef T_ASM_FW
+    {
+        TT st[8][TW];
+        for (int s = 0; s < 8; s++)
+            t_st(st[s], a[s]);
+        T_ASM_FW(A, B, M, st, alpha + 8 * TW);
+    }
+#else
     for (int j = 0; j < M; j++) {
         tv x = t_ld(A + j * TW), y = t_ld(B + j * TW);
         tv g0 = t_qadd(x, y), g1 = t_qsub(x, y);
@@ -67,7 +75,20 @@ static void TN(siso)(const TT *A, const TT *B, int M, TT *ainit, TT *binit,
             t_st(alpha + ((j + 1) * 8 + s) * TW, a[s]);
         }
     }
+#endif
     /* Backward with LLRs. */
+#ifdef T_ASM_BW
+    {
+        static const TT k[3][TW] = {{[0 ... TW - 1] = T_MINV}, {[0 ... TW - 1] = -T_LE},
+                                    {[0 ... TW - 1] = T_LE}};
+        TT st[8][TW];
+        for (int s = 0; s < 8; s++)
+            t_st(st[s], b[s]);
+        T_ASM_BW(A, B, M, st, alpha, Le, k);
+        for (int s = 0; s < 8; s++)
+            b[s] = t_ld(st[s]);
+    }
+#else
     for (int j = M - 1; j >= 0; j--) {
         tv x = t_ld(A + j * TW), y = t_ld(B + j * TW);
         tv g0 = t_qadd(x, y), g1 = t_qsub(x, y);
@@ -108,6 +129,7 @@ static void TN(siso)(const TT *A, const TT *B, int M, TT *ainit, TT *binit,
         l = t_min(t_max(l, t_dup(-T_LE)), t_dup(T_LE));
         t_st(Le + j * TW, l);
     }
+#endif
     /* Boundaries for the next iteration: window w starts where window w-1
      * ended (alpha), ends where window w+1 started (beta). */
     TT ae[8][TW], bs[8][TW];
