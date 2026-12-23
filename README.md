@@ -1,9 +1,18 @@
-# cpu-fec
+# cpu-dsp
 
-Fast forward error correction on general-purpose CPUs. The goal is the
-highest decoded throughput per core at near-reference SNR, on Arm (NEON,
+Fast signal-processing libraries for general-purpose CPUs: Arm (NEON,
 Cortex-A55 first; SVE with 256/512-bit vectors) and x86 (SSE4.1, AVX2,
-AVX-512BW).
+AVX-512BW). Each library is a plain C API with run-time kernel selection
+and bit-identical results on every target.
+
+| Library | Scope | Status |
+|---|---|---|
+| **cpu-fec** (this page) | channel coding: 5G NR, LTE, DVB-S2/S2X | working, verified |
+
+## cpu-fec: forward error correction
+
+The goal is the highest decoded throughput per core at near-reference
+SNR.
 
 | Standard | Code | Encode | Decode | Status |
 |---|---|---|---|---|
@@ -22,7 +31,7 @@ and pkg-config module. See the [integration guide](docs/api.md) and
 
 Contributions from people and AI agents are welcome: see
 [CONTRIBUTING.md](CONTRIBUTING.md), [AGENTS.md](AGENTS.md) and the
-[issues](https://github.com/wrouwet/cpu-fec/issues).
+[issues](https://github.com/wrouwet/cpu-dsp/issues).
 
 ## Performance
 

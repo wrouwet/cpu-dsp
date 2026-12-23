@@ -1,6 +1,7 @@
-# Contributing to cpu-fec
+# Contributing to cpu-dsp
 
-cpu-fec aims at the fastest CPU implementations of standard FEC codes. A
+cpu-dsp collects the fastest CPU implementations of signal-processing
+kernels; its first library, cpu-fec, covers standard FEC codes. A
 change is welcome when it makes something faster without losing SNR, adds a
 standard, or improves verification.
 
