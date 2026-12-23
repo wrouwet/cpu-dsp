@@ -83,13 +83,19 @@ struct nr5g_polar_dec *nr5g_polar_dec_new(int L)
     if (!d)
         return NULL;
     d->L = L;
+    int ok = 1;
     for (int s = 0; s <= SMAX; s++) {
         d->alpha[s] = malloc(sizeof(int16_t) * L << s);
         d->bl[s] = malloc(((size_t)L << s) / 2 + 1);
         d->out[s] = malloc((size_t)L << s);
+        ok &= d->alpha[s] && d->bl[s] && d->out[s];
     }
     if (L == 1)
-        d->sc = malloc(sizeof(struct sc_op) * OPMAX);
+        ok &= (d->sc = malloc(sizeof(struct sc_op) * OPMAX)) != NULL;
+    if (!ok) {
+        nr5g_polar_dec_free(d);
+        return NULL;
+    }
     return d;
 }
 
