@@ -54,7 +54,7 @@ add_library(cpudsp::fft ALIAS dsp_fft)
 target_link_libraries(dsp_fft PRIVATE m)
 target_include_directories(dsp_fft PUBLIC $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
                                           $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>)
-set_target_properties(dsp_fft PROPERTIES C_VISIBILITY_PRESET hidden
+set_target_properties(dsp_fft PROPERTIES C_VISIBILITY_PRESET hidden EXPORT_NAME fft
                       VERSION ${PROJECT_VERSION} SOVERSION ${PROJECT_VERSION_MAJOR})
 option(DSP_FFT_LOCALIZE "static library: make internal symbols local (needs objcopy)" ON)
 if(NOT BUILD_SHARED_LIBS AND DSP_FFT_LOCALIZE AND CMAKE_OBJCOPY AND NOT APPLE)
