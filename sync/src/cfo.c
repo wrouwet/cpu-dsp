@@ -277,24 +277,48 @@ void dsp_sync_nco_mix_cs16(struct dsp_sync_nco *o, const int16_t *x, int16_t *y,
 
 /* ---- Timing from the pilot phase slope ----------------------------------- */
 
-float dsp_sync_delay_from_pilots(const float *y, const float *x, int n, int spacing, int nfft)
+/* Two stages: the lag-1 product sum gives an unambiguous coarse slope;
+ * after removing it, the lag-D sum (D = n/8, at most 16) measures the
+ * residual D times more precisely (its range, +-nfft/(2 spacing D),
+ * covers the coarse error with margin above about -3 dB). */
+static double lag_angle(const float *h, int n, int D)
 {
     double ar = 0, ai = 0;
-    float pr = 0, pi = 0;
+    for (int i = D; i < n; i++) {
+        ar += (double)h[2 * i] * h[2 * (i - D)] + (double)h[2 * i + 1] * h[2 * (i - D) + 1];
+        ai += (double)h[2 * i + 1] * h[2 * (i - D)] - (double)h[2 * i] * h[2 * (i - D) + 1];
+    }
+    return atan2(ai, ar);
+}
+
+float dsp_sync_delay_from_pilots(const float *y, const float *x, int n, int spacing, int nfft)
+{
+    if (n < 2) return 0.f;
+    float hb[2 * 512], *h = n <= 512 ? hb : malloc(sizeof(float) * 2 * n);
+    if (!h) return 0.f;
     for (int i = 0; i < n; i++) {
         float hr = y[2 * i], hi = y[2 * i + 1];
         if (x) {
             float xr = x[2 * i], xi = x[2 * i + 1];
-            float t = hr * xr + hi * xi;
-            hi = hi * xr - y[2 * i] * xi;
-            hr = t;
+            h[2 * i] = hr * xr + hi * xi;
+            h[2 * i + 1] = hi * xr - hr * xi;
+        } else {
+            h[2 * i] = hr;
+            h[2 * i + 1] = hi;
         }
-        if (i) {   /* h_i conj(h_{i-1}) */
-            ar += hr * pr + hi * pi;
-            ai += hi * pr - hr * pi;
-        }
-        pr = hr;
-        pi = hi;
     }
-    return (float)(-atan2(ai, ar) * nfft / (SYNC_2PI * spacing));
+    double w1 = lag_angle(h, n, 1);   /* = -2 pi spacing tau / nfft */
+    int D = n / 8 > 16 ? 16 : n / 8;
+    double w = w1;
+    if (D >= 2) {
+        for (int i = 0; i < n; i++) {
+            double a = -w1 * i, c = cos(a), s = sin(a);
+            float r = (float)(h[2 * i] * c - h[2 * i + 1] * s), q = (float)(h[2 * i] * s + h[2 * i + 1] * c);
+            h[2 * i] = r;
+            h[2 * i + 1] = q;
+        }
+        w = w1 + lag_angle(h, n, D) / D;
+    }
+    if (h != hb) free(h);
+    return (float)(-w * nfft / (SYNC_2PI * spacing));
 }

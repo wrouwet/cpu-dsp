@@ -177,7 +177,7 @@ int dsp_sync_lte_sss_detect_ref(const float *sss, const float *pss, int nid2, in
 void dsp_sync_nr_pbch_dmrs_extract(const float *grid, int ncellid, float y[2 * 144]);
 /* Detect i_SSB_bar (0..7: L_max = 4: i_SSB + 4 n_hf; else the 3 LSBs of
  * the SSB index) from the 144 DMRS REs. The REs are correlated in groups of
- * 12 consecutive DMRS and combined non-coherently (robust to delay spread
+ * 6 consecutive DMRS (24 subcarriers) and combined non-coherently (robust to delay spread
  * and CFO). metric[8] (optional) gets the normalised metric per hypothesis.
  * Returns i_SSB_bar. */
 int dsp_sync_nr_pbch_dmrs_detect(const float *y, int ncellid, float *metric);

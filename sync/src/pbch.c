@@ -27,11 +27,16 @@ void dsp_sync_nr_pbch_dmrs_extract(const float *grid, int ncellid, float y[2 * 1
     }
 }
 
+/* Groups of 6 consecutive DMRS (24 subcarriers) are summed coherently and
+ * combined non-coherently: 12 per group lost 3-10 points of Pd at 3 us of
+ * delay spread, 3-4 per group lose ~0.5-1 dB of combining gain. */
+#define PBCH_GS 6
 int dsp_sync_nr_pbch_dmrs_detect(const float *y, int ncellid, float *metric)
 {
+    int GS = PBCH_GS;
     double den = 0;
     for (int m = 0; m < 144; m++) den += (double)y[2 * m] * y[2 * m] + (double)y[2 * m + 1] * y[2 * m + 1];
-    den *= 12;
+    den *= GS;
     int best = 0;
     float bm = -1;
     for (int i = 0; i < 8; i++) {
@@ -40,9 +45,9 @@ int dsp_sync_nr_pbch_dmrs_detect(const float *y, int ncellid, float *metric)
         uint8_t c[288];
         dsp_sync_gold(cinit, 288, c);
         double m = 0;
-        for (int g = 0; g < 12; g++) {
+        for (int g = 0; g < 144 / GS; g++) {
             float cr = 0, ci = 0;
-            for (int k = 12 * g; k < 12 * g + 12; k++) {
+            for (int k = GS * g; k < GS * g + GS; k++) {
                 /* y conj(r), r = ((1-2c0) + j(1-2c1)) / sqrt2; the 1/sqrt2 cancels in the ratio */
                 float rr = 1.f - 2.f * c[2 * k], ri = 1.f - 2.f * c[2 * k + 1];
                 cr += y[2 * k] * rr + y[2 * k + 1] * ri;

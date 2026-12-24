@@ -78,22 +78,36 @@ static void best2(float m, int id, float *b1, int *i1, float *b2)
     else if (m > *b2) *b2 = m;
 }
 
-/* z[n] = sss[n] conj(h[n]), h = pss d. Returns sum |z|^2 per segment in e[]. */
+/* z[n] = sss[n] conj(h[n]) with h the PSS-based channel estimate
+ * pss[n] conj(d[n]) smoothed over SSS_HW subcarriers on each side (the raw
+ * per-subcarrier estimate is as noisy as the SSS itself, and coherent
+ * detection with it loses to non-coherent below about 0 dB; 7 subcarriers
+ * gain 8 dB of estimate SNR while tolerating ~2 us of delay spread at
+ * 15 kHz SCS). Without pss: z = sss. */
+#define SSS_HW 3
 static void prep_z(const float *sss, const float *pss, const float *dpss_cf, const int8_t *dpss,
                    int n, float *z)
 {
+    if (!pss) {
+        for (int k = 0; k < 2 * n; k++) z[k] = sss[k];
+        return;
+    }
+    float hr[127], hi[127];
     for (int k = 0; k < n; k++) {
-        float yr = sss[2 * k], yi = sss[2 * k + 1];
-        if (!pss) { z[2 * k] = yr; z[2 * k + 1] = yi; continue; }
-        float hr, hi;
-        if (dpss) { hr = pss[2 * k] * dpss[k]; hi = pss[2 * k + 1] * dpss[k]; }
+        if (dpss) { hr[k] = pss[2 * k] * dpss[k]; hi[k] = pss[2 * k + 1] * dpss[k]; }
         else {   /* h = pss conj(d) for complex d (LTE) */
             float dr = dpss_cf[2 * k], di = dpss_cf[2 * k + 1];
-            hr = pss[2 * k] * dr + pss[2 * k + 1] * di;
-            hi = pss[2 * k + 1] * dr - pss[2 * k] * di;
+            hr[k] = pss[2 * k] * dr + pss[2 * k + 1] * di;
+            hi[k] = pss[2 * k + 1] * dr - pss[2 * k] * di;
         }
-        z[2 * k] = yr * hr + yi * hi;
-        z[2 * k + 1] = yi * hr - yr * hi;
+    }
+    for (int k = 0; k < n; k++) {
+        float ar = 0, ai = 0;
+        int lo = k - SSS_HW < 0 ? 0 : k - SSS_HW, hi2 = k + SSS_HW >= n ? n - 1 : k + SSS_HW;
+        for (int j = lo; j <= hi2; j++) { ar += hr[j]; ai += hi[j]; }
+        float yr = sss[2 * k], yi = sss[2 * k + 1];
+        z[2 * k] = yr * ar + yi * ai;
+        z[2 * k + 1] = yi * ar - yr * ai;
     }
 }
 
