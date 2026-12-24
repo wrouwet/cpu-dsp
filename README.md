@@ -42,17 +42,19 @@ SSE4.1 16-lane path otherwise), GCC 15, `-O3 -march=native` (`-DCPUFEC_NATIVE=ON
 `taskset -c 3 ./build/bench_ldpc`, median of three runs, idle machine on AC
 power.
 
-| Code | 10 fixed iterations | LLRs/s, 10 fixed iterations | Early termination (avg iterations) |
-|---|---|---|---|
-| BG1 Z=384, rate 1/3 (K'=8448) | 81.2 Mbps | 244 M | 99.5 Mbps (7.4) |
-| BG1 Z=384, rate 1/2 | 121.8 Mbps | 244 M | 128.0 Mbps (8.8) |
-| BG1 Z=384, rate 8/9 | 309.8 Mbps | 349 M | 736.5 Mbps (3.4) |
-| BG2 Z=384, rate 1/5 (K'=3840) | 61.1 Mbps | 306 M | 59.7 Mbps (9.94) |
-| BG2 Z=384, rate 2/3 | 234.5 Mbps | 352 M | 396.4 Mbps (4.8) |
-| BG2 Z=52, rate 1/3 (K'=500) | 49.3 Mbps | 148 M | 91.3 Mbps (4.5) |
+| Code (modulation assumed for the bandwidth) | 10 fixed iterations: info / LLRs/s / 5G MHz | Early termination: info (avg it) / LLRs/s / 5G MHz |
+|---|---|---|
+| BG1 Z=384, rate 1/3 (K'=8448), QPSK | 79.5 Mbps / 239 M / 159 MHz | 97.9 Mbps (7.4) / 294 M / 196 MHz |
+| BG1 Z=384, rate 1/2, 16QAM | 118.5 Mbps / 237 M / 79 MHz | 126.4 Mbps (8.8) / 253 M / 84 MHz |
+| BG1 Z=384, rate 8/9, 256QAM | 312.2 Mbps / 351 M / 59 MHz | 729.0 Mbps (3.4) / 820 M / 137 MHz |
+| BG2 Z=384, rate 1/5 (K'=3840), QPSK | 58.9 Mbps / 295 M / 196 MHz | 58.2 Mbps (9.9) / 291 M / 194 MHz |
+| BG2 Z=384, rate 2/3, 64QAM | 231.6 Mbps / 347 M / 77 MHz | 427.2 Mbps (4.5) / 641 M / 142 MHz |
+| BG2 Z=52, rate 1/3 (K'=500), QPSK | 48.2 Mbps / 145 M / 96 MHz | 89.9 Mbps (4.5) / 270 M / 180 MHz |
 
 Mbps counts information bits; LLRs/s counts received coded bits (Mbps x
-E/K'). For a given carrier the decoder's input rate is fixed by the
+E/K'). "5G MHz" is the NR carrier bandwidth one core can decode for **one
+layer** at that modulation, with about 0.75 M data resource elements per
+second per MHz after DMRS and control overhead (LLRs/s / (0.75 M x Qm)). For a given carrier the decoder's input rate is fixed by the
 resource elements and the modulation (coded bits/s = RE/s x Qm x layers),
 not by the code rate, so LLRs/s is the figure to compare against a
 carrier. Per LLR, low code rates cost only about 1.4x more than high ones.
@@ -63,30 +65,33 @@ throughput is higher.
 
 ### LDPC core budget per carrier
 
-Fraction of one core for LDPC decoding, **one layer**, from the measured
-x86 rates above and the Cortex-A55 model estimates (see "Cortex-A55
-(model)"; 1.8 GHz). Data resource elements after DMRS/control overhead:
-about 14 M/s for a 20 MHz NR carrier (106 PRB at 15 kHz, or 51 PRB at
-30 kHz) and 78 M/s for 100 MHz (273 PRB at 30 kHz). "Worst case" is every
-block at 10 iterations; "typical" uses the early-termination iteration
-counts at a 10% BLER operating point (3.4 at rate 8/9, 7.4 at 1/3).
+Fraction of one core for LDPC decoding, **one layer**. x86: measured
+above. Cortex-A55 (1.8 GHz) and Cortex-A78 (2.4 GHz): llvm-mca on the
+instruction stream of a full decode (see "Cortex-A55 (model)"). Data
+resource elements after DMRS/control overhead: about 14 M/s for a 20 MHz
+NR carrier (106 PRB at 15 kHz, or 51 PRB at 30 kHz) and 78 M/s for
+100 MHz (273 PRB at 30 kHz). "Worst case" is every block at 10
+iterations; "typical" uses the early-termination iteration counts at a
+10% BLER operating point (3.4 at rate 8/9, 7.4 at 1/3).
 
-| Carrier, MCS | Info rate | LLRs/s | x86 core: worst / typical | A55 core (model): worst / typical |
-|---|---|---|---|---|
-| 20 MHz, QPSK R=0.3 (cell edge) | 8.4 Mbps | 28 M | 0.11 / 0.09 | 0.72 / 0.52 |
-| 20 MHz, 64QAM R=0.93 (MCS 28) | 78 Mbps | 84 M | 0.24 / 0.10 | 1.5 / 0.50 |
-| 20 MHz, 256QAM R=0.93 | 104 Mbps | 112 M | 0.32 / 0.14 | 2.0 / 0.66 |
-| 100 MHz, QPSK R=0.3 | 47 Mbps | 156 M | 0.64 / 0.52 | 4.0 / 2.9 |
-| 100 MHz, 64QAM R=0.93 | 435 Mbps | 468 M | 1.3 / 0.56 | 8.4 / 2.8 |
-| 100 MHz, 256QAM R=0.93 | 580 Mbps | 624 M | 1.8 / 0.75 | 11 / 3.7 |
+| Carrier, MCS | Info rate | LLRs/s | x86: worst / typical | A55 (model): worst / typical | A78 (model): worst / typical |
+|---|---|---|---|---|---|
+| 20 MHz, QPSK R=0.3 (cell edge) | 8.4 Mbps | 28 M | 0.12 / 0.10 | 0.94 / 0.70 | 0.38 / 0.28 |
+| 20 MHz, 64QAM R=0.93 (MCS 28) | 78 Mbps | 84 M | 0.24 / 0.10 | 2.1 / 0.72 | 0.87 / 0.29 |
+| 20 MHz, 256QAM R=0.93 | 104 Mbps | 112 M | 0.32 / 0.14 | 2.9 / 0.96 | 1.2 / 0.39 |
+| 100 MHz, QPSK R=0.3 | 47 Mbps | 156 M | 0.65 / 0.53 | 5.2 / 3.9 | 2.1 / 1.6 |
+| 100 MHz, 64QAM R=0.93 | 435 Mbps | 468 M | 1.3 / 0.57 | 12 / 4.0 | 4.9 / 1.6 |
+| 100 MHz, 256QAM R=0.93 | 580 Mbps | 624 M | 1.8 / 0.76 | 16 / 5.4 | 6.5 / 2.2 |
 
 Multiply by the number of layers; for TDD multiply by the share of slots
 in that direction. The MCS tables never use high-order
 modulation at low code rates (TS 38.214 Table 5.1.3.1-1/-2: 64QAM from
 R = 0.43, 256QAM from 0.67), so the heavy cases are the high-MCS rows.
-The A55 figures are model estimates, likely optimistic at low rates where
-the check-node messages spill out of L1; Cortex-A78 figures follow the
-A78 tuning pass.
+The A55 and A78 figures are model estimates: caches and branch
+prediction are not modelled (likely optimistic at low rates, where the
+check-node messages spill out of L1), and LLVM 21 has no Cortex-A78
+model (it schedules -mcpu=cortex-a78 with the Cortex-A57 model; the
+Neoverse-N1 model, a close A78 relative, gives about 15% fewer cycles).
 
 LDPC encoder, same core (information bits K per second): BG1 Z=384 4.3 µs
 per code block one bit per byte (1973 Mbps) and 1.84 µs packed (4584
@@ -223,14 +228,21 @@ llvm-mca, a lower bound): DCI A=40 E=216 about 9k cycles at L=1 and 82k at L=8, 
 (3.4-5.7x fewer than before the rework; encoding 3-6x fewer; tables in
 docs/design.md).
 
-Estimated LDPC throughput, one core at 1.8 GHz, from those row costs plus
-about 15% for the syndrome check and column bookkeeping:
+Estimated LDPC throughput per core from llvm-mca on the instruction
+stream of one full decode (qemu trace; A55 at 1.8 GHz, A78 at 2.4 GHz),
+with the 5G bandwidth one core covers for one layer at the modulation
+shown:
 
-| Code (Z = 384) | Model cycles / iteration | 10 fixed iterations | Early termination |
-|---|---|---|---|
-| BG1 R=1/3 (all 46 rows) | ~115k | ~13 Mbps | ~18 Mbps (~7 it) |
-| BG1 R=8/9 (4 core rows) | ~30k | ~50 Mbps | ~150 Mbps (~3.4 it) |
-| BG2 R=1/5 (all 42 rows) | ~83k | ~8 Mbps | ~9 Mbps |
+| Code | Core | Cycles / iteration | 10 fixed iterations: info / LLRs/s / 5G MHz | Early termination: info / 5G MHz |
+|---|---|---|---|---|
+| BG1 Z=384 R=1/3, QPSK | A55 | 153k | 9.9 Mbps / 30 M / 20 MHz | 13.4 Mbps / 27 MHz |
+| | A78 | 83k | 24.3 Mbps / 73 M / 49 MHz | 32.8 Mbps / 66 MHz |
+| BG1 Z=384 R=8/9, 256QAM | A55 | 44k | 34.8 Mbps / 39 M / 6.5 MHz | 104 Mbps / 19 MHz |
+| | A78 | 24k | 85.4 Mbps / 96 M / 16 MHz | 254 Mbps / 48 MHz |
+| BG2 Z=384 R=1/5, QPSK | A55 | 98k | 7.0 Mbps / 35 M / 23 MHz | 7.1 Mbps / 23 MHz |
+| | A78 | 53k | 17.4 Mbps / 87 M / 58 MHz | 17.5 Mbps / 58 MHz |
+| BG2 Z=52 R=1/3, QPSK | A55 | 16k | 5.7 Mbps / 17 M / 11 MHz | 12.5 Mbps / 25 MHz |
+| | A78 | 7.0k | 17.3 Mbps / 52 M / 35 MHz | 38 Mbps / 76 MHz |
 
 Expect real numbers below these, mostly at low rates: there the check-node
 messages (about 120 KB for BG1 R=1/3) do not fit the A55's L1 data cache
