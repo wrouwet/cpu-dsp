@@ -96,3 +96,9 @@ endforeach()
 add_executable(ofdm_bench bench/bench_ofdm.c)
 target_link_libraries(ofdm_bench dsp_ofdm_internal m)
 target_include_directories(ofdm_bench PRIVATE src)
+target_compile_options(ofdm_bench PRIVATE -Wno-missing-field-initializers)
+
+# The example links the public library only (checks the exported API).
+add_executable(ofdm_example examples/pdsch_slot.c)
+target_link_libraries(ofdm_example cpudsp::ofdm m)
+add_test(NAME ofdm_example COMMAND ofdm_example)

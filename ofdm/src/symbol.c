@@ -38,12 +38,13 @@ size_t dsp_ofdm_symbol_start(unsigned mu, unsigned nfft, int extended, unsigned 
 #define GEN_CP(NAME, NAME_IP, T)                                                   \
 void NAME(const T *sym, unsigned nfft, unsigned ncp, T *out)                       \
 {                                                                                  \
-    memcpy(out, sym + nfft - ncp, ncp * sizeof(T));                                \
-    memcpy(out + ncp, sym, nfft * sizeof(T));                                      \
+    ofdm_copy((uint8_t *)out, (const uint8_t *)(sym + nfft - ncp), ncp * sizeof(T)); \
+    ofdm_copy((uint8_t *)(out + ncp), (const uint8_t *)sym, nfft * sizeof(T));     \
 }                                                                                  \
 void NAME_IP(T *buf, unsigned nfft, unsigned ncp)                                  \
 {                                                                                  \
-    memcpy(buf, buf + nfft, ncp * sizeof(T));   /* buf + ncp holds the symbol */   \
+    /* buf + ncp holds the symbol; source and destination do not overlap */      \
+    ofdm_copy((uint8_t *)buf, (const uint8_t *)(buf + nfft), ncp * sizeof(T));    \
 }
 GEN_CP(dsp_ofdm_cp_insert_cf32, dsp_ofdm_cp_insert_inplace_cf32, dsp_cf32_t)
 GEN_CP(dsp_ofdm_cp_insert_cs16, dsp_ofdm_cp_insert_inplace_cs16, dsp_cs16_t)

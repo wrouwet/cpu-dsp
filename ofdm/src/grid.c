@@ -229,8 +229,8 @@ run_tx(uint8_t *dst, const uint8_t **s, const unsigned *st, const struct seg *g,
     case SEG_RUN: {
         unsigned c = g->cls[0];
         size_t b = (size_t)g->count * E;
-        if (st[c]) { memcpy(dst, s[c], b); s[c] += b; }
-        else memset(dst, 0, b);
+        if (st[c]) { ofdm_copy(dst, s[c], b); s[c] += b; }
+        else ofdm_zero(dst, b);
         break;
     }
     case SEG_ALT: {
@@ -287,7 +287,7 @@ run_rx(const uint8_t *src, uint8_t **o, const struct seg *g, const unsigned E)
     case SEG_RUN: {
         unsigned c = g->cls[0];
         size_t b = (size_t)g->count * E;
-        if (o[c]) { memcpy(o[c], src, b); o[c] += b; }
+        if (o[c]) { ofdm_copy(o[c], src, b); o[c] += b; }
         break;
     }
     case SEG_ALT: {

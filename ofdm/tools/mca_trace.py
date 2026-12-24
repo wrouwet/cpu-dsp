@@ -63,7 +63,7 @@ def trace(binary, args, marker, skip):
     tdir = os.environ.get('OFDM_TRACE_DIR', os.path.dirname(os.path.abspath(binary)))
     with tempfile.TemporaryDirectory(dir=tdir) as td:
         log = os.path.join(td, 'q.log')
-        subprocess.run(['qemu-aarch64', '-L', '/usr/aarch64-linux-gnu', '-cpu', 'max',
+        subprocess.run(['qemu-aarch64', '-L', '/usr/aarch64-linux-gnu', '-cpu', 'cortex-a55',
                         '-one-insn-per-tb', '-d', 'exec,nochain', '-D', log, binary] + args,
                        stdout=subprocess.DEVNULL)
         seq, state, seen = [], 0, 0
