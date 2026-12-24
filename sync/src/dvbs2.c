@@ -263,75 +263,126 @@ long dsp_sync_dvbs2_frame_sync_ref(const float *x, long n, float *metric,
 
 /* ---- PLSC decoding and data-aided estimation ----------------------------- */
 
-/* CFO (cycles/symbol) and phase at symbol 0 from z(n) = h(n) conj(s(n)). */
-static void da_est(const float *z, int n, float *cfo, float *phase)
+/* PLSC decoding without a phase reference:
+ *   r(n) = h(n) conj(u_n) (pi/2-BPSK rotation removed), PLSC part descrambled.
+ * For a CFO hypothesis f: rf(n) = r(n) e^{-j 2 pi f n}; the correlation with
+ * codeword (w, b6, b7) over all 90 symbols is
+ *   C = S_f + (-1)^b6 FHT32(v)[w],  v_i = rf(26+2i) + (1-2 b7) rf(27+2i),
+ *   S_f = sum_{n<26} rf(n) a_n (SOF, known),
+ * and the metric is |C|^2: no phase estimate is needed, and the SOF adds
+ * coherently. f runs over a grid with step 0.003 cycles/symbol (< 0.45 rad
+ * of phase error at the header ends): +-max_cfo around 0 when the caller
+ * knows the residual CFO is bounded (after coarse correction), else +-0.03
+ * around a coarse estimate from the 57 header differentials. Cost per grid
+ * point: 90 complex rotations + 2 complex 32-point FHTs. */
+static void hdr_r(const float *h, float *r)
 {
-    double ar = 0, ai = 0;
-    for (int k = 0; k + 1 < n; k++) {
-        ar += (double)z[2 * k + 2] * z[2 * k] + (double)z[2 * k + 3] * z[2 * k + 1];
-        ai += (double)z[2 * k + 3] * z[2 * k] - (double)z[2 * k + 2] * z[2 * k + 1];
+    for (int n = 0; n < 90; n++) {
+        float ur = n & 1 ? -0.70710678f : 0.70710678f, ui = 0.70710678f;
+        float rr = h[2 * n] * ur + h[2 * n + 1] * ui, ri = h[2 * n + 1] * ur - h[2 * n] * ui;
+        float sg = n >= 26 ? (float)(1 - 2 * scr_bit(n - 26)) : 1.f;
+        r[2 * n] = rr * sg;
+        r[2 * n + 1] = ri * sg;
     }
-    double f = atan2(ai, ar) / SYNC_2PI;
-    double sr = 0, si = 0;
-    for (int k = 0; k < n; k++) {
-        double a = -SYNC_2PI * f * k, c = cos(a), s = sin(a);
-        sr += z[2 * k] * c - z[2 * k + 1] * s;
-        si += z[2 * k] * s + z[2 * k + 1] * c;
-    }
-    *cfo = (float)f;
-    *phase = (float)atan2(si, sr);
 }
 
-int dsp_sync_dvbs2_plsc_decode(const float *h, struct dsp_sync_dvbs2_plsc *res)
+int dsp_sync_dvbs2_plsc_decode(const float *h, float max_cfo, struct dsp_sync_dvbs2_plsc *res)
 {
-    float ref[2 * 90], z[2 * 90];
-    dsp_sync_dvbs2_header(0, ref);   /* SOF part is independent of the PLS */
-    for (int k = 0; k < 26; k++) {
-        z[2 * k] = h[2 * k] * ref[2 * k] + h[2 * k + 1] * ref[2 * k + 1];
-        z[2 * k + 1] = h[2 * k + 1] * ref[2 * k] - h[2 * k] * ref[2 * k + 1];
+    float r[180], ref[180], z[180];
+    hdr_r(h, r);
+    /* coarse CFO from the differentials: SOF terms and PLSC pairs (sign b7) */
+    int8_t ks[25], kp[32];
+    sof_coefs(ks);
+    plsc_coefs(kp);
+    double sr = 0, si = 0, qr = 0, qi = 0;
+    for (int n = 0; n < 89; n++) {
+        const float *a = h + 2 * n, *b = a + 2;
+        double dr = b[0] * a[0] + b[1] * a[1], di = b[1] * a[0] - b[0] * a[1];
+        double vr = di, vi = -dr;   /* times -j */
+        if (n < 25) { sr += ks[n] * vr; si += ks[n] * vi; }
+        else if (n >= 26 && !((n - 26) & 1)) { qr += kp[(n - 26) / 2] * vr; qi += kp[(n - 26) / 2] * vi; }
     }
-    float f, ph;
-    da_est(z, 26, &f, &ph);
-    /* soft a_n for n = 26..89: Re(h e^{-j theta_n} conj(u_n)) */
-    float a[64];
-    for (int k = 0; k < 64; k++) {
-        int n = 26 + k;
-        double th = ph + SYNC_2PI * f * n, c = cos(th), s = sin(th);
-        double rr = h[2 * n] * c + h[2 * n + 1] * s, ri = h[2 * n + 1] * c - h[2 * n] * s;
-        double ur = n & 1 ? -0.70710678 : 0.70710678, ui = 0.70710678;
-        a[k] = (float)((rr * ur + ri * ui) * (1 - 2 * scr_bit(k)));
-    }
-    float bestv = -1;
+    double cr = sr + qr, ci = si + qi, dr2 = sr - qr, di2 = si - qi;
+    double f0 = (cr * cr + ci * ci >= dr2 * dr2 + di2 * di2 ? atan2(ci, cr) : atan2(di2, dr2)) / SYNC_2PI;
+    int8_t as[26];
+    for (int n = 0; n < 26; n++) as[n] = (int8_t)(1 - 2 * sof_bit(n));
+    double best = -1, bestf = f0;
     int bw = 0, b7 = 0, neg = 0;
     double en = 0;
-    for (int k = 0; k < 64; k++) en += a[k] * a[k];
-    for (int t = 0; t < 2; t++) {
-        float v[2 * 32];
-        for (int i = 0; i < 32; i++) {
-            v[2 * i] = a[2 * i] + (t ? -a[2 * i + 1] : a[2 * i + 1]);
-            v[2 * i + 1] = 0;
+    for (int n = 0; n < 90; n++) en += (double)r[2 * n] * r[2 * n] + (double)r[2 * n + 1] * r[2 * n + 1];
+    /* grid: +-max_cfo around 0 when the caller bounds the CFO, else +-0.03
+     * around the coarse estimate */
+    double fc = max_cfo > 0 ? 0 : f0, span = max_cfo > 0 ? max_cfo : 0.03;
+    int K = (int)ceil(span / 0.003);
+    for (int fi = -K; fi <= K; fi++) {
+        double f = fc + 0.003 * fi;
+        float rf[180];
+        for (int n = 0; n < 90; n++) {
+            double ang = -SYNC_2PI * f * (n - 45), c = cos(ang), s = sin(ang);
+            rf[2 * n] = (float)(r[2 * n] * c - r[2 * n + 1] * s);
+            rf[2 * n + 1] = (float)(r[2 * n] * s + r[2 * n + 1] * c);
         }
-        sync_fwht_cf32(v, 32);
-        for (int w = 0; w < 32; w++) {
-            float c = v[2 * w];
-            if (fabsf(c) > bestv) { bestv = fabsf(c); bw = w; b7 = t; neg = c < 0; }
+        float Sr = 0, Si = 0;
+        for (int n = 0; n < 26; n++) { Sr += rf[2 * n] * as[n]; Si += rf[2 * n + 1] * as[n]; }
+        for (int t = 0; t < 2; t++) {
+            float v[64];
+            for (int i = 0; i < 32; i++) {
+                const float *p0 = rf + 2 * (26 + 2 * i), *p1 = p0 + 2;
+                v[2 * i] = p0[0] + (t ? -p1[0] : p1[0]);
+                v[2 * i + 1] = p0[1] + (t ? -p1[1] : p1[1]);
+            }
+            sync_fwht_cf32(v, 32);
+            for (int w = 0; w < 32; w++)
+                for (int sg = 0; sg < 2; sg++) {
+                    float xr = Sr + (sg ? -v[2 * w] : v[2 * w]), xi = Si + (sg ? -v[2 * w + 1] : v[2 * w + 1]);
+                    double m = (double)xr * xr + (double)xi * xi;
+                    if (m > best) { best = m; bw = w; b7 = t; neg = sg; bestf = f; }
+                }
         }
     }
-    /* w: bit0 = b1 .. bit4 = b5; negative correlation: b6 = 1 */
+    /* w: bit0 = b1 .. bit4 = b5; negated correlation: b6 = 1 */
     int b6bits = 0;
     for (int i = 0; i < 5; i++) b6bits |= ((bw >> i) & 1) << (5 - i);
     b6bits |= neg;
     int pls = (b6bits << 1) | b7;
     res->modcod = pls >> 2;
     res->type = pls & 3;
-    res->metric = en > 0 ? (float)(bestv * bestv / (64.0 * en)) : 0.f;
-    /* re-estimate on all 90 symbols */
+    res->metric = en > 0 ? (float)(best / (90.0 * en)) : 0.f;
+    /* data-aided re-estimate on all 90 now-known symbols, around bestf */
     dsp_sync_dvbs2_header(pls, ref);
     for (int k = 0; k < 90; k++) {
-        z[2 * k] = h[2 * k] * ref[2 * k] + h[2 * k + 1] * ref[2 * k + 1];
-        z[2 * k + 1] = h[2 * k + 1] * ref[2 * k] - h[2 * k] * ref[2 * k + 1];
+        double ang = -SYNC_2PI * bestf * k, c = cos(ang), s = sin(ang);
+        float zr = h[2 * k] * ref[2 * k] + h[2 * k + 1] * ref[2 * k + 1];
+        float zi = h[2 * k + 1] * ref[2 * k] - h[2 * k] * ref[2 * k + 1];
+        z[2 * k] = (float)(zr * c - zi * s);
+        z[2 * k + 1] = (float)(zr * s + zi * c);
     }
-    da_est(z, 90, &res->cfo, &res->phase);
+    /* ML refinement: |sum z e^{-j2 pi f k}| on a fine grid + parabola */
+    double P[7], bf = 0;
+    for (int i = 0; i < 7; i++) {
+        double f = 0.001 * (i - 3), ar = 0, ai = 0;
+        for (int k = 0; k < 90; k++) {
+            double a = -SYNC_2PI * f * (k - 44.5), c = cos(a), s = sin(a);
+            ar += z[2 * k] * c - z[2 * k + 1] * s;
+            ai += z[2 * k] * s + z[2 * k + 1] * c;
+        }
+        P[i] = ar * ar + ai * ai;
+    }
+    int im = 0;
+    for (int i = 1; i < 7; i++) if (P[i] > P[im]) im = i;
+    bf = 0.001 * (im - 3);
+    if (im > 0 && im < 6) {
+        double den = P[im - 1] - 2 * P[im] + P[im + 1];
+        if (den < 0) bf += 0.001 * 0.5 * (P[im - 1] - P[im + 1]) / den;
+    }
+    double ar = 0, ai = 0;
+    for (int k = 0; k < 90; k++) {
+        double a = -SYNC_2PI * bf * k, c = cos(a), s = sin(a);
+        ar += z[2 * k] * c - z[2 * k + 1] * s;
+        ai += z[2 * k] * s + z[2 * k + 1] * c;
+    }
+    res->cfo = (float)(bestf + bf);
+    res->phase = (float)atan2(ai, ar);
     return pls;
 }
 
@@ -434,7 +485,7 @@ long dsp_sync_gardner_run(struct dsp_sync_gardner *g, const float *in, long n, f
             farrow(g->hist + 2, mu, ys);   /* between samples 2 and 3 of 5 */
             farrow(g->hist, mu, ym);       /* half a symbol earlier */
             if (g->have_prev) {
-                float e = ym[0] * (g->prev[0] - ys[0]) + ym[1] * (g->prev[1] - ys[1]);
+                float e = ym[0] * (ys[0] - g->prev[0]) + ym[1] * (ys[1] - g->prev[1]);
                 g->integ += g->ki * e;
                 g->w = 0.5f * (1.f + g->integ + g->kp * e);
             }

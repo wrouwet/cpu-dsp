@@ -285,11 +285,14 @@ struct dsp_sync_dvbs2_plsc {
     float cfo;      /* data-aided CFO over the 90 header symbols, cycles/symbol */
     float phase;    /* carrier phase at the first header symbol, radians */
 };
-/* Decode the PLSC from the 90 header symbols h (cf32, SOF at h[0]): phase
- * and CFO from the SOF, coherent soft bits, ML over the 128 codewords with
- * two 32-point fast Hadamard transforms; then re-estimates CFO and phase on
- * all 90 now-known symbols. Returns the 7-bit PLS value (modcod << 2 | type). */
-int dsp_sync_dvbs2_plsc_decode(const float *h, struct dsp_sync_dvbs2_plsc *res);
+/* Decode the PLSC from the 90 header symbols h (cf32, SOF at h[0]) without
+ * a phase reference: ML over the 128 codewords x a grid of CFO hypotheses,
+ * metric |SOF correlation + PLSC correlation|^2 with two 32-point fast
+ * Hadamard transforms per CFO point. max_cfo (cycles/symbol): bound on the
+ * residual CFO (grid +-max_cfo); <= 0 searches +-0.03 around a
+ * differential estimate. Then re-estimates CFO and phase on all 90 known
+ * symbols. Returns the 7-bit PLS value (modcod << 2 | type). */
+int dsp_sync_dvbs2_plsc_decode(const float *h, float max_cfo, struct dsp_sync_dvbs2_plsc *res);
 /* The 90 header symbols for a PLS value (transmitter side, for tests). */
 void dsp_sync_dvbs2_header(int pls, float h[2 * 90]);
 /* PL scrambling sequence R_n(i) in 0..3 for i = 0..len-1 (EN 302 307-1 5.5.4). */

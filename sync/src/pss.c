@@ -26,7 +26,7 @@ struct dsp_sync_pss {
     long x8cap;
     float *mbuf;          /* [3][ms] */
     long ms;              /* mbuf row stride */
-    int64_t *esum;        /* prefix energies */
+    int32_t *esum;        /* prefix energies (int8 units: < 2^31 per chunk) */
     /* FFT */
     int N;                /* FFT size */
     float *P;             /* conj FFT of segment replicas, cf32[3][nseg][N] */
@@ -147,7 +147,7 @@ dsp_sync_pss *dsp_sync_pss_new(const struct dsp_sync_pss_cfg *cfg)
     p->x8 = malloc(2 * p->x8cap + 64);
     p->ms = 4L * L > PSS_CHUNK ? 4L * L : PSS_CHUNK;
     p->mbuf = malloc(sizeof(float) * 3 * p->ms);
-    p->esum = malloc(sizeof(int64_t) * (PSS_CHUNK + L + 1));
+    p->esum = malloc(sizeof(int32_t) * (PSS_CHUNK + L + 8) + sizeof(int16_t) * (PSS_CHUNK + L + 32));
     if (p->method == DSP_SYNC_PSS_FFT) {
         p->N = 4 * L;
         p->P = malloc(sizeof(float) * 2 * p->N * 3 * nseg);
@@ -255,6 +255,80 @@ static void track(struct dsp_sync_pss_peak *b, int h, long pos, float m)
     }
 }
 
+/* Energy normalisation and peak tracking for one chunk of cl lags.
+ * E(n) = sum_{k<L} |x8(n+k)|^2 from int32 prefix sums (exact). The peak
+ * search needs no division: m/E > best  <=>  m > best E (E > 0), tested
+ * four lags at a time; lanes that win are redone in scalar. Normalised
+ * metrics are written only when asked for (one reciprocal per lag). */
+static void normalise(dsp_sync_pss *p, long cl, const double *inv, float *metric, long nl, long c0,
+                      struct dsp_sync_pss_peak *b)
+{
+    int L = p->L;
+    int32_t *P = p->esum;
+    int16_t *e16 = (int16_t *)(P + PSS_CHUNK + L + 8);
+    const int8_t *x = p->x8;
+    long ne = cl + L - 1, i = 0;
+#ifdef SYNC_NEON
+    for (; i + 16 <= ne; i += 16) {   /* |x|^2 <= 2 * 127^2 fits int16 */
+        int8x16x2_t v = vld2q_s8(x + 2 * i);
+        int16x8_t lo = vmlal_s8(vmull_s8(vget_low_s8(v.val[0]), vget_low_s8(v.val[0])),
+                                vget_low_s8(v.val[1]), vget_low_s8(v.val[1]));
+        int16x8_t hi = vmlal_high_s8(vmull_high_s8(v.val[0], v.val[0]), v.val[1], v.val[1]);
+        vst1q_s16(e16 + i, lo);
+        vst1q_s16(e16 + i + 8, hi);
+    }
+#endif
+    for (; i < ne; i++) e16[i] = (int16_t)(x[2 * i] * x[2 * i] + x[2 * i + 1] * x[2 * i + 1]);
+    int32_t acc = 0;
+    P[0] = 0;
+    for (i = 0; i < ne; i++) {
+        acc += e16[i];
+        P[i + 1] = acc;
+    }
+    const float *m0 = p->mbuf, *m1 = m0 + p->ms, *m2 = m1 + p->ms;
+    float fi0 = (float)inv[0], fi1 = (float)inv[1], fi2 = (float)inv[2];
+    i = 0;
+#ifdef SYNC_NEON
+    float32x4_t vb0 = vdupq_n_f32(b[0].metric), vb1 = vdupq_n_f32(b[1].metric), vb2 = vdupq_n_f32(b[2].metric);
+    for (; i + 4 <= cl; i += 4) {
+        float32x4_t E = vcvtq_f32_s32(vsubq_s32(vld1q_s32(P + i + L), vld1q_s32(P + i)));
+        float32x4_t a0 = vmulq_n_f32(vld1q_f32(m0 + i), fi0), a1 = vmulq_n_f32(vld1q_f32(m1 + i), fi1);
+        float32x4_t a2 = vmulq_n_f32(vld1q_f32(m2 + i), fi2);
+        if (metric) {
+            float32x4_t Em = vmaxq_f32(E, vdupq_n_f32(1e-30f)), r = vrecpeq_f32(Em);
+            r = vmulq_f32(r, vrecpsq_f32(Em, r));
+            r = vmulq_f32(r, vrecpsq_f32(Em, r));
+            vst1q_f32(metric + i, vmulq_f32(a0, r));
+            vst1q_f32(metric + nl + i, vmulq_f32(a1, r));
+            vst1q_f32(metric + 2 * nl + i, vmulq_f32(a2, r));
+        }
+        uint32x4_t g = vorrq_u32(vorrq_u32(vcgtq_f32(a0, vmulq_f32(E, vb0)), vcgtq_f32(a1, vmulq_f32(E, vb1))),
+                                 vcgtq_f32(a2, vmulq_f32(E, vb2)));
+        if (vmaxvq_u32(g)) {   /* rare: a new maximum somewhere in these 4 lags */
+            for (long j = i; j < i + 4; j++) {
+                float e = (float)(P[j + L] - P[j]);
+                if (e <= 0) continue;
+                track(b, 0, c0 + j, m0[j] * fi0 / e);
+                track(b, 1, c0 + j, m1[j] * fi1 / e);
+                track(b, 2, c0 + j, m2[j] * fi2 / e);
+            }
+            vb0 = vdupq_n_f32(b[0].metric);
+            vb1 = vdupq_n_f32(b[1].metric);
+            vb2 = vdupq_n_f32(b[2].metric);
+        }
+    }
+#endif
+    for (; i < cl; i++) {
+        float e = (float)(P[i + L] - P[i]);
+        float r = e > 0 ? 1.f / e : 0.f;
+        float v0 = m0[i] * fi0 * r, v1 = m1[i] * fi1 * r, v2 = m2[i] * fi2 * r;
+        if (metric) { metric[i] = v0; metric[nl + i] = v1; metric[2 * nl + i] = v2; }
+        track(b, 0, c0 + i, v0);
+        track(b, 1, c0 + i, v1);
+        track(b, 2, c0 + i, v2);
+    }
+}
+
 static long correlate_direct(dsp_sync_pss *p, const int16_t *x, long n, float *metric,
                              struct dsp_sync_pss_peak *b)
 {
@@ -271,20 +345,7 @@ static long correlate_direct(dsp_sync_pss *p, const int16_t *x, long n, float *m
         to_s8(x + 2 * c0, have, g, p->x8);
         memset(p->x8 + 2 * have, 0, 2 * (ns - have) + 32);
         corr_kernel(p->x8, p->rep8, L, p->nseg, cl8, p->mbuf, p->ms);
-        /* sliding energy of the int8 samples */
-        int64_t *es = p->esum;
-        es[0] = 0;
-        for (long i = 0; i < cl + L - 1; i++)
-            es[i + 1] = es[i] + p->x8[2 * i] * p->x8[2 * i] + p->x8[2 * i + 1] * p->x8[2 * i + 1];
-        for (long i = 0; i < cl; i++) {
-            double ex = (double)(es[i + L] - es[i]);
-            float r = ex > 0 ? (float)(1.0 / ex) : 0.f;
-            for (int h = 0; h < 3; h++) {
-                float m = p->mbuf[h * p->ms + i] * r * (float)inv[h];
-                if (metric) metric[h * nl + c0 + i] = m;
-                track(b, h, c0 + i, m);
-            }
-        }
+        normalise(p, cl, inv, metric ? metric + c0 : NULL, nl, c0, b);
     }
     return nl;
 }

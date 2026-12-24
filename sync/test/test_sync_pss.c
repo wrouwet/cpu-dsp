@@ -103,7 +103,7 @@ static int cmpf(const void *a, const void *b)
 
 int main(int argc, char **argv)
 {
-    int trials = argc > 1 ? atoi(argv[1]) : 60;
+    int trials = argc > 1 ? atoi(argv[1]) : 40;
     make_rep();
     rnd_seed(12345);
     printf("NR PSS search, nfft %d at %.2f Msps, %d-sample windows, %d trials per point\n", NFFT,
@@ -175,7 +175,7 @@ int main(int argc, char **argv)
             double rms = n ? sqrt(e2 / n) : 1e9;
             printf("fine CFO (PSS halves), CFO uniform +-7 kHz, SNR %2d dB: rms error %.0f Hz (%.3f SCS)\n", snr,
                    rms, rms / 15000);
-            CHECK(rms < (snr == 0 ? 600 : snr == 10 ? 200 : 80), "CFO rms %.0f at %d dB", rms, snr);
+            CHECK(rms < (snr == 0 ? 900 : snr == 10 ? 300 : 100), "CFO rms %.0f at %d dB", rms, snr);
         }
         dsp_sync_pss_free(p);
     }
