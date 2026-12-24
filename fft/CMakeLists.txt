@@ -23,7 +23,8 @@ endif()
 
 set(_fft_src src/fft_plan.c src/fft_scalar.c)
 if(CMAKE_SYSTEM_PROCESSOR MATCHES "aarch64|arm64")
-  list(APPEND _fft_src src/fft_neon_f32.c src/fft_neon_s16.c src/fft_neon_real.c)
+  enable_language(ASM)
+  list(APPEND _fft_src src/fft_neon_f32.c src/fft_neon_s16.c src/fft_neon_real.c src/fft_a55.S)
 endif()
 
 add_library(dsp_fft_core OBJECT ${_fft_src})

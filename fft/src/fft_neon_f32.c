@@ -304,6 +304,7 @@ void fft_f32_run(const dsp_fft_plan *p, const void *in, int itype, void *out, in
     int nc = p->nc, ns = p->ns;
     float *w[2] = {(float *)work, (float *)((char *)work + 8 * (size_t)nc + 64)};
     const struct fft_stage *st = p->st;
+    int a55 = p->core != DSP_FFT_CORE_A78;
     /* first pass */
     if (st[0].m < 4) first4_small(in, itype, inverse, w[0], w[0] + nc, st[0].m, st[0].tw);
     else if (itype == 0) (inverse ? first4_01 : first4_00)(in, w[0], w[0] + nc, st[0].m, st[0].tw);
@@ -311,6 +312,11 @@ void fft_f32_run(const dsp_fft_plan *p, const void *in, int itype, void *out, in
     int cur = 0;
     for (int k = 1; k < ns - 1; k++) {
         float *x = w[cur], *y = w[cur ^ 1];
+        if (a55 && st[k].r == 4 && st[k].s == 4 && st[k].m >= 2) {
+            fft_a55_f32_mid4s4(x, y, st[k].m, st[k].tw, 16L * st[k].m, 4L * nc);
+            cur ^= 1;
+            continue;
+        }
         switch (st[k].r) {
         case 2: mid2(x, x + nc, y, y + nc, st[k].m, st[k].s, st[k].tw); break;
         case 3: mid3(x, x + nc, y, y + nc, st[k].m, st[k].s, st[k].tw); break;
