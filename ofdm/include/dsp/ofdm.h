@@ -284,6 +284,43 @@ void dsp_ofdm_dmrs_stream_cs16(const dsp_ofdm_map_plan *plan, unsigned layer, un
 size_t dsp_ofdm_ptrs_stream_cf32(const dsp_ofdm_map_plan *plan, unsigned slot, unsigned n_id,
                                  unsigned n_scid, float amp, dsp_cf32_t *out);
 
+/* ======================================================================
+ * OFDM symbols around the FFT (38.211 5.3.1, 5.4; 36.211 6.12)
+ * ==================================================================== */
+/* NR cyclic prefix in samples at FFT size nfft for symbol l of a subframe
+ * (l = 0 .. 14*2^mu - 1; the first symbol of each half subframe is longer). */
+unsigned dsp_ofdm_cp_len(unsigned mu, unsigned nfft, int extended, unsigned l);
+/* LTE: symbol l of a slot (0..6 normal, 0..5 extended). */
+unsigned dsp_ofdm_lte_cp_len(unsigned nfft, int extended, unsigned l_slot);
+/* RX CP removal is an offset: first sample of symbol l's FFT window in a
+ * subframe buffer, cp_advance samples early (inside the CP). */
+size_t dsp_ofdm_symbol_start(unsigned mu, unsigned nfft, int extended, unsigned l,
+                             unsigned cp_advance);
+/* TX: out[0..ncp+nfft) = CP + symbol. The in-place form takes a buffer
+ * whose symbol already sits at buf + ncp (e.g. written there by the IFFT). */
+void dsp_ofdm_cp_insert_cf32(const dsp_cf32_t *sym, unsigned nfft, unsigned ncp, dsp_cf32_t *out);
+void dsp_ofdm_cp_insert_cs16(const dsp_cs16_t *sym, unsigned nfft, unsigned ncp, dsp_cs16_t *out);
+void dsp_ofdm_cp_insert_inplace_cf32(dsp_cf32_t *buf, unsigned nfft, unsigned ncp);
+void dsp_ofdm_cp_insert_inplace_cs16(dsp_cs16_t *buf, unsigned nfft, unsigned ncp);
+/* Per-symbol upconversion phase of 38.211 5.4 in its per-symbol form,
+ * e^{-+j 2 pi f0 (t_start,l + N_CP,l T_c)} for symbol l of a subframe (TX:
+ * minus, rx = 1: plus), exact for any integer f0 in Hz. Pass it as w to
+ * dsp_ofdm_grid_to_fft_* / dsp_ofdm_fft_to_grid_* (no extra pass). */
+dsp_cf32_t dsp_ofdm_phase_comp(uint64_t f0_hz, unsigned mu, int extended, unsigned l, int rx);
+/* Grid row (n_sc subcarriers, lowest first) <-> FFT bins (bin 0 = DC):
+ * subcarrier k at frequency index k + k_shift - n_sc/2 (k_shift = k0^mu of
+ * 5.3.1, 0 when the carrier is centred), LTE (lte_dc = 1) skips DC.
+ * TX zero-fills unused bins. Both multiply by w (phase compensation and/or
+ * scaling; w = 1 (cf32) or (32767, 0) (cs16) copies). n_sc <= nfft. */
+void dsp_ofdm_grid_to_fft_cf32(const dsp_cf32_t *grid, unsigned n_sc, unsigned nfft, int k_shift,
+                               int lte_dc, dsp_cf32_t w, dsp_cf32_t *fft_in);
+void dsp_ofdm_fft_to_grid_cf32(const dsp_cf32_t *fft_out, unsigned n_sc, unsigned nfft, int k_shift,
+                               int lte_dc, dsp_cf32_t w, dsp_cf32_t *grid);
+void dsp_ofdm_grid_to_fft_cs16(const dsp_cs16_t *grid, unsigned n_sc, unsigned nfft, int k_shift,
+                               int lte_dc, dsp_cs16_t w, dsp_cs16_t *fft_in);
+void dsp_ofdm_fft_to_grid_cs16(const dsp_cs16_t *fft_out, unsigned n_sc, unsigned nfft, int k_shift,
+                               int lte_dc, dsp_cs16_t w, dsp_cs16_t *grid);
+
 #if defined(__GNUC__)
 #pragma GCC visibility pop
 #endif
