@@ -33,8 +33,10 @@ library only).
 
 Complex samples are `dsp_cf32_t {float re, im}` and `dsp_cs16_t {int16_t
 re, im}` (Q15). The header defines them under the guard
-`DSP_COMPLEX_TYPES_DEFINED`; other cpu-dsp headers that define the same
-types should use the same guard so that they can be included together.
+`DSP_COMPLEX_TYPES_DEFINED` and skips them when `dsp/fft.h` came first;
+other cpu-dsp headers that define the same types should use the same
+guard so that they can be included in either order (today `dsp/fft.h`
+must come before `dsp/ofdm.h`).
 
 Build options: `-DNR5G_NO_SIMD` or `-DDSP_OFDM_NO_SIMD` (C flag) gives the
 portable scalar build with the same results. On AArch64 the library is
@@ -70,7 +72,17 @@ removal as an offset), `dsp_ofdm_cp_insert_*` (also in place),
 `dsp_ofdm_phase_comp` (38.211 5.4), `dsp_ofdm_grid_to_fft_*` /
 `dsp_ofdm_fft_to_grid_*` (subcarrier map: centring, k0 shift, LTE DC; fused
 with a complex factor, the phase compensation). The FFT itself is the FFT
-library's.
+library's (`dsp/fft.h`). Per symbol and port:
+
+TX: `dsp_ofdm_grid_to_fft_cf32(row, n_sc, n, k0, 0, phase, buf + cp)` (or
+precode straight into `buf + cp`, phase folded into W), inverse FFT in
+place at `buf + cp`, `dsp_ofdm_cp_insert_inplace_cf32(buf, n, cp)`.
+
+RX: `dsp_fft_execute_batch(plan, rx + dsp_ofdm_symbol_start(mu, n, 0, l, adv),
+n + cp, out, n, count)` for a run of symbols with equal CP (the batch
+stride skips the CPs), then `dsp_ofdm_fft_to_grid_cf32(out, n_sc, n, k0, 0,
+conj_phase, row)`; a CP advance `adv` shows up as a linear phase across
+subcarriers that the channel estimate absorbs.
 
 ### Resource grid (`dsp_ofdm_map_*`)
 

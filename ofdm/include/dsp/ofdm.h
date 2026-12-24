@@ -31,8 +31,9 @@ extern "C" {
 #endif
 
 /* Complex sample types shared by the cpu-dsp libraries. A library header
- * that defines them first sets DSP_COMPLEX_TYPES_DEFINED. */
-#ifndef DSP_COMPLEX_TYPES_DEFINED
+ * that defines them first sets DSP_COMPLEX_TYPES_DEFINED; dsp/fft.h
+ * (DSP_FFT_H) defines the same two types. */
+#if !defined(DSP_COMPLEX_TYPES_DEFINED) && !defined(DSP_FFT_H)
 #define DSP_COMPLEX_TYPES_DEFINED
 typedef struct { float re, im; } dsp_cf32_t;
 typedef struct { int16_t re, im; } dsp_cs16_t;

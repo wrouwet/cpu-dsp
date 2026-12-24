@@ -18,7 +18,7 @@ import subprocess
 import sys
 import tempfile
 
-CPUS = {'a55': 'cortex-a55', 'a78': 'cortex-a78'}
+CPUS = {'a55': 'cortex-a55', 'a78': 'cortex-a78', 'n1': 'neoverse-n1'}
 
 
 def disassemble(binary):
