@@ -35,6 +35,23 @@ AI vf vf_recip2(vf d)
     e = vmulq_f32(e, vrecpsq_f32(d, e));
     return vmulq_f32(e, vrecpsq_f32(d, e));
 }
+#ifndef EQ_LD2
+/* Deinterleave with two LDR Q + UZP1/UZP2 rather than LD2: in the
+ * Cortex-A55 model LD2 occupies the load pipe 4 cycles and its 7-cycle
+ * in-order write-back holds back the FP ops behind it; likewise ZIP + STR
+ * rather than ST2. */
+AI void vf_ld2(const float *p, vf *re, vf *im)
+{
+    vf a = vld1q_f32(p), b = vld1q_f32(p + 4);
+    *re = vuzp1q_f32(a, b);
+    *im = vuzp2q_f32(a, b);
+}
+AI void vf_st2(float *p, vf re, vf im)
+{
+    vst1q_f32(p, vzip1q_f32(re, im));
+    vst1q_f32(p + 4, vzip2q_f32(re, im));
+}
+#else
 AI void vf_ld2(const float *p, vf *re, vf *im)
 {
     float32x4x2_t t = vld2q_f32(p);
@@ -48,6 +65,7 @@ AI void vf_st2(float *p, vf re, vf im)
     t.val[1] = im;
     vst2q_f32(p, t);
 }
+#endif
 AI vf vf_ld(const float *p) { return vld1q_f32(p); }
 AI void vf_st(float *p, vf a) { vst1q_f32(p, a); }
 AI vf vf_ld1r(const float *p) { return vld1q_dup_f32(p); }
