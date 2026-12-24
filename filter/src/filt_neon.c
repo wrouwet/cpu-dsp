@@ -8,9 +8,13 @@
  * chains fill both FP pipes. Per 4 taps x 16 outputs: 32 FMLA, 18 LDR Q,
  * i.e. 0.5 FMLA per output and tap (1 cycle per 2 on A55, 1 per 4 on A78).
  */
+#include <string.h>
 #include "filt_int.h"
 #if FILT_NEON
-#include <arm_neon.h>
+
+/* Tails: the last partial block runs as a full block on a zero-padded copy
+ * of its inputs (the 2-output or scalar alternatives are latency-bound). */
+#define TAILBUF (2 * (DSP_FILT_FIR_MAX_TAPS + 64))
 
 /* ---- the 16-output by-element FIR core ---- */
 
@@ -49,29 +53,8 @@
         }                                                                        \
     }
 
-static inline float32x4_t ld_even(const float *p)
+static void rf32_blocks(const float *x, float *y, size_t n, const float *r, int T)
 {
-    return vreinterpretq_f32_f64(vld2q_f64((const double *)p).val[0]);
-}
-static inline float32x4_t ld_odd(const float *p)
-{
-    return vreinterpretq_f32_f64(vld2q_f64((const double *)p).val[1]);
-}
-
-/* two complex outputs from one window per tap (tails) */
-static inline float32x4_t fir2(const float *xs, const float *r, int T, int step_even)
-{
-    float32x4_t a = Z4;
-    for (int u = 0; u < T; u++) {
-        float32x4_t w = step_even ? ld_even(xs + 4 * u) : vld1q_f32(xs + 2 * u);
-        a = vfmaq_n_f32(a, w, r[u]);
-    }
-    return a;
-}
-
-void filt_fir_rf32_neon(const float *x, float *y, size_t n, const float *r, int T, int cpu)
-{
-    (void)cpu;
     size_t j = 0;
     for (; j + 16 <= n; j += 16) {
         const float *xs = x + 2 * j;
@@ -83,19 +66,28 @@ void filt_fir_rf32_neon(const float *x, float *y, size_t n, const float *r, int 
         vst1q_f32(o, a0); vst1q_f32(o + 4, a1); vst1q_f32(o + 8, a2); vst1q_f32(o + 12, a3);
         vst1q_f32(o + 16, a4); vst1q_f32(o + 20, a5); vst1q_f32(o + 24, a6); vst1q_f32(o + 28, a7);
     }
-    for (; j + 2 <= n; j += 2)
-        vst1q_f32(y + 2 * j, fir2(x + 2 * j, r, T, 0));
-    if (j < n)
-        filt_fir_rf32_ref(x + 2 * j, y + 2 * j, n - j, r, T);
+}
+
+void filt_fir_rf32_neon(const float *x, float *y, size_t n, const float *r, int T, int cpu)
+{
+    (void)cpu;
+    size_t j = n & ~(size_t)15, rem = n - j;
+    rf32_blocks(x, y, j, r, T);
+    if (rem) {
+        float buf[TAILBUF], ob[32];
+        memset(buf, 0, sizeof(float) * 2 * (16 + T));
+        memcpy(buf, x + 2 * j, sizeof(float) * 2 * (rem + T - 1));
+        rf32_blocks(buf, ob, 16, r, T);
+        memcpy(y + 2 * j, ob, sizeof(float) * 2 * rem);
+    }
 }
 
 /* Complex taps: y = sum (hr + j hi) x = acc_r + j-rotation of acc_i, where
  * acc_r = sum hr x and acc_i = sum hi x (both by element), then
  * j * acc_i = [-im, re]. 8 outputs per block (16 accumulators would not
  * fit beside the windows). */
-void filt_fir_cf32c_neon(const float *x, float *y, size_t n, const float *rc, int T, int cpu)
+static void cf32c_blocks(const float *x, float *y, size_t n, const float *rc, int T)
 {
-    (void)cpu;
     const float *rr = rc, *ri = rc + ((T + 7) & ~7);
     const float32x4_t sg = { -1, 1, -1, 1 };
     size_t j = 0;
@@ -131,17 +123,28 @@ void filt_fir_cf32c_neon(const float *x, float *y, size_t n, const float *rc, in
         vst1q_f32(o + 8, vfmaq_f32(r2, vrev64q_f32(i2), sg));
         vst1q_f32(o + 12, vfmaq_f32(r3, vrev64q_f32(i3), sg));
     }
-    if (j < n)
-        filt_fir_cf32c_ref(x + 2 * j, y + 2 * j, n - j, rc, T);
+}
+
+void filt_fir_cf32c_neon(const float *x, float *y, size_t n, const float *rc, int T, int cpu)
+{
+    (void)cpu;
+    size_t j = n & ~(size_t)7, rem = n - j;
+    cf32c_blocks(x, y, j, rc, T);
+    if (rem) {
+        float buf[TAILBUF], ob[16];
+        memset(buf, 0, sizeof(float) * 2 * (8 + T));
+        memcpy(buf, x + 2 * j, sizeof(float) * 2 * (rem + T - 1));
+        cf32c_blocks(buf, ob, 8, rc, T);
+        memcpy(y + 2 * j, ob, sizeof(float) * 2 * rem);
+    }
 }
 
 /* cs16, real Q15 taps: SMLAL by element into int32 (exact), 16 outputs =
  * 4 quads x 2 accumulators, taps 8 at a time; SQRSHRN #15 rounds half up
  * and saturates. Same 0.5 MAC instruction per output and tap as cf32: the
  * widening MAC handles 4 lanes, like a float FMLA. */
-void filt_fir_rs16_neon(const int16_t *x, int16_t *y, size_t n, const int16_t *r, int T, int cpu)
+static void rs16_blocks(const int16_t *x, int16_t *y, size_t n, const int16_t *r, int T)
 {
-    (void)cpu;
     size_t j = 0;
     for (; j + 16 <= n; j += 16) {
         const int16_t *xb = x + 2 * j;
@@ -175,36 +178,63 @@ void filt_fir_rs16_neon(const int16_t *x, int16_t *y, size_t n, const int16_t *r
         vst1q_s16(o + 16, vqrshrn_high_n_s32(vqrshrn_n_s32(l2, 15), h2, 15));
         vst1q_s16(o + 24, vqrshrn_high_n_s32(vqrshrn_n_s32(l3, 15), h3, 15));
     }
-    if (j < n)
-        filt_fir_rs16_ref(x + 2 * j, y + 2 * j, n - j, r, T);
+}
+
+void filt_fir_rs16_neon(const int16_t *x, int16_t *y, size_t n, const int16_t *r, int T, int cpu)
+{
+    (void)cpu;
+    size_t j = n & ~(size_t)15, rem = n - j;
+    rs16_blocks(x, y, j, r, T);
+    if (rem) {
+        int16_t buf[TAILBUF], ob[32];
+        memset(buf, 0, sizeof(int16_t) * 2 * (16 + T));
+        memcpy(buf, x + 2 * j, sizeof(int16_t) * 2 * (rem + T - 1));
+        rs16_blocks(buf, ob, 16, r, T);
+        memcpy(y + 2 * j, ob, sizeof(int16_t) * 2 * rem);
+    }
 }
 
 /* ---- resampler stages ---- */
 
 /* Half-band decimator: y[j] = sum_u r[u] x[2j + 2u] + x[2j + 2K-1] / 2.
- * The even-sample windows come from LD2 (64-bit lanes = complex). */
+ * LD2 on the A55 costs 4 load cycles, too many for every window, so the
+ * input is first split into even and odd streams (LDR, ZIP1/ZIP2 and STR,
+ * about one cycle per output); the even stream then runs the FIR core
+ * and the centre tap reads the odd stream. */
+#define HB_SUB 256
 static void hbdec_neon(const struct filt_stage *st, const float *x, float *y, size_t J)
 {
     const float *r = st->taps;
-    int T = 2 * st->K, c = 2 * st->K - 1;
-    size_t j = 0;
-    for (; j + 16 <= J; j += 16) {
-        const float *xs = x + 4 * j;
-        ACC_DECL;
-#define LW(s) ld_even(xb + 4 * (s))
-        FIR16_BODY(4);
+    int T = 2 * st->K, K = st->K;
+    float ev[2 * (HB_SUB + 64)], od[2 * (HB_SUB + 64)];
+    for (size_t j0 = 0; j0 < J; j0 += HB_SUB) {
+        size_t jc = J - j0 < HB_SUB ? J - j0 : HB_SUB;
+        size_t ne = jc + (size_t)T;                       /* even/odd samples needed */
+        const float *xc = x + 4 * j0;
+        for (size_t i = 0; i < ne; i += 4) {      /* LDR + ZIP: no LD2 latency chain */
+            float64x2_t a = vreinterpretq_f64_f32(vld1q_f32(xc + 4 * i));
+            float64x2_t b = vreinterpretq_f64_f32(vld1q_f32(xc + 4 * i + 4));
+            float64x2_t c = vreinterpretq_f64_f32(vld1q_f32(xc + 4 * i + 8));
+            float64x2_t d = vreinterpretq_f64_f32(vld1q_f32(xc + 4 * i + 12));
+            vst1q_f32(ev + 2 * i, vreinterpretq_f32_f64(vzip1q_f64(a, b)));
+            vst1q_f32(od + 2 * i, vreinterpretq_f32_f64(vzip2q_f64(a, b)));
+            vst1q_f32(ev + 2 * i + 4, vreinterpretq_f32_f64(vzip1q_f64(c, d)));
+            vst1q_f32(od + 2 * i + 4, vreinterpretq_f32_f64(vzip2q_f64(c, d)));
+        }
+        for (size_t j = 0; j < jc; j += 16) {
+            const float *xs = ev + 2 * j;
+            ACC_DECL;
+#define LW(s) vld1q_f32(xb + 2 * (s))
+            FIR16_BODY(2);
 #undef LW
-        const float *xc = xs + 2 * c;     /* x[2j + c]: odd stream if c is odd */
-#define CT(p, a) a = vfmaq_n_f32(a, ld_even(xc + 8 * (p)), 0.5f)
-        CT(0, a0); CT(1, a1); CT(2, a2); CT(3, a3); CT(4, a4); CT(5, a5); CT(6, a6); CT(7, a7);
+            const float *oc = od + 2 * (j + K - 1);
+#define CT(p, a) a = vfmaq_n_f32(a, vld1q_f32(oc + 4 * (p)), 0.5f)
+            CT(0, a0); CT(1, a1); CT(2, a2); CT(3, a3); CT(4, a4); CT(5, a5); CT(6, a6); CT(7, a7);
 #undef CT
-        float *o = y + 2 * j;
-        vst1q_f32(o, a0); vst1q_f32(o + 4, a1); vst1q_f32(o + 8, a2); vst1q_f32(o + 12, a3);
-        vst1q_f32(o + 16, a4); vst1q_f32(o + 20, a5); vst1q_f32(o + 24, a6); vst1q_f32(o + 28, a7);
-    }
-    if (j < J) {
-        struct filt_stage s2 = *st;
-        filt_stage_run_ref(&s2, x + 4 * j, y + 2 * j, J - j);
+            float *o = y + 2 * (j0 + j);
+            vst1q_f32(o, a0); vst1q_f32(o + 4, a1); vst1q_f32(o + 8, a2); vst1q_f32(o + 12, a3);
+            vst1q_f32(o + 16, a4); vst1q_f32(o + 20, a5); vst1q_f32(o + 24, a6); vst1q_f32(o + 28, a7);
+        }
     }
 }
 
@@ -231,8 +261,6 @@ static void hbint_neon(const struct filt_stage *st, const float *x, float *y, si
         ST(0, a0) ST(1, a1) ST(2, a2) ST(3, a3) ST(4, a4) ST(5, a5) ST(6, a6) ST(7, a7)
 #undef ST
     }
-    if (j < J)
-        filt_stage_run_ref(st, x + 2 * j, y + 4 * j, J - j);
 }
 
 /* Polyphase L/M, dot-product form: output (j, q) = sum_i t_p[i] x[jM + off_q + i]
@@ -284,25 +312,40 @@ static void poly_neon(const struct filt_stage *st, const float *x, float *y, siz
                 vst1q_lane_f64(o + 7 * L, vreinterpretq_f64_f32(o67), 1);
             }
         }
-        for (; j < J; j++) {
-            const float *xb = xq + 2 * j * M;
-            float32x4_t a = Z4;
-            for (int i = 0; i < T; i += 2)
-                a = vfmaq_f32(a, vld1q_f32(xb + 2 * i), vld1q_f32(t + 2 * i));
-            float32x2_t s = vadd_f32(vget_low_f32(a), vget_high_f32(a));
-            vst1_f32(y + 2 * (j * L + q), s);
-        }
     }
 }
 
-void filt_stage_run_neon(const struct filt_stage *st, const float *x, float *y, size_t J, int cpu)
+/* periods per block of each stage kernel */
+static size_t blk(const struct filt_stage *st)
 {
-    (void)cpu;
+    return st->type == ST_POLY ? 8 : 16;
+}
+
+static void run_blocks(const struct filt_stage *st, const float *x, float *y, size_t J, int cpu)
+{
     switch (st->type) {
     case ST_FIR: filt_fir_rf32_neon(x, y, J, st->taps, st->T, cpu); break;
     case ST_HBDEC: hbdec_neon(st, x, y, J); break;
     case ST_HBINT: hbint_neon(st, x, y, J); break;
     default: poly_neon(st, x, y, J); break;
+    }
+}
+
+void filt_stage_run_neon(const struct filt_stage *st, const float *x, float *y, size_t J, int cpu)
+{
+    if (st->type == ST_FIR) {          /* handles its own tail */
+        filt_fir_rf32_neon(x, y, J, st->taps, st->T, cpu);
+        return;
+    }
+    size_t B = blk(st), j = J / B * B, rem = J - j;
+    run_blocks(st, x, y, j, cpu);
+    if (rem) {
+        float buf[2 * (8 * 5 + 512)], ob[2 * 16 * 5];
+        size_t M = (size_t)st->M, need = (rem - 1) * M + (size_t)st->S, tot = (B - 1) * M + (size_t)st->S;
+        memset(buf + 2 * need, 0, sizeof(float) * 2 * (tot - need));
+        memcpy(buf, x + 2 * j * M, sizeof(float) * 2 * need);
+        run_blocks(st, buf, ob, B, cpu);
+        memcpy(y + 2 * j * (size_t)st->L, ob, sizeof(float) * 2 * rem * (size_t)st->L);
     }
 }
 #endif

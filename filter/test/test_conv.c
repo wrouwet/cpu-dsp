@@ -22,7 +22,7 @@ int main(void)
 {
     float *f = malloc(8 * N), *g = malloc(8 * N);
     int16_t *s = malloc(4 * 2048), *t = malloc(4 * 2048);
-    int8_t *b = malloc(2 * N), *c = malloc(2 * N);
+    int8_t *b = malloc(2 * N);
     uint8_t *p = malloc(3 * 2048 + 16);
     int bad = 0;
     for (int it = 0; it < 20; it++) {

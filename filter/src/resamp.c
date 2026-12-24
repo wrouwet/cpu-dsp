@@ -92,27 +92,16 @@ static void stage_run(const struct filt_stage *st, const float *x, float *y, siz
  * pos + j*M of hist ++ in and needs S samples. */
 static size_t stage_process(struct filt_stage *st, const float *in, size_t n, float *out, int cpu)
 {
+    /* hist is the front of a work buffer: hist ++ in is made contiguous, so
+     * one kernel call covers the chunk (copying is cheaper than splitting) */
     size_t H = (size_t)st->H, M = (size_t)st->M, pos = (size_t)st->pos;
     size_t J = n > pos ? (n - 1 - pos) / M + 1 : 0;
-    size_t Js = H > pos ? (H - pos + M - 1) / M : 0;
-    if (Js > J)
-        Js = J;
-    if (Js) {
-        size_t m = n < H ? n : H;
-        memcpy(st->stage, st->hist, H * 8);
-        memcpy(st->stage + 2 * H, in, m * 8);
-        stage_run(st, st->stage + 2 * pos, out, Js, cpu);
-    }
-    if (J > Js)
-        stage_run(st, in + 2 * (pos + Js * M - H), out + 2 * Js * st->L, J - Js, cpu);
-    if (H) {
-        if (n >= H)
-            memcpy(st->hist, in + 2 * (n - H), H * 8);
-        else {
-            memmove(st->hist, st->hist + 2 * n, (H - n) * 8);
-            memcpy(st->hist + 2 * (H - n), in, n * 8);
-        }
-    }
+    filt_copy(st->hist + 2 * H, in, 2 * n);
+    stage_run(st, st->hist + 2 * pos, out, J, cpu);
+    if (n >= H)
+        filt_copy(st->hist, st->hist + 2 * n, 2 * H);
+    else
+        memmove(st->hist, st->hist + 2 * n, H * 8);
     st->pos = (int)(pos + J * M - n);
     return J * (size_t)st->L;
 }
@@ -275,7 +264,7 @@ static int plan_rrc(float rolloff, int sps, int mode, struct sdesc *d)
     return 1;
 }
 
-static size_t stage_bytes(const struct sdesc *d, int *S_out)
+static size_t stage_bytes(const struct sdesc *d, int *S_out, size_t maxin)
 {
     int S, ntaps, nq = 0;
     switch (d->type) {
@@ -290,7 +279,7 @@ static size_t stage_bytes(const struct sdesc *d, int *S_out)
     }
     }
     *S_out = S;
-    return FILT_ALIGN((size_t)(S - 1) * 8) + FILT_ALIGN((size_t)2 * (S - 1) * 8) +
+    return FILT_ALIGN((size_t)(S - 1 + maxin) * 8) +
            FILT_ALIGN((size_t)ntaps * 4) + FILT_ALIGN((size_t)nq * 2 * sizeof(int));
 }
 
@@ -299,7 +288,7 @@ static size_t total_bytes(const struct sdesc *d, int n, int fmt)
     size_t b = FILT_ALIGN(sizeof(struct dsp_filt_resamp)), cnt = CHUNK;
     for (int i = 0; i < n; i++) {
         int S;
-        b += stage_bytes(&d[i], &S);
+        b += stage_bytes(&d[i], &S, cnt);
         cnt = (cnt / (size_t)d[i].M + 1) * (size_t)d[i].L;
         if (i < n - 1 || fmt == DSP_FILT_CS16)
             b += FILT_ALIGN(cnt * 8);
@@ -324,7 +313,7 @@ static struct dsp_filt_resamp *build(void *mem, const struct sdesc *d, int n, in
     for (int i = 0; i < n; i++) {
         struct filt_stage *st = &r->st[i];
         int S;
-        size_t sb = stage_bytes(&d[i], &S);
+        size_t sb = stage_bytes(&d[i], &S, cnt);
         char *p0 = p;
         memset(st, 0, sizeof(*st));
         st->type = d[i].type;
@@ -333,10 +322,8 @@ static struct dsp_filt_resamp *build(void *mem, const struct sdesc *d, int n, in
         st->S = S;
         st->H = S - 1;
         st->K = d[i].K;
-        st->hist = (float *)p;
-        p += FILT_ALIGN((size_t)st->H * 8);
-        st->stage = (float *)p;
-        p += FILT_ALIGN((size_t)2 * st->H * 8);
+        st->hist = (float *)p;                 /* H history + cnt input samples */
+        p += FILT_ALIGN((size_t)(st->H + cnt) * 8);
         float *taps = (float *)p;
         if (st->type == ST_HBDEC || st->type == ST_HBINT) {
             const float *g = filt_hb_designs[d[i].idx].g;

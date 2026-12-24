@@ -12,6 +12,32 @@
 #define FILT_NEON 0
 #endif
 
+#if FILT_NEON
+#include <arm_neon.h>
+#endif
+#include <string.h>
+
+/* Copy n floats. glibc's memcpy uses LDP Q, which the Cortex-A55 issues as
+ * 6 load cycles; plain LDR/STR Q pairs run at one 16-byte load per cycle. */
+static inline void filt_copy(float *d, const float *s, size_t n)
+{
+#if FILT_NEON
+    size_t i = 0;
+    for (; i + 16 <= n; i += 16) {
+        float32x4_t a = vld1q_f32(s + i), b = vld1q_f32(s + i + 4);
+        float32x4_t c = vld1q_f32(s + i + 8), e = vld1q_f32(s + i + 12);
+        vst1q_f32(d + i, a);
+        vst1q_f32(d + i + 4, b);
+        vst1q_f32(d + i + 8, c);
+        vst1q_f32(d + i + 12, e);
+    }
+    for (; i < n; i++)
+        d[i] = s[i];
+#else
+    memcpy(d, s, n * sizeof(float));
+#endif
+}
+
 #define FILT_ALIGN(x) (((x) + 15) & ~(size_t)15)
 
 /* ---- generated designs (filt_tables.c) ---- */
@@ -56,8 +82,7 @@ struct filt_stage {
     int type, L, M, S, H;     /* period: L outputs per M inputs; span S; history H = S-1 */
     int T, K;                 /* taps per phase (POLY, FIR), half-band K */
     int pos, pos0;            /* window start of the next period (0..M-1); after reset */
-    float *hist;              /* H complex samples */
-    float *stage;             /* 2H complex samples */
+    float *hist;              /* H history samples, then room for one chunk of input */
     const float *taps;        /* FIR: reversed taps; POLY: L phases x T, reversed;
                                  HB: reversed side taps (2K) */
     int *off;                 /* POLY: window offset of output q in the period */
