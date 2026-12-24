@@ -23,7 +23,8 @@ endif()
 
 set(_filt_src src/cpu.c src/fir.c src/resamp.c src/filt_tables.c src/conv.c src/fe.c src/oran.c)
 if(CMAKE_SYSTEM_PROCESSOR MATCHES "aarch64|arm64")
-  list(APPEND _filt_src src/filt_neon.c src/oran_neon.c)
+  enable_language(ASM)
+  list(APPEND _filt_src src/filt_neon.c src/oran_neon.c src/fir_a55.S)
 endif()
 
 include(CheckCCompilerFlag)

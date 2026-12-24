@@ -53,19 +53,47 @@
         }                                                                        \
     }
 
+#define ACC_STORE(o)                                                             \
+    vst1q_f32((o), a0); vst1q_f32((o) + 4, a1); vst1q_f32((o) + 8, a2); vst1q_f32((o) + 12, a3); \
+    vst1q_f32((o) + 16, a4); vst1q_f32((o) + 20, a5); vst1q_f32((o) + 24, a6); vst1q_f32((o) + 28, a7)
+#define ACC_LOAD(c)                                                              \
+    a0 = vld1q_f32((c)); a1 = vld1q_f32((c) + 4); a2 = vld1q_f32((c) + 8); a3 = vld1q_f32((c) + 12); \
+    a4 = vld1q_f32((c) + 16); a5 = vld1q_f32((c) + 20); a6 = vld1q_f32((c) + 24); a7 = vld1q_f32((c) + 28)
+
+/* Generated, A55-scheduled core (src/fir_a55.S): taps 0 .. 8np-1. It is
+ * also no slower than the compiled intrinsics under the A78 and Neoverse-N1
+ * models, so it serves both kernel variants. */
+void filt_fir16_a55(const float *x, const float *r, long np, float *y, const float *acc);
+
+#define LW(s) vld1q_f32(xb + 2 * (s))
+
+/* 16 outputs: o = acc0 + sum_u r[u] [xs[u], xs[u+1]] (acc0 may be NULL) */
+static inline void fir16(const float *xs, const float *r, int T, float *o, const float *acc0)
+{
+    ACC_DECL;
+    if (acc0) {
+        ACC_LOAD(acc0);
+    }
+    int T8 = T & ~7;
+    if (T8) {
+        float acc[32];
+        const float *xb = xs + 2 * T8;
+        for (int u = T8; u < T; u++, xb += 2) {
+            float32x4_t hv = vdupq_n_f32(r[u]);
+            TAP1(hv);
+        }
+        ACC_STORE(acc);
+        filt_fir16_a55(xs, r, T8 / 8, o, acc);
+        return;
+    }
+    FIR16_BODY(2);
+    ACC_STORE(o);
+}
+
 static void rf32_blocks(const float *x, float *y, size_t n, const float *r, int T)
 {
-    size_t j = 0;
-    for (; j + 16 <= n; j += 16) {
-        const float *xs = x + 2 * j;
-        ACC_DECL;
-#define LW(s) vld1q_f32(xb + 2 * (s))
-        FIR16_BODY(2);
-#undef LW
-        float *o = y + 2 * j;
-        vst1q_f32(o, a0); vst1q_f32(o + 4, a1); vst1q_f32(o + 8, a2); vst1q_f32(o + 12, a3);
-        vst1q_f32(o + 16, a4); vst1q_f32(o + 20, a5); vst1q_f32(o + 24, a6); vst1q_f32(o + 28, a7);
-    }
+    for (size_t j = 0; j + 16 <= n; j += 16)
+        fir16(x + 2 * j, r, T, y + 2 * j, NULL);
 }
 
 void filt_fir_rf32_neon(const float *x, float *y, size_t n, const float *r, int T, int cpu)
@@ -222,18 +250,11 @@ static void hbdec_neon(const struct filt_stage *st, const float *x, float *y, si
             vst1q_f32(od + 2 * i + 4, vreinterpretq_f32_f64(vzip2q_f64(c, d)));
         }
         for (size_t j = 0; j < jc; j += 16) {
-            const float *xs = ev + 2 * j;
-            ACC_DECL;
-#define LW(s) vld1q_f32(xb + 2 * (s))
-            FIR16_BODY(2);
-#undef LW
             const float *oc = od + 2 * (j + K - 1);
-#define CT(p, a) a = vfmaq_n_f32(a, vld1q_f32(oc + 4 * (p)), 0.5f)
-            CT(0, a0); CT(1, a1); CT(2, a2); CT(3, a3); CT(4, a4); CT(5, a5); CT(6, a6); CT(7, a7);
-#undef CT
-            float *o = y + 2 * (j0 + j);
-            vst1q_f32(o, a0); vst1q_f32(o + 4, a1); vst1q_f32(o + 8, a2); vst1q_f32(o + 12, a3);
-            vst1q_f32(o + 16, a4); vst1q_f32(o + 20, a5); vst1q_f32(o + 24, a6); vst1q_f32(o + 28, a7);
+            float c[32];
+            for (int p = 0; p < 8; p++)
+                vst1q_f32(c + 4 * p, vmulq_n_f32(vld1q_f32(oc + 4 * p), 0.5f));
+            fir16(ev + 2 * j, r, T, y + 2 * (j0 + j), c);
         }
     }
 }
@@ -247,19 +268,15 @@ static void hbint_neon(const struct filt_stage *st, const float *x, float *y, si
     size_t j = 0;
     for (; j + 16 <= J; j += 16) {
         const float *xs = x + 2 * j;
-        ACC_DECL;
-#define LW(s) vld1q_f32(xb + 2 * (s))
-        FIR16_BODY(2);
-#undef LW
+        float e[32];
+        fir16(xs, r, T, e, NULL);
         const float *xo = xs + 2 * K;
         double *o = (double *)(y + 4 * j);
-#define ST(p, a)                                                                 \
-    {                                                                            \
-        float64x2x2_t v = { { vreinterpretq_f64_f32(a), vreinterpretq_f64_f32(vld1q_f32(xo + 4 * (p))) } }; \
-        vst2q_f64(o + 4 * (p), v);                                               \
-    }
-        ST(0, a0) ST(1, a1) ST(2, a2) ST(3, a3) ST(4, a4) ST(5, a5) ST(6, a6) ST(7, a7)
-#undef ST
+        for (int p = 0; p < 8; p++) {
+            float64x2x2_t v = { { vreinterpretq_f64_f32(vld1q_f32(e + 4 * p)),
+                                  vreinterpretq_f64_f32(vld1q_f32(xo + 4 * p)) } };
+            vst2q_f64(o + 4 * p, v);
+        }
     }
 }
 
