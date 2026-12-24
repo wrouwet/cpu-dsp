@@ -18,8 +18,9 @@
  * powers of two). Power-of-two transforms halve in the first `shift`
  * radix-2 levels and saturate in the others, so with the default shift
  * nothing can overflow as long as every input sample has modulus <= 1.0
- * (|x| <= 32767). Other sizes compute in float internally and round once
- * at the end (saturating). docs/api.md lists the SQNR per size.
+ * (|x| <= 32767). Other sizes, and powers of two with
+ * DSP_FFT_FLOAT_INTERNAL, compute in float internally and round once at
+ * the end (saturating). docs/api.md lists the SQNR per size.
  *
  * Layouts: complex samples are interleaved (re, im). Real transforms of
  * length n take/produce n real samples and n/2+1 complex bins
@@ -67,9 +68,16 @@ typedef enum {
     DSP_FFT_CORE_A78 = 2    /* out-of-order, two 128-bit NEON pipes */
 } dsp_fft_core;
 
+/* dsp_fft_opts.flags */
+#define DSP_FFT_FLOAT_INTERNAL 1   /* cs16/rs16 powers of two: compute in float and round
+                                      once (about 80 dB SQNR at any level, the speed of
+                                      cf32) instead of the Q15 engine (per-level
+                                      rounding, about 1.4x faster than cf32) */
+
 typedef struct {
     int shift;          /* cs16/rs16: total right shift 0..log2 n; -1 = default */
     dsp_fft_core core;  /* kernel selection, default AUTO */
+    int flags;          /* DSP_FFT_FLOAT_INTERNAL; 0 = default */
 } dsp_fft_opts;
 
 typedef struct dsp_fft_plan dsp_fft_plan;

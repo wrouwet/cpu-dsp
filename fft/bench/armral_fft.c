@@ -46,11 +46,12 @@ enum { DSP, ARM, ARMQ };
 /* fixed: 0 cf32, 1 cs16, 2 rf32 (real forward) */
 struct lib { int which, fixed, n; dsp_fft_plan *d; armral_fft_plan_t *a; };
 
+static int g_flags;
 static int lib_open2(struct lib *l, int which, int fixed, int n, int shift)
 {
     l->which = which; l->fixed = fixed; l->n = n; l->d = NULL; l->a = NULL;
     if (which == DSP) {
-        dsp_fft_opts o = {shift, DSP_FFT_CORE_AUTO};
+        dsp_fft_opts o = {shift, DSP_FFT_CORE_AUTO, g_flags};
         l->d = dsp_fft_plan_create(n, fixed == 2 ? DSP_FFT_RF32 : fixed ? DSP_FFT_CS16 : DSP_FFT_CF32,
                                    DSP_FFT_FORWARD, &o);
         return l->d != NULL;
@@ -107,22 +108,25 @@ static double snr(const double *ref, const double *got, int cnt, int *sh)
 
 /* cf32: Gaussian input. cs16, two conventions: scaled output (cpu-dsp
  * default shift, full-scale input |re|,|im| <= 0.7) and unscaled output
- * (ArmRAL's cs16 FFT; cpu-dsp with shift 0), input amplitude 0.15/sqrt(n)
+ * (ArmRAL's cs16 FFT; cpu-dsp with shift 0, Q15 engine or float internals),
+ * input amplitude 0.15/sqrt(n)
  * so that the output stays in range. */
 static void acc(void)
 {
     static const int sizes[] = {12, 36, 144, 300, 1200, 1536, 3240, 16, 64, 128, 256, 512,
                                 1024, 2048, 4096, 8192};
-    printf("%-6s %5s  %-14s %-14s %-14s\n", "type", "n", "cpu-dsp", "cpu-dsp sh=0", "ArmRAL");
+    printf("%-6s %5s  %-14s %-14s %-14s %-14s\n", "type", "n", "cpu-dsp", "cpu-dsp sh=0",
+           "sh=0 float-int", "ArmRAL");
     for (int fixed = 0; fixed < 2; fixed++)
         for (unsigned z = 0; z < sizeof sizes / sizeof *sizes; z++) {
             int n = sizes[z];
             double *x = malloc(16 * (size_t)n), *X = malloc(16 * (size_t)n), *g = malloc(16 * (size_t)n);
             void *in = malloc(8 * (size_t)n), *out = malloc(8 * (size_t)n);
             printf("%-6s %5d ", fixed ? "cs16" : "cf32", n);
-            for (int w = 0; w < 3; w++) {
-                int lowin = w > 0, which = w == 2 ? ARM : DSP;
-                if (!fixed && w == 1) { printf(" %-14s", ""); continue; }
+            for (int w = 0; w < 4; w++) {
+                int lowin = w > 0, which = w == 3 ? ARM : DSP;
+                if (!fixed && (w == 1 || w == 2)) { printf(" %-14s", ""); continue; }
+                g_flags = w == 2 ? DSP_FFT_FLOAT_INTERNAL : 0;
                 for (int i = 0; i < 2 * n; i++) {
                     if (fixed) {
                         double a = (2 * urand() - 1) * 32767 * (lowin ? 0.15 / sqrt(n) : 0.7);
@@ -135,7 +139,7 @@ static void acc(void)
                 }
                 ref_dft(n, x, X, -1);
                 struct lib l;
-                if (!lib_open2(&l, which, fixed, n, w == 1 ? 0 : -1)) { printf(" %-14s", "unsupported"); continue; }
+                if (!lib_open2(&l, which, fixed, n, w == 1 || w == 2 ? 0 : -1)) { printf(" %-14s", "unsupported"); continue; }
                 lib_run(&l, in, out);
                 for (int i = 0; i < 2 * n; i++)
                     g[i] = fixed ? ((int16_t *)out)[i] : ((float *)out)[i];

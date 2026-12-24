@@ -44,9 +44,11 @@ static void report(const char *ty, int dir, int n, int shift, double v, double t
 }
 
 /* complex types */
+static int g_flags;
+
 static void test_complex(int n, int dir, int fixed, int shift)
 {
-    dsp_fft_opts o = {shift, DSP_FFT_CORE_AUTO};
+    dsp_fft_opts o = {shift, DSP_FFT_CORE_AUTO, g_flags};
     dsp_fft_plan *p = dsp_fft_plan_create(n, fixed ? DSP_FFT_CS16 : DSP_FFT_CF32,
                                           dir, fixed ? &o : NULL);
     if (!p) { printf("plan n=%d failed\n", n); fails++; return; }
@@ -73,7 +75,7 @@ static void test_complex(int n, int dir, int fixed, int shift)
         g[i] = fixed ? ((int16_t *)out)[i] : ((float *)out)[i];
         if (fixed) X[i] *= sc;
     }
-    report(fixed ? "cs16" : "cf32", dir, n, shift, snr(X, g, 2 * n),
+    report(fixed ? (g_flags ? "cs16f" : "cs16") : "cf32", dir, n, shift, snr(X, g, 2 * n),
            fixed ? (full ? 72.0 - 3.0 * ilog2c(n) : 60.0 - 1.5 * ilog2c(n)) : 120.0);
     /* in place must give the same bits */
     void *buf = malloc(bytes);
@@ -88,7 +90,7 @@ static void test_complex(int n, int dir, int fixed, int shift)
 /* real types: forward n real -> n/2+1 bins, inverse the reverse */
 static void test_real(int n, int dir, int fixed, int shift)
 {
-    dsp_fft_opts o = {shift, DSP_FFT_CORE_AUTO};
+    dsp_fft_opts o = {shift, DSP_FFT_CORE_AUTO, g_flags};
     dsp_fft_plan *p = dsp_fft_plan_create(n, fixed ? DSP_FFT_RS16 : DSP_FFT_RF32, dir,
                                           fixed ? &o : NULL);
     if (!p) { printf("plan n=%d failed\n", n); fails++; return; }
@@ -156,6 +158,11 @@ int main(int argc, char **argv)
             test_complex(n, dir, 0, -1);
             test_complex(n, dir, 1, -1);
             test_complex(n, dir, 1, ilog2c(n) / 2);
+            if ((n & (n - 1)) == 0) {        /* float internals for Q15 */
+                g_flags = DSP_FFT_FLOAT_INTERNAL;
+                test_complex(n, dir, 1, -1);
+                g_flags = 0;
+            }
         }
     }
     for (int n = 32; n <= 8192; n *= 2)

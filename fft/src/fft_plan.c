@@ -233,7 +233,7 @@ dsp_fft_plan *dsp_fft_plan_create(int n, dsp_fft_type type, dsp_fft_dir dir,
     p->engine = ENG_SCALAR;
 #ifdef DSP_FFT_NEON
     p->engine = ENG_F32;
-    if (fixed && is_pow2(p->nc) && p->nc >= 32)
+    if (fixed && is_pow2(p->nc) && p->nc >= 32 && !(opts && (opts->flags & DSP_FFT_FLOAT_INTERNAL)))
         p->engine = ENG_S16;
 #endif
     if (p->engine == ENG_S16) {
