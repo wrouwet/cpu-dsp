@@ -57,29 +57,26 @@ lte_a55_fw16:	// 29.1 cycles per step (model), 8-step body
 	smax	v6.8h, v10.8h, v27.8h
 	smax	v27.8h, v29.8h, v11.8h
 	sqsub	v0.8h, v1.8h, v12.8h
-	str	q13, [x5, #16]
 	smax	v30.8h, v5.8h, v19.8h
 	sqadd	v1.8h, v7.8h, v12.8h
 	smax	v22.8h, v18.8h, v0.8h
-	str	q6, [x5, #96]
 	sqadd	v20.8h, v17.8h, v15.8h
 	smax	v12.8h, v21.8h, v4.8h
 	sqsub	v7.8h, v17.8h, v15.8h
 	smax	v26.8h, v24.8h, v9.8h
 	sqadd	v15.8h, v27.8h, v20.8h
-	str	q12, [x5, #64]
 	smax	v10.8h, v16.8h, v1.8h
-	str	q26, [x5, #80]
+	stp	q26, q6, [x5, #80]
 	sqadd	v24.8h, v22.8h, v20.8h
 	sqsub	v29.8h, v22.8h, v20.8h
 	sqadd	v16.8h, v30.8h, v7.8h
-	str	q22, [x5, #0]
+	stp	q22, q13, [x5]
 	sqsub	v1.8h, v27.8h, v20.8h
 	sqsub	v0.8h, v12.8h, v7.8h
 	sqadd	v22.8h, v12.8h, v7.8h
 	str	q27, [x5, #112]
 	sqadd	v17.8h, v13.8h, v20.8h
-	str	q10, [x5, #48]
+	stp	q10, q12, [x5, #48]
 	sqsub	v11.8h, v26.8h, v7.8h
 	sqadd	v12.8h, v6.8h, v20.8h
 	sqadd	v27.8h, v26.8h, v7.8h
@@ -101,17 +98,15 @@ lte_a55_fw16:	// 29.1 cycles per step (model), 8-step body
 	smax	v20.8h, v12.8h, v1.8h
 	smax	v22.8h, v29.8h, v17.8h
 	smax	v5.8h, v0.8h, v27.8h
-	str	q15, [x5, #144]
 	sqadd	v30.8h, v25.8h, v10.8h
 	sqsub	v1.8h, v22.8h, v10.8h
 	subs	x9, x9, #1
 	sqsub	v12.8h, v13.8h, v10.8h
-	str	q13, [x5, #176]
 	sqadd	v21.8h, v2.8h, v3.8h
 	sqadd	v29.8h, v13.8h, v10.8h
 	ldr	q4, [x0, #80]
 	sqsub	v17.8h, v25.8h, v10.8h
-	str	q22, [x5, #192]
+	stp	q13, q22, [x5, #176]
 	sqadd	v13.8h, v23.8h, v28.8h
 	sqsub	v24.8h, v23.8h, v28.8h
 	sqsub	v6.8h, v5.8h, v28.8h
@@ -119,11 +114,10 @@ lte_a55_fw16:	// 29.1 cycles per step (model), 8-step body
 	sqadd	v16.8h, v22.8h, v10.8h
 	str	q25, [x5, #208]
 	sqadd	v14.8h, v8.8h, v31.8h
-	str	q23, [x5, #128]
+	stp	q23, q15, [x5, #128]
 	sqadd	v22.8h, v15.8h, v28.8h
 	sqsub	v25.8h, v15.8h, v28.8h
 	sqsub	v27.8h, v8.8h, v31.8h
-	str	q20, [x5, #240]
 	sqsub	v18.8h, v20.8h, v28.8h
 	smax	v19.8h, v16.8h, v17.8h
 	sqadd	v4.8h, v5.8h, v28.8h
@@ -134,13 +128,11 @@ lte_a55_fw16:	// 29.1 cycles per step (model), 8-step body
 	smax	v15.8h, v24.8h, v22.8h
 	smax	v31.8h, v1.8h, v30.8h
 	smax	v8.8h, v13.8h, v25.8h
-	str	q5, [x5, #224]
+	stp	q5, q20, [x5, #224]
 	smax	v23.8h, v6.8h, v26.8h
-	str	q19, [x5, #288]
 	sqadd	v20.8h, v7.8h, v10.8h
-	str	q31, [x5, #352]
 	sqadd	v30.8h, v0.8h, v9.8h
-	str	q23, [x5, #304]
+	stp	q19, q23, [x5, #288]
 	sqadd	v10.8h, v23.8h, v27.8h
 	smax	v5.8h, v20.8h, v12.8h
 	smax	v28.8h, v11.8h, v29.8h
@@ -148,12 +140,11 @@ lte_a55_fw16:	// 29.1 cycles per step (model), 8-step body
 	sqsub	v26.8h, v31.8h, v14.8h
 	str	q15, [x5, #320]
 	smax	v7.8h, v4.8h, v18.8h
-	str	q28, [x5, #272]
 	sqadd	v18.8h, v31.8h, v14.8h
 	sqsub	v17.8h, v28.8h, v14.8h
-	str	q8, [x5, #256]
+	stp	q8, q28, [x5, #256]
 	sqadd	v22.8h, v8.8h, v14.8h
-	str	q5, [x5, #336]
+	stp	q5, q31, [x5, #336]
 	sqadd	v13.8h, v15.8h, v27.8h
 	sqadd	v20.8h, v28.8h, v14.8h
 	sqsub	v29.8h, v8.8h, v14.8h
@@ -179,16 +170,14 @@ lte_a55_fw16:	// 29.1 cycles per step (model), 8-step body
 	smax	v17.8h, v5.8h, v11.8h
 	sqsub	v26.8h, v19.8h, v21.8h
 	smax	v22.8h, v1.8h, v10.8h
-	str	q17, [x5, #464]
 	sqadd	v1.8h, v19.8h, v21.8h
-	str	q14, [x5, #432]
 	sqadd	v2.8h, v4.8h, v6.8h
 	sqsub	v13.8h, v22.8h, v21.8h
-	str	q27, [x5, #480]
+	stp	q17, q27, [x5, #464]
 	sqsub	v6.8h, v23.8h, v21.8h
 	sqadd	v4.8h, v27.8h, v21.8h
 	sqadd	v31.8h, v17.8h, v15.8h
-	str	q8, [x5, #448]
+	stp	q14, q8, [x5, #432]
 	sqsub	v28.8h, v17.8h, v15.8h
 	sqsub	v18.8h, v14.8h, v15.8h
 	smax	v11.8h, v4.8h, v26.8h
@@ -197,9 +186,8 @@ lte_a55_fw16:	// 29.1 cycles per step (model), 8-step body
 	sqadd	v20.8h, v7.8h, v15.8h
 	ldr	q24, [x2, #96]
 	sqsub	v4.8h, v0.8h, v9.8h
-	str	q7, [x5, #416]
 	smax	v26.8h, v3.8h, v28.8h
-	str	q22, [x5, #400]
+	stp	q22, q7, [x5, #400]
 	sqsub	v10.8h, v27.8h, v21.8h
 	sqsub	v28.8h, v11.8h, v30.8h
 	str	q23, [x5, #384]
@@ -207,14 +195,12 @@ lte_a55_fw16:	// 29.1 cycles per step (model), 8-step body
 	smax	v14.8h, v29.8h, v25.8h
 	str	q11, [x5, #624]
 	smax	v7.8h, v10.8h, v1.8h
-	str	q26, [x5, #544]
 	smax	v23.8h, v16.8h, v13.8h
 	sqadd	v5.8h, v22.8h, v21.8h
-	str	q7, [x5, #560]
+	stp	q26, q7, [x5, #544]
 	smax	v21.8h, v12.8h, v31.8h
 	sqadd	v9.8h, v7.8h, v4.8h
 	smax	v27.8h, v20.8h, v18.8h
-	str	q14, [x5, #528]
 	smax	v8.8h, v6.8h, v5.8h
 	sqadd	v29.8h, v27.8h, v4.8h
 	sqadd	v10.8h, v14.8h, v30.8h
@@ -227,9 +213,8 @@ lte_a55_fw16:	// 29.1 cycles per step (model), 8-step body
 	sqadd	v0.8h, v23.8h, v30.8h
 	sqsub	v16.8h, v8.8h, v4.8h
 	sqadd	v17.8h, v2.8h, v24.8h
-	str	q8, [x5, #576]
 	sqsub	v13.8h, v14.8h, v30.8h
-	str	q27, [x5, #592]
+	stp	q8, q27, [x5, #576]
 	sqadd	v12.8h, v8.8h, v4.8h
 	sqsub	v31.8h, v23.8h, v30.8h
 	sqsub	v18.8h, v27.8h, v4.8h
@@ -237,7 +222,7 @@ lte_a55_fw16:	// 29.1 cycles per step (model), 8-step body
 	smax	v11.8h, v31.8h, v10.8h
 	ldr	q22, [x2, #112]
 	sqsub	v1.8h, v7.8h, v4.8h
-	str	q23, [x5, #512]
+	stp	q23, q14, [x5, #512]
 	sqsub	v7.8h, v2.8h, v24.8h
 	smax	v14.8h, v12.8h, v18.8h
 	smax	v27.8h, v16.8h, v29.8h
@@ -245,7 +230,6 @@ lte_a55_fw16:	// 29.1 cycles per step (model), 8-step body
 	smax	v23.8h, v3.8h, v28.8h
 	ldr	q19, [x0, #112]
 	smax	v18.8h, v20.8h, v9.8h
-	str	q27, [x5, #736]
 	sqadd	v30.8h, v27.8h, v17.8h
 	smax	v26.8h, v6.8h, v1.8h
 	sqsub	v1.8h, v27.8h, v17.8h
@@ -255,16 +239,15 @@ lte_a55_fw16:	// 29.1 cycles per step (model), 8-step body
 	sqadd	v24.8h, v18.8h, v17.8h
 	smax	v6.8h, v0.8h, v13.8h
 	sqsub	v2.8h, v4.8h, v7.8h
-	str	q14, [x5, #672]
 	sqadd	v29.8h, v26.8h, v7.8h
 	sqsub	v25.8h, v23.8h, v17.8h
 	sqsub	v5.8h, v18.8h, v17.8h
 	sqsub	v28.8h, v26.8h, v7.8h
-	str	q26, [x5, #720]
+	stp	q26, q27, [x5, #720]
 	smax	v0.8h, v10.8h, v29.8h
 	sqsub	v26.8h, v8.8h, v22.8h
 	sqadd	v21.8h, v23.8h, v17.8h
-	str	q4, [x5, #688]
+	stp	q14, q4, [x5, #672]
 	sqsub	v16.8h, v6.8h, v17.8h
 	sqsub	v15.8h, v14.8h, v7.8h
 	sqadd	v12.8h, v11.8h, v7.8h
@@ -272,7 +255,6 @@ lte_a55_fw16:	// 29.1 cycles per step (model), 8-step body
 	sqadd	v31.8h, v6.8h, v17.8h
 	sqadd	v3.8h, v4.8h, v7.8h
 	sqadd	v27.8h, v8.8h, v22.8h
-	str	q0, [x5, #864]
 	smax	v9.8h, v31.8h, v5.8h
 	str	q11, [x5, #704]
 	smax	v11.8h, v15.8h, v3.8h
@@ -285,29 +267,26 @@ lte_a55_fw16:	// 29.1 cycles per step (model), 8-step body
 	sqadd	v29.8h, v6.8h, v27.8h
 	add	x1, x1, #128
 	smax	v13.8h, v19.8h, v2.8h
-	str	q9, [x5, #768]
 	sqsub	v18.8h, v0.8h, v27.8h
 	sqadd	v7.8h, v9.8h, v27.8h
 	sqsub	v28.8h, v20.8h, v26.8h
 	smax	v4.8h, v16.8h, v24.8h
-	str	q14, [x5, #816]
 	sqsub	v8.8h, v14.8h, v26.8h
-	str	q20, [x5, #800]
+	stp	q20, q14, [x5, #800]
 	sqadd	v2.8h, v4.8h, v26.8h
 	sqadd	v19.8h, v11.8h, v27.8h
 	smax	v3.8h, v18.8h, v29.8h
 	sqadd	v22.8h, v13.8h, v26.8h
-	str	q23, [x5, #752]
+	stp	q23, q9, [x5, #752]
 	sqsub	v5.8h, v6.8h, v27.8h
 	sqsub	v10.8h, v9.8h, v27.8h
 	sqsub	v23.8h, v13.8h, v26.8h
-	str	q4, [x5, #832]
 	sqadd	v1.8h, v0.8h, v27.8h
-	str	q6, [x5, #880]
+	stp	q0, q6, [x5, #864]
 	sqadd	v31.8h, v20.8h, v26.8h
 	sqsub	v21.8h, v4.8h, v26.8h
 	smax	v24.8h, v10.8h, v19.8h
-	str	q13, [x5, #848]
+	stp	q4, q13, [x5, #832]
 	smax	v25.8h, v7.8h, v12.8h
 	smax	v30.8h, v21.8h, v22.8h
 	add	x2, x2, #128
@@ -320,20 +299,16 @@ lte_a55_fw16:	// 29.1 cycles per step (model), 8-step body
 	smax	v16.8h, v1.8h, v5.8h
 	str	q11, [x5, #784]
 	sqsub	v4.8h, v24.8h, v25.8h
-	str	q3, [x5, #944]
 	sqsub	v5.8h, v15.8h, v25.8h
-	str	q2, [x5, #928]
+	stp	q2, q3, [x5, #928]
 	sqsub	v7.8h, v16.8h, v25.8h
-	str	q6, [x5, #992]
 	smax	v9.8h, v28.8h, v17.8h
 	eor	v0.16b, v0.16b, v0.16b
-	str	q4, [x5, #960]
 	sqsub	v1.8h, v9.8h, v25.8h
-	str	q7, [x5, #1008]
-	str	q0, [x5, #896]
+	stp	q6, q7, [x5, #992]
 	add	x0, x0, #128
-	str	q5, [x5, #976]
-	str	q1, [x5, #912]
+	stp	q4, q5, [x5, #960]
+	stp	q0, q1, [x5, #896]
 	add	x5, x5, #1024
 	b.ne	1b
 2:
@@ -369,19 +344,15 @@ lte_a55_fw16:	// 29.1 cycles per step (model), 8-step body
 	smax	v0.8h, v14.8h, v15.8h
 	smax	v4.8h, v16.8h, v17.8h
 	smax	v1.8h, v18.8h, v19.8h
-	str	q0, [x5, #0]
 	smax	v5.8h, v20.8h, v21.8h
-	str	q4, [x5, #64]
 	smax	v2.8h, v22.8h, v23.8h
-	str	q1, [x5, #16]
+	stp	q0, q1, [x5]
 	smax	v6.8h, v24.8h, v25.8h
-	str	q5, [x5, #80]
+	stp	q4, q5, [x5, #64]
 	smax	v3.8h, v26.8h, v27.8h
-	str	q2, [x5, #32]
 	smax	v7.8h, v28.8h, v29.8h
-	str	q6, [x5, #96]
-	str	q3, [x5, #48]
-	str	q7, [x5, #112]
+	stp	q2, q3, [x5, #32]
+	stp	q6, q7, [x5, #96]
 	add	x5, x5, #128
 	b.ne	3b
 4:
@@ -1039,22 +1010,19 @@ lte_a55_bw16:	// 67.4 cycles per step (model), 8-step body
 	smin	v18.8h, v26.8h, v10.8h
 	sqsub	v2.8h, v14.8h, v19.8h
 	smin	v15.8h, v31.8h, v10.8h
-	str	q20, [x6, #0]
 	smax	v5.8h, v16.8h, v12.8h
 	smin	v22.8h, v21.8h, v10.8h
 	smin	v27.8h, v6.8h, v10.8h
-	str	q18, [x6, #64]
 	smax	v7.8h, v4.8h, v9.8h
 	sqsub	v4.8h, v13.8h, v19.8h
 	smin	v28.8h, v7.8h, v10.8h
-	str	q22, [x6, #112]
 	sqsub	v7.8h, v5.8h, v19.8h
 	str	q27, [x6, #32]
 	sqsub	v5.8h, v0.8h, v19.8h
-	str	q23, [x6, #96]
+	stp	q23, q22, [x6, #96]
 	sqsub	v6.8h, v17.8h, v19.8h
-	str	q28, [x6, #16]
-	str	q15, [x6, #80]
+	stp	q20, q28, [x6]
+	stp	q18, q15, [x6, #64]
 	eor	v0.16b, v0.16b, v0.16b
 	sqsub	v1.8h, v25.8h, v19.8h
 	sub	x6, x6, #128
@@ -1232,21 +1200,17 @@ lte_a55_fw8:	// 45.2 cycles per step (model), 4-step body
 	sqsub	v29.16b, v0.16b, v30.16b
 	sqsub	v27.16b, v10.16b, v30.16b
 	sqsub	v26.16b, v11.16b, v30.16b
-	str	q8, [x5, #80]
 	sqsub	v31.16b, v3.16b, v30.16b
-	str	q29, [x5, #48]
 	sqsub	v21.16b, v7.16b, v30.16b
-	str	q27, [x5, #32]
+	stp	q27, q29, [x5, #32]
 	sqsub	v19.16b, v1.16b, v30.16b
-	str	q26, [x5, #64]
+	stp	q26, q8, [x5, #64]
 	sqsub	v22.16b, v9.16b, v30.16b
-	str	q31, [x5, #0]
 	sqsub	v14.16b, v21.16b, v18.16b
-	str	q21, [x5, #16]
+	stp	q31, q21, [x5]
 	sqadd	v15.16b, v27.16b, v24.16b
-	str	q19, [x5, #112]
 	sqsub	v4.16b, v19.16b, v18.16b
-	str	q22, [x5, #96]
+	stp	q22, q19, [x5, #96]
 	sqadd	v2.16b, v21.16b, v18.16b
 	sqadd	v6.16b, v31.16b, v18.16b
 	sqadd	v13.16b, v8.16b, v24.16b
@@ -1281,7 +1245,6 @@ lte_a55_fw8:	// 45.2 cycles per step (model), 4-step body
 	sqsub	v0.16b, v8.16b, v15.16b
 	sqsub	v11.16b, v31.16b, v15.16b
 	sqsub	v13.16b, v1.16b, v15.16b
-	str	q7, [x5, #240]
 	sqadd	v3.16b, v2.16b, v20.16b
 	ldr	q10, [x1, #48]
 	sqsub	v6.16b, v9.16b, v15.16b
@@ -1289,21 +1252,18 @@ lte_a55_fw8:	// 45.2 cycles per step (model), 4-step body
 	sqsub	v28.16b, v21.16b, v15.16b
 	ldr	q4, [x2, #48]
 	sqsub	v17.16b, v19.16b, v15.16b
-	str	q0, [x5, #176]
 	sqsub	v23.16b, v30.16b, v15.16b
 	add	x2, x2, #64
 	sqsub	v22.16b, v6.16b, v5.16b
-	str	q6, [x5, #208]
 	sqadd	v26.16b, v17.16b, v5.16b
-	str	q17, [x5, #160]
+	stp	q17, q0, [x5, #160]
 	sqsub	v18.16b, v11.16b, v3.16b
-	str	q11, [x5, #128]
 	sqadd	v27.16b, v6.16b, v5.16b
-	str	q28, [x5, #224]
+	stp	q28, q7, [x5, #224]
 	sqadd	v25.16b, v11.16b, v3.16b
-	str	q23, [x5, #144]
+	stp	q11, q23, [x5, #128]
 	sqsub	v16.16b, v23.16b, v3.16b
-	str	q13, [x5, #192]
+	stp	q13, q6, [x5, #192]
 	sqadd	v12.16b, v7.16b, v3.16b
 	add	x1, x1, #64
 	sqadd	v24.16b, v23.16b, v3.16b
@@ -1338,19 +1298,16 @@ lte_a55_fw8:	// 45.2 cycles per step (model), 4-step body
 	sqsub	v1.16b, v15.16b, v9.16b
 	sqsub	v12.16b, v6.16b, v9.16b
 	sqsub	v26.16b, v11.16b, v9.16b
-	str	q22, [x5, #272]
 	sqsub	v31.16b, v19.16b, v9.16b
-	str	q1, [x5, #288]
+	stp	q22, q1, [x5, #272]
 	sqsub	v18.16b, v17.16b, v9.16b
-	str	q12, [x5, #304]
 	sqsub	v24.16b, v23.16b, v9.16b
-	str	q26, [x5, #336]
 	sqsub	v21.16b, v7.16b, v9.16b
-	str	q31, [x5, #352]
+	stp	q26, q31, [x5, #336]
 	sqadd	v29.16b, v18.16b, v8.16b
 	str	q18, [x5, #256]
 	sqadd	v25.16b, v12.16b, v20.16b
-	str	q24, [x5, #320]
+	stp	q12, q24, [x5, #304]
 	sqadd	v16.16b, v21.16b, v8.16b
 	str	q21, [x5, #368]
 	sqsub	v14.16b, v12.16b, v20.16b
@@ -1385,18 +1342,15 @@ lte_a55_fw8:	// 45.2 cycles per step (model), 4-step body
 	sqsub	v0.16b, v21.16b, v1.16b
 	sqsub	v3.16b, v17.16b, v1.16b
 	sqsub	v2.16b, v19.16b, v1.16b
-	str	q6, [x5, #480]
 	sqsub	v4.16b, v11.16b, v1.16b
-	str	q0, [x5, #384]
 	sqsub	v5.16b, v7.16b, v1.16b
-	str	q3, [x5, #432]
 	sqsub	v7.16b, v23.16b, v1.16b
-	str	q2, [x5, #416]
+	stp	q2, q3, [x5, #416]
 	sqsub	v1.16b, v9.16b, v1.16b
 	str	q4, [x5, #448]
-	str	q5, [x5, #464]
+	stp	q5, q6, [x5, #464]
 	str	q7, [x5, #496]
-	str	q1, [x5, #400]
+	stp	q0, q1, [x5, #384]
 	add	x5, x5, #512
 	b.ne	1b
 2:
@@ -1448,18 +1402,14 @@ lte_a55_fw8:	// 45.2 cycles per step (model), 4-step body
 	sqsub	v3.16b, v30.16b, v5.16b
 	sqsub	v7.16b, v0.16b, v5.16b
 	sqsub	v0.16b, v9.16b, v5.16b
-	str	q2, [x5, #32]
 	sqsub	v1.16b, v4.16b, v5.16b
-	str	q3, [x5, #48]
+	stp	q2, q3, [x5, #32]
 	sqsub	v4.16b, v10.16b, v5.16b
-	str	q7, [x5, #112]
 	sqsub	v6.16b, v8.16b, v5.16b
-	str	q0, [x5, #0]
 	sqsub	v5.16b, v11.16b, v5.16b
-	str	q1, [x5, #16]
-	str	q4, [x5, #64]
-	str	q6, [x5, #96]
-	str	q5, [x5, #80]
+	stp	q0, q1, [x5]
+	stp	q6, q7, [x5, #96]
+	stp	q4, q5, [x5, #64]
 	add	x5, x5, #128
 	b.ne	3b
 4:
@@ -1854,12 +1804,11 @@ lte_a55_bw8:	// 80.5 cycles per step (model), 4-step body
 	smax	v26.16b, v24.16b, v9.16b
 	sub	x5, x5, #512
 	smax	v17.16b, v15.16b, v29.16b
-	str	q20, [x6, #16]
 	smin	v1.16b, v18.16b, v10.16b
 	smax	v31.16b, v14.16b, v17.16b
 	smin	v0.16b, v3.16b, v10.16b
 	smax	v12.16b, v28.16b, v31.16b
-	str	q1, [x6, #32]
+	stp	q20, q1, [x6, #16]
 	smin	v21.16b, v26.16b, v10.16b
 	str	q0, [x6, #48]
 	sqsub	v3.16b, v27.16b, v12.16b

@@ -103,10 +103,9 @@ enc_a55_nv2:	// 15.0 cycles per edge (model)
 	orr	v21.16b, v19.16b, v18.16b
 	eor	v0.16b, v0.16b, v21.16b
 	orr	v20.16b, v16.16b, v17.16b
-	str	q0, [x6, #0]
 	eor	v1.16b, v1.16b, v20.16b
 	ldur	q3, [x8, #1]
-	str	q1, [x6, #16]
+	stp	q0, q1, [x6]
 	ldr	q6, [x9, #0]
 	mov	x6, x7
 	ldr	q2, [x8, #0]
@@ -182,13 +181,12 @@ enc_a55_nv3:	// 19.0 cycles per edge (model)
 	ubfiz	x10, x5, #5, #3
 	ushl	v21.16b, v6.16b, v18.16b
 	orr	v27.16b, v23.16b, v22.16b
-	str	q0, [x6, #0]
 	eor	v2.16b, v2.16b, v27.16b
 	orr	v26.16b, v24.16b, v21.16b
 	str	q2, [x6, #32]
 	eor	v1.16b, v1.16b, v26.16b
 	ldur	q6, [x8, #17]
-	str	q1, [x6, #16]
+	stp	q0, q1, [x6]
 	ldr	q7, [x8, #32]
 	ldr	q5, [x8, #16]
 	mov	x6, x7
@@ -309,19 +307,16 @@ pack_a55_copy:	// 22.0 cycles per 128 bytes (model)
 	b.eq	2f
 1:
 	ushl	v17.16b, v0.16b, v16.16b
-	str	q0, [x3, #0]
 	ushl	v18.16b, v7.16b, v16.16b
-	str	q6, [x3, #96]
 	ushl	v19.16b, v4.16b, v16.16b
-	str	q4, [x3, #64]
 	ushl	v20.16b, v6.16b, v16.16b
-	str	q1, [x3, #16]
+	stp	q0, q1, [x3]
 	ushl	v21.16b, v2.16b, v16.16b
-	str	q5, [x3, #80]
+	stp	q5, q6, [x3, #80]
 	ushl	v22.16b, v5.16b, v16.16b
 	ldr	q6, [x0, #96]
 	ushl	v23.16b, v3.16b, v16.16b
-	str	q3, [x3, #48]
+	stp	q3, q4, [x3, #48]
 	ushl	v24.16b, v1.16b, v16.16b
 	ldr	q1, [x0, #16]
 	addp	v25.16b, v20.16b, v18.16b
@@ -421,18 +416,14 @@ unpack_a55:	// 27.0 cycles per 128 bytes (model)
 	ushr	v5.16b, v28.16b, #7
 	subs	x1, x1, #1
 	cmtst	v27.16b, v3.16b, v1.16b
-	str	q30, [x2, #112]
 	cmtst	v3.16b, v6.16b, v1.16b
-	str	q25, [x2, #0]
-	str	q5, [x2, #48]
 	ushr	v29.16b, v27.16b, #7
-	str	q7, [x2, #32]
+	stp	q7, q5, [x2, #32]
 	ushr	v6.16b, v3.16b, #7
-	str	q4, [x2, #96]
-	str	q29, [x2, #64]
+	stp	q4, q30, [x2, #96]
 	add	x0, x0, #16
-	str	q24, [x2, #80]
-	str	q6, [x2, #16]
+	stp	q29, q24, [x2, #64]
+	stp	q25, q6, [x2]
 	add	x2, x2, #128
 	b.ne	1b
 2:

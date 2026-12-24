@@ -4,6 +4,7 @@
 #include "lte/lte.h"
 #include "lte/tables.h"
 #include "nr5g/nr5g.h"
+#include "simd.h"
 
 static int qpp_index(int K)
 {
@@ -115,7 +116,42 @@ int lte_turbo_encode(int K, const uint8_t *c, uint8_t *d)
      * g(i) = f1 + f2 (2 i + 1), g(i + 1) = g(i) + 2 f2, all mod K. */
     uint32_t f1 = lte_qpp_tab[qi].f1, f2 = lte_qpp_tab[qi].f2;
     uint32_t pi = 0, g = (f1 + f2) % K, g2 = 2 * f2 % K;
-    for (int i = 0; i < K; i++) {
+    int i0 = 0;
+#if NR5G_NEON
+    {
+        /* Eight indices at a time: pi(i + 8) = pi(i) + S(i), S(i) = 8 g(i) +
+         * 56 f2, S(i + 8) = S(i) + 128 f2, all mod K (< 2^13, so uint16
+         * sums do not wrap; x mod K = min(x, x - K) for x < 2K). */
+        uint16_t p0[8], s0[8];
+        uint32_t p = 0, gg = g;
+        for (int l = 0; l < 8; l++) {
+            p0[l] = (uint16_t)p;
+            p = (p + gg) % K;
+            gg = (gg + g2) % K;
+        }
+        for (int l = 0; l < 8; l++)
+            s0[l] = (uint16_t)((8 * (uint64_t)((f1 + f2 * (2 * l + 1)) % K) + 56 * (uint64_t)f2) % K);
+        uint16x8_t P = vld1q_u16(p0), S = vld1q_u16(s0);
+        const uint16x8_t Kv = vdupq_n_u16((uint16_t)K), Dv = vdupq_n_u16((uint16_t)(128 * f2 % K));
+        for (; i0 + 8 <= K; i0 += 8) {
+            ci[i0 + 0] = c[vgetq_lane_u16(P, 0)];
+            ci[i0 + 1] = c[vgetq_lane_u16(P, 1)];
+            ci[i0 + 2] = c[vgetq_lane_u16(P, 2)];
+            ci[i0 + 3] = c[vgetq_lane_u16(P, 3)];
+            ci[i0 + 4] = c[vgetq_lane_u16(P, 4)];
+            ci[i0 + 5] = c[vgetq_lane_u16(P, 5)];
+            ci[i0 + 6] = c[vgetq_lane_u16(P, 6)];
+            ci[i0 + 7] = c[vgetq_lane_u16(P, 7)];
+            P = vaddq_u16(P, S);
+            P = vminq_u16(P, vsubq_u16(P, Kv));
+            S = vaddq_u16(S, Dv);
+            S = vminq_u16(S, vsubq_u16(S, Kv));
+        }
+        pi = vgetq_lane_u16(P, 0);
+        g = (uint32_t)((f1 + f2 * (2 * (uint64_t)i0 + 1)) % K);
+    }
+#endif
+    for (int i = i0; i < K; i++) {
         ci[i] = c[pi];
         pi += g;
         pi -= pi >= (uint32_t)K ? K : 0;

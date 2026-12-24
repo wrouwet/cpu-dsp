@@ -51,12 +51,12 @@ retransmissions and a DCI round trip against the installed library
 | `BUILD_SHARED_LIBS` | OFF | ON builds `libnr5g.so` (hidden visibility, versioned SONAME). |
 | `CPUFEC_LOCALIZE` | ON | static library: make internal symbols local. |
 | `CPUFEC_SVE` | ON | AArch64: add the 256-bit and 512-bit SVE LDPC kernels (used only when the CPU reports that vector length). |
+| `CPUFEC_ARM_CPU` | cortex-a55 | AArch64: `-mcpu` for the C code. The assembly kernels for both core types are always built. Compiling the C code with `cortex-a78` changes the A78 model cycles by less than 1%, so the default serves both. |
 | `-DNR5G_NO_SIMD` (C flag) | off | portable scalar build, same results; for unusual targets and for reference testing. |
 
-On AArch64 the library is compiled with `-mcpu=cortex-a55` (Armv8.2-A).
-It runs on any Armv8.2-A or later core (Cortex-A55/A76/A78/X1, Neoverse
-N1/N2/V1/V2, Apple M-series under Linux); the A55-scheduled assembly is
-correct on all of them, it is just tuned for the A55's in-order pipeline.
+On AArch64 the library is compiled with `-mcpu=cortex-a55` (Armv8.2-A;
+`-DCPUFEC_ARM_CPU=...` changes it). It runs on any Armv8.2-A or later core
+(Cortex-A55/A76/A78/X1, Neoverse N1/N2/V1/V2, Apple M-series under Linux).
 Armv8.0 cores (Cortex-A53/A72) need a different `-mcpu`.
 
 Run-time selection:
@@ -66,8 +66,37 @@ Run-time selection:
 | x86 with AVX-512BW | 64 lanes (Z >= 64), else AVX2 / SSE4.1 | AVX2 |
 | x86 with AVX2 | 32 lanes (Z >= 32), else SSE4.1 | AVX2 |
 | x86 SSE4.1 | 16 lanes | SSE4.1 |
-| AArch64, SVE vector length 512 / 256 bit | SVE 64 / 32 lanes | NEON with Cortex-A55 assembly |
-| AArch64 otherwise | NEON with Cortex-A55 assembly row kernels | NEON with Cortex-A55 assembly |
+| AArch64, SVE vector length 512 / 256 bit | SVE 64 / 32 lanes | NEON assembly |
+| AArch64 in-order core (Cortex-A53/A55/A510/A520) | NEON with Cortex-A55 assembly row kernels | NEON assembly |
+| AArch64 out-of-order core (Cortex-A7x/X, Neoverse, others) | NEON with Cortex-A78 assembly row kernels | NEON assembly |
+
+### Big.LITTLE: in-order and out-of-order kernels
+
+Where the best code differs between core types (today: the 16-lane LDPC
+row kernels), the library carries both variants and chooses **per call**
+from the core the calling thread is running on:
+
+- At first use it reads every CPU's `MIDR_EL1` from
+  `/sys/devices/system/cpu/cpuN/regs/identification/midr_el1` (once per
+  process). If all CPUs are of one kind the choice is a constant: about 20
+  instructions per decode.
+- On a big.LITTLE system each decode calls `sched_getcpu()` (glibc 2.35 or
+  later reads it from the thread's rseq area, no system call) and looks
+  the CPU up: about 50 instructions, 30-90 cycles in the llvm-mca models,
+  against tens of thousands of cycles per code block.
+- Without sysfs (some containers) the library reads `MIDR_EL1` of the
+  current CPU once (the kernel emulates the instruction) and treats the
+  system as homogeneous.
+- A thread that knows where it runs can fix the choice:
+  `nr5g_set_core(NR5G_CORE_BIG)` (or `NR5G_CORE_LITTLE`, back to
+  `NR5G_CORE_AUTO`) applies to the calling thread's subsequent nr5g_,
+  lte_ and dvb_ calls and skips the lookup.
+
+The scheduler may move a thread to the other cluster right after the
+check; that call then runs the other variant on the wrong core, more
+slowly but with **identical results**: both variants are bit-exact to the
+scalar model. Nothing needs to be re-initialised when a thread migrates,
+and contexts can be shared across core types.
 
 Lifting sizes Z < 16 use a dedicated small-Z SIMD path. Elsewhere: the
 LDPC encoders use generated A55 assembly for Z > 64 on AArch64; CRCs use

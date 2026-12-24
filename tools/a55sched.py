@@ -414,3 +414,103 @@ def improve(out, iters, rng, steps):
             if c < best[0]:
                 best = (c, list(new))
     return best[0], [(o, reg, 0) for o, sr, dr, reg in best[1]]
+
+
+# ---- store pairing (post-pass on scheduled assembly text) ------------------
+
+_REG = __import__('re')
+
+
+def _regs_written(ln):
+    """Registers an instruction line writes, as ('v'|'x', number)."""
+    re = _REG
+    t = ln.split('//')[0].strip()
+    if not t or t.endswith(':'):
+        return set()
+    mn, _, ops = t.partition('\t') if '\t' in t else t.partition(' ')
+    ops = ops.strip()
+    out = set()
+
+    def reg(s):
+        m = re.match(r'([vqdsbhxw])(\d+)', s.strip())
+        if not m:
+            return None
+        return ('x' if m.group(1) in 'xw' else 'v', int(m.group(2)))
+
+    args = [a.strip() for a in re.split(r',(?![^\[]*\])(?![^{]*})', ops)] if ops else []
+    if mn.startswith('st') or mn.startswith('b') or mn in ('cmp', 'cmn', 'tst', 'ret', 'prfm', 'nop'):
+        pass
+    elif mn in ('ldp', 'ldnp'):
+        out |= {reg(args[0]), reg(args[1])}
+    elif mn.startswith('ld'):
+        if args and args[0].startswith('{'):
+            for r in re.findall(r'v(\d+)', args[0]):
+                out.add(('v', int(r)))
+        elif args:
+            out.add(reg(args[0]))
+    elif args:
+        out.add(reg(args[0]))
+    m = re.search(r'\[(x\d+|sp)[^\]]*\](!|,\s*(#|x))', ops)
+    if m and m.group(1) != 'sp':             # pre/post-index writeback
+        out.add(('x', int(m.group(1)[1:])))
+    if mn in ('subs', 'adds', 'ands', 'cmp', 'cmn', 'tst'):
+        out.add(('f', 0))
+    out.discard(None)
+    return out
+
+
+def pair_stores(lines):
+    """Merge `str qA, [xB, #o]` and `str qC, [xB, #o+16]` of one basic block
+    into `stp qA, qC, [xB, #o]` at the position of the later store. The
+    first store's register and the base must not be written in between, and
+    no load in between may read through the same base at an overlapping
+    offset, and no other store through it may overlap (accesses through other bases are assumed not to alias: true for the
+    generated kernels, whose stores and loads use distinct buffers). On the
+    in-order A55 (llvm-mca) an STP Q takes the store slot of one STR Q; on
+    out-of-order cores it halves the store uops."""
+    re = _REG
+    pat = re.compile(r'^\s*str\s+q(\d+),\s*\[(x\d+)(?:,\s*#(-?\d+))?\]\s*$')
+    lpat = re.compile(r'^\s*(?:ld|st)\w*\s.*\[(x\d+)(?:,\s*#(-?\d+))?\]')
+    L = list(lines)
+    st = {}
+    for i, ln in enumerate(L):
+        m = pat.match(ln.split('//')[0])
+        if m:
+            st[i] = (int(m.group(1)), m.group(2), int(m.group(3) or 0))
+    used = set()
+    for i in sorted(st):
+        if i in used:
+            continue
+        ri, bi, oi = st[i]
+        for j in sorted(st):
+            if j <= i or j in used:
+                continue
+            rj, bj, oj = st[j]
+            if bj != bi or abs(oj - oi) != 16:
+                continue
+            lo = min(oi, oj)
+            if lo < -1024 or lo > 1008 or ri == rj:
+                continue
+            ok = True
+            for k in range(i + 1, j):
+                w = _regs_written(L[k])
+                t = L[k].split('//')[0].strip()
+                if ('x', int(bi[1:])) in w or ('v', ri) in w or t.endswith(':') or \
+                        t.startswith('b') or t.startswith('ret'):
+                    ok = False
+                    break
+                m = lpat.match(L[k].split('//')[0])
+                if m and m.group(1) == bi:
+                    lo2 = int(m.group(2) or 0)
+                    if lo2 < oi + 16 and oi < lo2 + 32:
+                        ok = False
+                        break
+            if not ok:
+                continue
+            a, b = (ri, rj) if oi < oj else (rj, ri)
+            off = ', #%d' % lo if lo else ''
+            L[j] = '\tstp\tq%d, q%d, [%s%s]' % (a, b, bi, off)
+            L[i] = None
+            used |= {i, j}
+            break
+    return [x for x in L if x is not None]

@@ -41,6 +41,7 @@
 #if defined(__aarch64__) && defined(NR5G_SVE)
 #include <sys/auxv.h>
 #endif
+#include "core.h"
 #include "ldpc_dec_int.h"
 #include "vec16.h"
 
@@ -149,7 +150,15 @@ int ldpc_decode_scalar(const struct ldpc_graph *g, const struct nr5g_ldpc_dec_cf
                         int mag = abs8(v[l][e]) == m1[l] ? o2 : o1;
                         int cvn = ((v[l][e] ^ S[l]) & 0x80) ? -mag : mag;
                         if (e >= rw->d) {
-                            int8_t an = sat8(v[l][e] + cvn);
+                            /* Degree-1 column: its value feeds nothing but
+                             * the syndrome, so its c2v is clamped to int8
+                             * only (with c2v_max a wrong channel sign
+                             * stronger than c2v_max could never flip and
+                             * the syndrome never pass). */
+                            int u1 = m1[l] > cfg->offset ? m1[l] - cfg->offset : 0;
+                            int u2 = m2[l] > cfg->offset ? m2[l] - cfg->offset : 0;
+                            int mu = abs8(v[l][e]) == m1[l] ? u2 : u1;
+                            int8_t an = sat8(v[l][e] + (((v[l][e] ^ S[l]) & 0x80) ? -mu : mu));
                             h1[(rw->deg1_col - g->ncore) * Z + i] = an;
                             continue;
                         }
@@ -193,19 +202,34 @@ A0(16) A0(17) A0(18) A0(19)
 A1(1) A1(2) A1(3) A1(4) A1(5) A1(6) A1(7) A1(8) A1(9) A1(10)
 #undef A0
 #undef A1
-#define A0(D) [D] = ldpc_a55_##D##_0
-#define A1(D) [D] = ldpc_a55_##D##_1
-static a55_layer *const a55_tab[2][20] = {
-    {A0(2), A0(3), A0(4), A0(5), A0(6), A0(7), A0(8), A0(9), A0(10), A0(11), A0(12), A0(13),
-     A0(14), A0(15), A0(16), A0(17), A0(18), A0(19)},
-    {A1(1), A1(2), A1(3), A1(4), A1(5), A1(6), A1(7), A1(8), A1(9), A1(10)},
-};
+/* The same kernels scheduled for out-of-order cores (ldpc_dec_a78.S,
+ * GEN_TARGET=a78), chosen per decode by fec_core_big(). */
+#define A0(D) extern a55_layer ldpc_a78_##D##_0;
+#define A1(D) extern a55_layer ldpc_a78_##D##_1;
+A0(2) A0(3) A0(4) A0(5) A0(6) A0(7) A0(8) A0(9) A0(10) A0(11) A0(12) A0(13) A0(14) A0(15)
+A0(16) A0(17) A0(18) A0(19)
+A1(1) A1(2) A1(3) A1(4) A1(5) A1(6) A1(7) A1(8) A1(9) A1(10)
+#undef A0
+#undef A1
+#define A0(C, D) [D] = ldpc_##C##_##D##_0
+#define A1(C, D) [D] = ldpc_##C##_##D##_1
+#define ATAB(C) \
+    {{A0(C, 2), A0(C, 3), A0(C, 4), A0(C, 5), A0(C, 6), A0(C, 7), A0(C, 8), A0(C, 9), A0(C, 10), \
+      A0(C, 11), A0(C, 12), A0(C, 13), A0(C, 14), A0(C, 15), A0(C, 16), A0(C, 17), A0(C, 18), \
+      A0(C, 19)}, \
+     {A1(C, 1), A1(C, 2), A1(C, 3), A1(C, 4), A1(C, 5), A1(C, 6), A1(C, 7), A1(C, 8), A1(C, 9), \
+      A1(C, 10)}}
+typedef a55_layer *const asm_tab_t[2][20];
+static asm_tab_t asm_tabs[2] = {ATAB(a55), ATAB(a78)};
+#undef ATAB
 #undef A0
 #undef A1
 #define LAYER_ASM_OK(D, G) ((G) ? (D) <= 10 : (D) >= 2 && (D) <= 19)
-#define LAYER_ASM(D, G) a55_tab[G][(D) < 20 ? (D) : 0]
+#define LAYER_ASM(D, G) (*x->asm_tab)[G][(D) < 20 ? (D) : 0]
+#define LAYER_ASM_SELECT(x) ((x).asm_tab = &asm_tabs[fec_core_big()])
 #endif
 #include "ldpc_kernel.inc"
+#undef LAYER_ASM_SELECT
 int ldpc_decode_v16(struct nr5g_ldpc_dec *d, const struct ldpc_graph *g,
                     const struct nr5g_ldpc_dec_cfg *cfg, uint32_t n_rx,
                     const int8_t *w, uint8_t *c)
@@ -253,7 +277,10 @@ small_layer(const struct small_row *x, const int D, const int DEG1)
 #pragma GCC unroll 20
     for (int e = 0; e < D + DEG1; e++) {
         v16 mag_e = D > 10 ? v_qabs(v[e]) : mag[e];
-        v16 mg = v_sel(v_eq(mag_e, m1), o2, o1);
+        /* degree-1 edge: c2v clamped to int8 only (see ldpc_decode_scalar) */
+        v16 mg = e < D ? v_sel(v_eq(mag_e, m1), o2, o1)
+                       : v_sel(v_eq(mag_e, m1), v_and(v_uqsub(m2, x->off), x->live),
+                               v_and(v_uqsub(m1, x->off), x->live));
         v16 sm = v_signmask(v_xor(v[e], S));
         v16 cvn = v_sub(v_xor(mg, sm), sm);
         v16 an = v_qadd(v[e], cvn);

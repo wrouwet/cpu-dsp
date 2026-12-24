@@ -9,6 +9,7 @@
 #include "nr5g/nr5g.h"
 #include "nr5g/tables.h"
 #include "crc_int.h"
+#include "core.h"
 
 static int fails, runs;
 #define CHECK(c, ...) do { runs++; if (!(c)) { fails++; if (fails < 20) { printf("FAIL: "); printf(__VA_ARGS__); printf("\n"); } } } while (0)
@@ -89,6 +90,23 @@ static void crc_tests(const char *path)
 
 int main(void)
 {
+    /* Kernel family: MIDR classification and the per-thread hint. */
+    CHECK(!fec_core_midr_big(0x412fd050) && !fec_core_midr_big(0x410fd034) &&
+          !fec_core_midr_big(0x410fd461) && fec_core_midr_big(0x411fd410) &&
+          fec_core_midr_big(0x413fd0c1) && fec_core_midr_big(0x610f0220) &&
+          !fec_core_midr_big(0x51df805e), "midr classification");
+    {
+        int f = fec_core_force;
+        fec_core_force = -1;
+        int old = nr5g_set_core(NR5G_CORE_BIG);
+#if defined(__aarch64__) && defined(__linux__) && !defined(NR5G_NO_SIMD)
+        CHECK(fec_core_big() == 1, "hint big");
+#endif
+        nr5g_set_core(NR5G_CORE_LITTLE);
+        CHECK(fec_core_big() == 0, "hint little");
+        CHECK(nr5g_set_core((enum nr5g_core)old) == NR5G_CORE_LITTLE, "hint restore");
+        fec_core_force = f;
+    }
     nr5g_crc(NR5G_CRC24A, (const uint8_t[]){1}, 1);
     int clmul = nr5g_crc_clmul;
     crc_tests(clmul ? "clmul" : "table");
