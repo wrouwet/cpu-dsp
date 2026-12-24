@@ -1,0 +1,10 @@
+prefix=${pcfiledir}/../..
+libdir=${prefix}/@CMAKE_INSTALL_LIBDIR@
+includedir=${prefix}/@CMAKE_INSTALL_INCLUDEDIR@
+
+Name: dsp_filter
+Description: cpu-dsp radio front end: FIR, resampling, RRC, corrections, format conversion, O-RAN BFP/mu-law
+Version: @PROJECT_VERSION@
+Libs: -L${libdir} -ldsp_filter
+Libs.private: -lm
+Cflags: -I${includedir}
