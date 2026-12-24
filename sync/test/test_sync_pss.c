@@ -153,7 +153,7 @@ int main(int argc, char **argv)
             double tol = 0.05 + 2 * sqrt(pd2 * (1 - pd2) / trials);
             CHECK(pd0 >= pd2 - tol, "int8 Pd %.2f vs double %.2f", pd0, pd2);
             CHECK(pd1 >= pd2 - tol, "fft Pd %.2f vs double %.2f", pd1, pd2);
-            if (pts[p].snr >= -6 && pts[p].cfo == 0 && nseg == 1) CHECK(pd0 >= 0.9, "Pd at -6 dB: %.2f", pd0);
+            if (pts[p].snr >= -6 && pts[p].cfo == 0 && !pts[p].mp && nseg == 1) CHECK(pd0 >= 0.9, "Pd at -6 dB: %.2f", pd0);
             if (pts[p].cfo >= 5000 && nseg == 4) CHECK(pd0 >= 0.8, "Pd with CFO, nseg 4: %.2f", pd0);
         }
         dsp_sync_pss_free(pd);

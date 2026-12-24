@@ -26,6 +26,7 @@ struct dsp_sync_pss {
     long x8cap;
     float *mbuf;          /* [3][ms] */
     long ms;              /* mbuf row stride */
+    float *ebuf;          /* window energies per lag [ms] */
     int32_t *esum;        /* prefix energies (int8 units: < 2^31 per chunk) */
     /* FFT */
     int N;                /* FFT size */
@@ -111,17 +112,17 @@ static void fft_replica(dsp_sync_pss *p, int h)
     }
 }
 
-/* Cycle model per lag (all three hypotheses), from llvm-mca on the kernels
- * (docs/design.md): DIRECT ~ 0.25 cycles per complex MAC; FFT: forward +
- * 3 nseg inverse FFTs of N = 4L (~ 2.6 N log2 N cycles each) + products,
- * per (N - L + 1) lags. */
+/* AUTO: measured with tools/mca_trace.py over a 20 ms search (A55 / A78
+ * llvm-mca cycles, docs/design.md):
+ *   nfft 128: DIRECT  5.7M / 2.8M   FFT 10.8M / 5.1M
+ *   nfft 256: DIRECT 19.3M / 9.6M   FFT 21.9M / 10.4M
+ *   nfft 512: DIRECT 71.5M / 35M    FFT 46.4M / 22.2M
+ * DIRECT costs L/4 SDOTs per lag and hypothesis whatever nseg; the FFT
+ * method costs one forward + 3 nseg inverse 4L-point FFTs per 3L+1 lags, so
+ * it only wins for long replicas without segmentation. */
 static int choose_method(int L, int nseg)
 {
-    double direct = 3.0 * L * 0.25 + 4;
-    int N = 4 * L;
-    double fftc = 2.6 * N * sync_ilog2(N);
-    double fftm = (fftc * (1 + 3 * nseg) + 3.0 * nseg * N * 2.5) / (N - L + 1);
-    return fftm < direct ? DSP_SYNC_PSS_FFT : DSP_SYNC_PSS_DIRECT;
+    return L >= 512 && nseg == 1 ? DSP_SYNC_PSS_FFT : DSP_SYNC_PSS_DIRECT;
 }
 
 dsp_sync_pss *dsp_sync_pss_new(const struct dsp_sync_pss_cfg *cfg)
@@ -147,6 +148,7 @@ dsp_sync_pss *dsp_sync_pss_new(const struct dsp_sync_pss_cfg *cfg)
     p->x8 = malloc(2 * p->x8cap + 64);
     p->ms = 4L * L > PSS_CHUNK ? 4L * L : PSS_CHUNK;
     p->mbuf = malloc(sizeof(float) * 3 * p->ms);
+    p->ebuf = malloc(sizeof(float) * p->ms);
     p->esum = malloc(sizeof(int32_t) * (PSS_CHUNK + L + 8) + sizeof(int16_t) * (PSS_CHUNK + L + 32));
     if (p->method == DSP_SYNC_PSS_FFT) {
         p->N = 4 * L;
@@ -156,7 +158,7 @@ dsp_sync_pss *dsp_sync_pss_new(const struct dsp_sync_pss_cfg *cfg)
         p->fY = p->fX + 2 * p->N;
         p->fy = p->fY + 2 * p->N;
     }
-    if (!p->rep || !p->rep8 || !p->x8 || !p->mbuf || !p->esum ||
+    if (!p->rep || !p->rep8 || !p->x8 || !p->mbuf || !p->ebuf || !p->esum ||
         (p->method == DSP_SYNC_PSS_FFT && (!p->P || !p->fx))) {
         dsp_sync_pss_free(p);
         return NULL;
@@ -176,6 +178,7 @@ void dsp_sync_pss_free(dsp_sync_pss *p)
     free(p->rep8);
     free(p->x8);
     free(p->mbuf);
+    free(p->ebuf);
     free(p->esum);
     free(p->P);
     free(p->fx);
@@ -255,6 +258,55 @@ static void track(struct dsp_sync_pss_peak *b, int h, long pos, float m)
     }
 }
 
+/* Normalised metric m_h(n) inv_h / E(n) for a block of cl lags, peak
+ * tracking without divisions (m/E > best <=> m > best E for E > 0, four
+ * lags per vector, winners redone in scalar); metric written only when
+ * asked for (reciprocal estimate + two Newton steps). */
+static void track_block(dsp_sync_pss *p, const float *E, long cl, const double *inv, float *metric, long nl,
+                        long c0, struct dsp_sync_pss_peak *b)
+{
+    const float *m0 = p->mbuf, *m1 = m0 + p->ms, *m2 = m1 + p->ms;
+    float fi0 = (float)inv[0], fi1 = (float)inv[1], fi2 = (float)inv[2];
+    long i = 0;
+#ifdef SYNC_NEON
+    float32x4_t vb0 = vdupq_n_f32(b[0].metric), vb1 = vdupq_n_f32(b[1].metric), vb2 = vdupq_n_f32(b[2].metric);
+    for (; i + 4 <= cl; i += 4) {
+        float32x4_t e4 = vld1q_f32(E + i);
+        float32x4_t a0 = vmulq_n_f32(vld1q_f32(m0 + i), fi0), a1 = vmulq_n_f32(vld1q_f32(m1 + i), fi1);
+        float32x4_t a2 = vmulq_n_f32(vld1q_f32(m2 + i), fi2);
+        if (metric) {
+            float32x4_t Em = vmaxq_f32(e4, vdupq_n_f32(1e-30f)), r = vrecpeq_f32(Em);
+            r = vmulq_f32(r, vrecpsq_f32(Em, r));
+            r = vmulq_f32(r, vrecpsq_f32(Em, r));
+            vst1q_f32(metric + i, vmulq_f32(a0, r));
+            vst1q_f32(metric + nl + i, vmulq_f32(a1, r));
+            vst1q_f32(metric + 2 * nl + i, vmulq_f32(a2, r));
+        }
+        uint32x4_t g = vorrq_u32(vorrq_u32(vcgtq_f32(a0, vmulq_f32(e4, vb0)), vcgtq_f32(a1, vmulq_f32(e4, vb1))),
+                                 vcgtq_f32(a2, vmulq_f32(e4, vb2)));
+        if (vmaxvq_u32(g)) {   /* rare: a new maximum somewhere in these 4 lags */
+            for (long j = i; j < i + 4; j++) {
+                if (E[j] <= 0) continue;
+                track(b, 0, c0 + j, m0[j] * fi0 / E[j]);
+                track(b, 1, c0 + j, m1[j] * fi1 / E[j]);
+                track(b, 2, c0 + j, m2[j] * fi2 / E[j]);
+            }
+            vb0 = vdupq_n_f32(b[0].metric);
+            vb1 = vdupq_n_f32(b[1].metric);
+            vb2 = vdupq_n_f32(b[2].metric);
+        }
+    }
+#endif
+    for (; i < cl; i++) {
+        float r = E[i] > 0 ? 1.f / E[i] : 0.f;
+        float v0 = m0[i] * fi0 * r, v1 = m1[i] * fi1 * r, v2 = m2[i] * fi2 * r;
+        if (metric) { metric[i] = v0; metric[nl + i] = v1; metric[2 * nl + i] = v2; }
+        track(b, 0, c0 + i, v0);
+        track(b, 1, c0 + i, v1);
+        track(b, 2, c0 + i, v2);
+    }
+}
+
 /* Energy normalisation and peak tracking for one chunk of cl lags.
  * E(n) = sum_{k<L} |x8(n+k)|^2 from int32 prefix sums (exact). The peak
  * search needs no division: m/E > best  <=>  m > best E (E > 0), tested
@@ -299,48 +351,14 @@ static void normalise(dsp_sync_pss *p, long cl, const double *inv, float *metric
         acc += e16[i];
         P[i + 1] = acc;
     }
-    const float *m0 = p->mbuf, *m1 = m0 + p->ms, *m2 = m1 + p->ms;
-    float fi0 = (float)inv[0], fi1 = (float)inv[1], fi2 = (float)inv[2];
+    float *E = p->ebuf;
     i = 0;
 #ifdef SYNC_NEON
-    float32x4_t vb0 = vdupq_n_f32(b[0].metric), vb1 = vdupq_n_f32(b[1].metric), vb2 = vdupq_n_f32(b[2].metric);
-    for (; i + 4 <= cl; i += 4) {
-        float32x4_t E = vcvtq_f32_s32(vsubq_s32(vld1q_s32(P + i + L), vld1q_s32(P + i)));
-        float32x4_t a0 = vmulq_n_f32(vld1q_f32(m0 + i), fi0), a1 = vmulq_n_f32(vld1q_f32(m1 + i), fi1);
-        float32x4_t a2 = vmulq_n_f32(vld1q_f32(m2 + i), fi2);
-        if (metric) {
-            float32x4_t Em = vmaxq_f32(E, vdupq_n_f32(1e-30f)), r = vrecpeq_f32(Em);
-            r = vmulq_f32(r, vrecpsq_f32(Em, r));
-            r = vmulq_f32(r, vrecpsq_f32(Em, r));
-            vst1q_f32(metric + i, vmulq_f32(a0, r));
-            vst1q_f32(metric + nl + i, vmulq_f32(a1, r));
-            vst1q_f32(metric + 2 * nl + i, vmulq_f32(a2, r));
-        }
-        uint32x4_t g = vorrq_u32(vorrq_u32(vcgtq_f32(a0, vmulq_f32(E, vb0)), vcgtq_f32(a1, vmulq_f32(E, vb1))),
-                                 vcgtq_f32(a2, vmulq_f32(E, vb2)));
-        if (vmaxvq_u32(g)) {   /* rare: a new maximum somewhere in these 4 lags */
-            for (long j = i; j < i + 4; j++) {
-                float e = (float)(P[j + L] - P[j]);
-                if (e <= 0) continue;
-                track(b, 0, c0 + j, m0[j] * fi0 / e);
-                track(b, 1, c0 + j, m1[j] * fi1 / e);
-                track(b, 2, c0 + j, m2[j] * fi2 / e);
-            }
-            vb0 = vdupq_n_f32(b[0].metric);
-            vb1 = vdupq_n_f32(b[1].metric);
-            vb2 = vdupq_n_f32(b[2].metric);
-        }
-    }
+    for (; i + 4 <= cl; i += 4)
+        vst1q_f32(E + i, vcvtq_f32_s32(vsubq_s32(vld1q_s32(P + i + L), vld1q_s32(P + i))));
 #endif
-    for (; i < cl; i++) {
-        float e = (float)(P[i + L] - P[i]);
-        float r = e > 0 ? 1.f / e : 0.f;
-        float v0 = m0[i] * fi0 * r, v1 = m1[i] * fi1 * r, v2 = m2[i] * fi2 * r;
-        if (metric) { metric[i] = v0; metric[nl + i] = v1; metric[2 * nl + i] = v2; }
-        track(b, 0, c0 + i, v0);
-        track(b, 1, c0 + i, v1);
-        track(b, 2, c0 + i, v2);
-    }
+    for (; i < cl; i++) E[i] = (float)(P[i + L] - P[i]);
+    track_block(p, E, cl, inv, metric, nl, c0, b);
 }
 
 static long correlate_direct(dsp_sync_pss *p, const int16_t *x, long n, float *metric,
@@ -375,7 +393,15 @@ static long correlate_fft(dsp_sync_pss *p, const int16_t *x, long n, float *metr
     long ein = L - 1, eout = 0;
     for (long b0 = 0; b0 < nl; b0 += step) {
         long cnt = n - b0 < N ? n - b0 : N;
-        for (long i = 0; i < cnt; i++) {
+        long i0 = 0;
+#ifdef SYNC_NEON
+        for (; i0 + 4 <= cnt; i0 += 4) {
+            int16x8_t v = vld1q_s16(x + 2 * (b0 + i0));
+            vst1q_f32(p->fx + 2 * i0, vcvtq_f32_s32(vmovl_s16(vget_low_s16(v))));
+            vst1q_f32(p->fx + 2 * i0 + 4, vcvtq_f32_s32(vmovl_high_s16(v)));
+        }
+#endif
+        for (long i = i0; i < cnt; i++) {
             p->fx[2 * i] = x[2 * (b0 + i)];
             p->fx[2 * i + 1] = x[2 * (b0 + i) + 1];
         }
@@ -402,13 +428,18 @@ static long correlate_fft(dsp_sync_pss *p, const int16_t *x, long n, float *metr
                     p->fY[2 * k + 1] = ar * wi + ai * wr;
                 }
                 p->fft(p->fft_ctx, N, 1, p->fY, p->fy);
-                for (long i = 0; i < nv; i++)
+                long i = 0;
+#ifdef SYNC_NEON
+                for (; i + 4 <= nv; i += 4) {
+                    float32x4x2_t v = vld2q_f32(p->fy + 2 * i);
+                    vst1q_f32(m + i, vfmaq_f32(vfmaq_f32(vld1q_f32(m + i), v.val[0], v.val[0]), v.val[1], v.val[1]));
+                }
+#endif
+                for (; i < nv; i++)
                     m[i] += p->fy[2 * i] * p->fy[2 * i] + p->fy[2 * i + 1] * p->fy[2 * i + 1];
             }
         }
-        double sc = 1.0 / ((double)N * N);
-        for (long i = 0; i < nv; i++) {
-            /* window energy for lag b0 + i */
+        for (long i = 0; i < nv; i++) {   /* window energy for lag b0 + i (running, double) */
             while (ein < b0 + i + L) {
                 es += (double)x[2 * ein] * x[2 * ein] + (double)x[2 * ein + 1] * x[2 * ein + 1];
                 ein++;
@@ -417,13 +448,11 @@ static long correlate_fft(dsp_sync_pss *p, const int16_t *x, long n, float *metr
                 es -= (double)x[2 * eout] * x[2 * eout] + (double)x[2 * eout + 1] * x[2 * eout + 1];
                 eout++;
             }
-            float r = es > 0 ? (float)(sc * ns / es) : 0.f;
-            for (int h = 0; h < 3; h++) {
-                float m = p->mbuf[h * p->ms + i] * r;
-                if (metric) metric[h * nl + b0 + i] = m;
-                track(b, h, b0 + i, m);
-            }
+            p->ebuf[i] = (float)es;
         }
+        double inv[3];
+        for (int h = 0; h < 3; h++) inv[h] = (double)ns / ((double)N * N);
+        track_block(p, p->ebuf, nv, inv, metric ? metric + b0 : NULL, nl, b0, b);
     }
     return nl;
 }

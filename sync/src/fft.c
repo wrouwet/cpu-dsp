@@ -68,7 +68,7 @@ static void stage4_c(int m, int s, const float *x, float *y, const float *tw, in
     }
 }
 
-static void stage2_c(int m, int s, const float *x, float *y, const float *tw, int inv)
+__attribute__((unused)) static void stage2_c(int m, int s, const float *x, float *y, const float *tw, int inv)
 {
     int m2 = m / 2;
     float sg = inv ? -1.f : 1.f;
@@ -170,11 +170,8 @@ void sync_fft(int n, int inverse, const float *in, float *out)
     const float *src = in;
     float *dst = (nst & 1) ? out : tmp;
     int m = n, s = 1;
-    if (lg & 1) {
-        stage2_c(m, s, src, dst, tw, inverse);
-        m /= 2; s *= 2;
-        src = dst; dst = (dst == out) ? tmp : out;
-    }
+    /* radix-4 stages; when log2 n is odd the radix-2 stage comes last
+     * (m = 2, twiddle 1: plain butterflies, vectorised over q) */
     while (m >= 4) {
 #ifdef SYNC_NEON
         if (s >= 2) stage4_neon(m, s, src, dst, tw, inverse);
@@ -185,6 +182,21 @@ void sync_fft(int n, int inverse, const float *in, float *out)
 #endif
         m /= 4; s *= 4;
         src = dst; dst = (dst == out) ? tmp : out;
+    }
+    if (m == 2) {
+        int q = 0;
+#ifdef SYNC_NEON
+        for (; q + 2 <= s; q += 2) {
+            float32x4_t a = vld1q_f32(src + 2 * q), b = vld1q_f32(src + 2 * (q + s));
+            vst1q_f32(dst + 2 * q, vaddq_f32(a, b));
+            vst1q_f32(dst + 2 * (q + s), vsubq_f32(a, b));
+        }
+#endif
+        for (; q < s; q++) {
+            float ar = src[2 * q], ai = src[2 * q + 1], br = src[2 * (q + s)], bi = src[2 * (q + s) + 1];
+            dst[2 * q] = ar + br; dst[2 * q + 1] = ai + bi;
+            dst[2 * (q + s)] = ar - br; dst[2 * (q + s) + 1] = ai - bi;
+        }
     }
     free(buf);
 }
