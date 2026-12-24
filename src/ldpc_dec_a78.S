@@ -8727,7 +8727,7 @@ ldpc_a78_19_0:	// 180.4 cycles per chunk (model, llvm-mca cortex-a78)
 	.globl	ldpc_a78_1_1
 	.hidden	ldpc_a78_1_1
 	.type	ldpc_a78_1_1, %function
-ldpc_a78_1_1:	// 19.3 cycles per chunk (model, llvm-mca cortex-a78)
+ldpc_a78_1_1:	// 19.2 cycles per chunk (model, llvm-mca cortex-a78)
 	sub	sp, sp, #80
 	stp	d8, d9, [sp]
 	stp	d10, d11, [sp, #16]
@@ -8759,38 +8759,43 @@ ldpc_a78_1_1:	// 19.3 cycles per chunk (model, llvm-mca cortex-a78)
 	smin	v12.16b, v9.16b, v1.16b
 	sshr	v13.16b, v5.16b, #7
 	smin	v14.16b, v10.16b, v1.16b
-	ubfx	x11, x9, #0, #1
-	cmeq	v15.16b, v6.16b, v2.16b
-	ldr	q16, [x2, #16]
-	cmeq	v17.16b, v8.16b, v2.16b
-	eor	v18.16b, v12.16b, v11.16b
-	eor	v19.16b, v14.16b, v11.16b
-	sub	v20.16b, v18.16b, v11.16b
-	sub	v21.16b, v19.16b, v11.16b
+	eor	v15.16b, v12.16b, v11.16b
+	add	x11, x10, x7
+	eor	v16.16b, v14.16b, v11.16b
+	sub	v17.16b, v15.16b, v11.16b
+	sub	v18.16b, v16.16b, v11.16b
+	cmeq	v19.16b, v6.16b, v2.16b
+	ldr	q20, [x2, #16]
+	cmeq	v21.16b, v8.16b, v2.16b
+	bsl	v19.16b, v18.16b, v17.16b
 	sshr	v22.16b, v7.16b, #7
-	bsl	v15.16b, v21.16b, v20.16b
-	bsl	v17.16b, v21.16b, v20.16b
-	eor	v23.16b, v15.16b, v13.16b
-	sub	v24.16b, v23.16b, v13.16b
-	eor	v25.16b, v17.16b, v22.16b
-	sqadd	v26.16b, v5.16b, v24.16b
-	str	q24, [x2, #0]
-	sub	v27.16b, v25.16b, v22.16b
+	eor	v23.16b, v9.16b, v11.16b
+	eor	v24.16b, v10.16b, v11.16b
+	eor	v25.16b, v19.16b, v13.16b
+	sub	v26.16b, v23.16b, v11.16b
+	sub	v27.16b, v25.16b, v13.16b
+	sub	v28.16b, v24.16b, v11.16b
+	str	q27, [x2, #0]
+	ubfx	x12, x9, #0, #1
+	bsl	v21.16b, v28.16b, v26.16b
+	sqadd	v29.16b, v5.16b, v27.16b
 	add	x2, x2, #16
-	str	q26, [x10, x7]
-	madd	x10, x11, x6, x10
-	sqadd	v28.16b, v7.16b, v27.16b
+	madd	x10, x12, x6, x10
+	st1	{v29.16b}, [x11]
+	eor	v30.16b, v21.16b, v22.16b
+	sub	v31.16b, v30.16b, v22.16b
+	ldr	q12, [x10, x8]
+	sqadd	v14.16b, v7.16b, v31.16b
 	ldr	q7, [x3, x8]
-	ldr	q29, [x10, x8]
-	str	q28, [x4, x7]
-	sqabs	v8.16b, v7.16b
-	add	x7, x7, #16
 	add	x8, x8, #16
-	sqsub	v5.16b, v29.16b, v16.16b
+	sqsub	v5.16b, v12.16b, v20.16b
+	str	q14, [x4, x7]
+	add	x7, x7, #16
+	sqabs	v8.16b, v7.16b
 	sqabs	v6.16b, v5.16b
 	eor	v4.16b, v5.16b, v7.16b
-	smax	v3.16b, v6.16b, v8.16b
 	smin	v2.16b, v6.16b, v8.16b
+	smax	v3.16b, v6.16b, v8.16b
 	b.ne	1b
 2:
 	uqsub	v9.16b, v2.16b, v0.16b
@@ -8802,30 +8807,37 @@ ldpc_a78_1_1:	// 19.3 cycles per chunk (model, llvm-mca cortex-a78)
 	smin	v13.16b, v9.16b, v1.16b
 	sshr	v14.16b, v5.16b, #7
 	smin	v15.16b, v11.16b, v1.16b
-	ubfx	x11, x9, #0, #1
-	cmeq	v16.16b, v6.16b, v2.16b
-	and	v17.16b, v13.16b, v10.16b
-	and	v18.16b, v15.16b, v10.16b
+	and	v16.16b, v13.16b, v10.16b
+	add	x11, x10, x7
+	and	v17.16b, v15.16b, v10.16b
+	eor	v18.16b, v16.16b, v12.16b
 	eor	v19.16b, v17.16b, v12.16b
-	eor	v20.16b, v18.16b, v12.16b
-	sub	v21.16b, v19.16b, v12.16b
-	sub	v22.16b, v20.16b, v12.16b
-	cmeq	v23.16b, v8.16b, v2.16b
-	bsl	v16.16b, v22.16b, v21.16b
-	bsl	v23.16b, v22.16b, v21.16b
-	sshr	v24.16b, v7.16b, #7
-	eor	v25.16b, v16.16b, v14.16b
-	sub	v26.16b, v25.16b, v14.16b
-	eor	v27.16b, v23.16b, v24.16b
-	sub	v28.16b, v27.16b, v24.16b
-	str	q26, [x2, #0]
-	sqadd	v29.16b, v5.16b, v26.16b
+	and	v20.16b, v9.16b, v10.16b
+	and	v21.16b, v11.16b, v10.16b
+	sub	v22.16b, v18.16b, v12.16b
+	sub	v23.16b, v19.16b, v12.16b
+	eor	v24.16b, v20.16b, v12.16b
+	eor	v25.16b, v21.16b, v12.16b
+	cmeq	v26.16b, v6.16b, v2.16b
+	sub	v27.16b, v24.16b, v12.16b
+	sub	v28.16b, v25.16b, v12.16b
+	cmeq	v29.16b, v8.16b, v2.16b
+	bsl	v26.16b, v23.16b, v22.16b
+	bsl	v29.16b, v28.16b, v27.16b
+	sshr	v30.16b, v7.16b, #7
+	eor	v31.16b, v26.16b, v14.16b
+	sub	v13.16b, v31.16b, v14.16b
+	eor	v15.16b, v29.16b, v30.16b
+	sub	v16.16b, v15.16b, v30.16b
+	str	q13, [x2, #0]
+	ubfx	x12, x9, #0, #1
 	add	x2, x2, #16
-	sqadd	v30.16b, v7.16b, v28.16b
-	str	q29, [x10, x7]
-	madd	x10, x11, x6, x10
-	str	q30, [x4, x7]
+	sqadd	v17.16b, v7.16b, v16.16b
+	sqadd	v9.16b, v5.16b, v13.16b
+	madd	x10, x12, x6, x10
+	str	q17, [x4, x7]
 	add	x7, x7, #16
+	st1	{v9.16b}, [x11]
 	add	x10, x10, x7
 	str	x10, [x0, #0]
 	ldp	d8, d9, [sp]
@@ -8840,7 +8852,7 @@ ldpc_a78_1_1:	// 19.3 cycles per chunk (model, llvm-mca cortex-a78)
 	.globl	ldpc_a78_2_1
 	.hidden	ldpc_a78_2_1
 	.type	ldpc_a78_2_1, %function
-ldpc_a78_2_1:	// 27.3 cycles per chunk (model, llvm-mca cortex-a78)
+ldpc_a78_2_1:	// 28.2 cycles per chunk (model, llvm-mca cortex-a78)
 	sub	sp, sp, #80
 	stp	d8, d9, [sp]
 	stp	d10, d11, [sp, #16]
@@ -8871,64 +8883,70 @@ ldpc_a78_2_1:	// 27.3 cycles per chunk (model, llvm-mca cortex-a78)
 	subs	x5, x5, #1
 	b.eq	2f
 1:
-	uqsub	v11.16b, v3.16b, v0.16b
+	uqsub	v11.16b, v2.16b, v0.16b
 	ldr	w9, [x1]
-	uqsub	v12.16b, v2.16b, v0.16b
+	uqsub	v12.16b, v3.16b, v0.16b
 	add	x1, x1, #4
 	sshr	v13.16b, v4.16b, #7
 	subs	x5, x5, #1
 	smin	v14.16b, v11.16b, v1.16b
 	sshr	v15.16b, v5.16b, #7
 	smin	v16.16b, v12.16b, v1.16b
-	ubfx	x12, x9, #1, #1
-	cmeq	v17.16b, v8.16b, v2.16b
-	ubfx	x13, x9, #0, #1
-	cmeq	v18.16b, v6.16b, v2.16b
-	ldr	q19, [x2, #48]
-	sshr	v20.16b, v7.16b, #7
-	ldr	q21, [x2, #32]
-	cmeq	v22.16b, v10.16b, v2.16b
-	sshr	v23.16b, v9.16b, #7
-	eor	v24.16b, v16.16b, v13.16b
-	eor	v25.16b, v14.16b, v13.16b
-	sub	v26.16b, v24.16b, v13.16b
-	sub	v27.16b, v25.16b, v13.16b
-	bsl	v18.16b, v27.16b, v26.16b
-	bsl	v17.16b, v27.16b, v26.16b
-	bsl	v22.16b, v27.16b, v26.16b
-	eor	v28.16b, v17.16b, v20.16b
-	sub	v29.16b, v28.16b, v20.16b
-	eor	v30.16b, v18.16b, v15.16b
-	sub	v31.16b, v30.16b, v15.16b
-	sqadd	v11.16b, v7.16b, v29.16b
-	sqadd	v12.16b, v5.16b, v31.16b
-	stp	q31, q29, [x2]
+	eor	v17.16b, v14.16b, v13.16b
+	add	x12, x10, x7
+	sub	v18.16b, v17.16b, v13.16b
+	eor	v19.16b, v16.16b, v13.16b
+	add	x13, x11, x7
+	sub	v20.16b, v19.16b, v13.16b
+	cmeq	v21.16b, v6.16b, v2.16b
+	ldr	q22, [x2, #32]
+	cmeq	v23.16b, v8.16b, v2.16b
+	ldr	q24, [x2, #48]
+	bsl	v21.16b, v20.16b, v18.16b
+	bsl	v23.16b, v20.16b, v18.16b
+	sshr	v25.16b, v7.16b, #7
+	sshr	v26.16b, v9.16b, #7
+	eor	v27.16b, v21.16b, v15.16b
+	eor	v28.16b, v23.16b, v25.16b
+	sub	v29.16b, v28.16b, v25.16b
+	sub	v30.16b, v27.16b, v15.16b
+	ubfx	x14, x9, #1, #1
+	stp	q30, q29, [x2]
+	ubfx	x15, x9, #0, #1
+	cmeq	v31.16b, v10.16b, v2.16b
 	add	x2, x2, #32
-	str	q11, [x11, x7]
-	madd	x11, x12, x6, x11
-	str	q12, [x10, x7]
-	madd	x10, x13, x6, x10
+	madd	x11, x14, x6, x11
+	madd	x10, x15, x6, x10
+	sqadd	v14.16b, v7.16b, v29.16b
+	sqadd	v17.16b, v5.16b, v30.16b
 	ldr	q16, [x11, x8]
-	ldr	q14, [x10, x8]
-	eor	v24.16b, v22.16b, v23.16b
-	sub	v25.16b, v24.16b, v23.16b
-	sqsub	v5.16b, v14.16b, v21.16b
-	sqadd	v13.16b, v9.16b, v25.16b
-	ldr	q9, [x3, x8]
-	sqsub	v7.16b, v16.16b, v19.16b
-	add	x8, x8, #16
-	sqabs	v6.16b, v5.16b
-	str	q13, [x4, x7]
-	add	x7, x7, #16
+	ldr	q19, [x10, x8]
+	st1	{v14.16b}, [x13]
+	st1	{v17.16b}, [x12]
+	eor	v20.16b, v12.16b, v13.16b
+	eor	v18.16b, v11.16b, v13.16b
+	sub	v21.16b, v18.16b, v13.16b
+	sub	v23.16b, v20.16b, v13.16b
+	sqsub	v7.16b, v16.16b, v24.16b
+	bsl	v31.16b, v23.16b, v21.16b
+	sqsub	v5.16b, v19.16b, v22.16b
 	sqabs	v8.16b, v7.16b
-	sqabs	v10.16b, v9.16b
+	sqabs	v6.16b, v5.16b
+	eor	v28.16b, v31.16b, v26.16b
+	sub	v25.16b, v28.16b, v26.16b
 	smin	v27.16b, v6.16b, v8.16b
-	smax	v26.16b, v6.16b, v8.16b
-	smax	v17.16b, v27.16b, v10.16b
+	sqadd	v15.16b, v9.16b, v25.16b
+	ldr	q9, [x3, x8]
+	add	x8, x8, #16
+	smax	v29.16b, v6.16b, v8.16b
+	eor	v30.16b, v5.16b, v7.16b
+	str	q15, [x4, x7]
+	sqabs	v10.16b, v9.16b
+	add	x7, x7, #16
+	eor	v4.16b, v30.16b, v9.16b
+	smax	v14.16b, v27.16b, v10.16b
 	smin	v2.16b, v27.16b, v10.16b
-	smin	v3.16b, v26.16b, v17.16b
-	eor	v28.16b, v5.16b, v7.16b
-	eor	v4.16b, v28.16b, v9.16b
+	smin	v3.16b, v29.16b, v14.16b
 	b.ne	1b
 2:
 	uqsub	v11.16b, v2.16b, v0.16b
@@ -8940,40 +8958,48 @@ ldpc_a78_2_1:	// 27.3 cycles per chunk (model, llvm-mca cortex-a78)
 	smin	v15.16b, v11.16b, v1.16b
 	sshr	v16.16b, v5.16b, #7
 	smin	v17.16b, v13.16b, v1.16b
-	ubfx	x12, x9, #0, #1
-	cmeq	v18.16b, v6.16b, v2.16b
-	ubfx	x13, x9, #1, #1
-	cmeq	v19.16b, v8.16b, v2.16b
-	and	v20.16b, v15.16b, v12.16b
-	and	v21.16b, v17.16b, v12.16b
-	eor	v22.16b, v20.16b, v14.16b
-	eor	v23.16b, v21.16b, v14.16b
-	sub	v24.16b, v22.16b, v14.16b
-	sub	v25.16b, v23.16b, v14.16b
-	cmeq	v26.16b, v10.16b, v2.16b
-	bsl	v18.16b, v25.16b, v24.16b
-	bsl	v19.16b, v25.16b, v24.16b
-	bsl	v26.16b, v25.16b, v24.16b
-	sshr	v27.16b, v7.16b, #7
-	sshr	v28.16b, v9.16b, #7
-	eor	v29.16b, v18.16b, v16.16b
-	eor	v30.16b, v19.16b, v27.16b
-	sub	v31.16b, v29.16b, v16.16b
-	sub	v11.16b, v30.16b, v27.16b
-	eor	v13.16b, v26.16b, v28.16b
-	str	q31, [x2, #0]
-	sub	v15.16b, v13.16b, v28.16b
-	str	q11, [x2, #16]
-	sqadd	v17.16b, v5.16b, v31.16b
+	and	v18.16b, v15.16b, v12.16b
+	add	x12, x10, x7
+	and	v19.16b, v17.16b, v12.16b
+	add	x13, x11, x7
+	eor	v20.16b, v18.16b, v14.16b
+	eor	v21.16b, v19.16b, v14.16b
+	and	v22.16b, v11.16b, v12.16b
+	and	v23.16b, v13.16b, v12.16b
+	sub	v24.16b, v20.16b, v14.16b
+	sub	v25.16b, v21.16b, v14.16b
+	eor	v26.16b, v22.16b, v14.16b
+	eor	v27.16b, v23.16b, v14.16b
+	cmeq	v28.16b, v6.16b, v2.16b
+	cmeq	v29.16b, v8.16b, v2.16b
+	sub	v30.16b, v26.16b, v14.16b
+	sub	v31.16b, v27.16b, v14.16b
+	cmeq	v15.16b, v10.16b, v2.16b
+	bsl	v28.16b, v25.16b, v24.16b
+	bsl	v29.16b, v25.16b, v24.16b
+	bsl	v15.16b, v31.16b, v30.16b
+	sshr	v17.16b, v7.16b, #7
+	sshr	v18.16b, v9.16b, #7
+	eor	v19.16b, v28.16b, v16.16b
+	eor	v11.16b, v29.16b, v17.16b
+	sub	v13.16b, v19.16b, v16.16b
+	sub	v12.16b, v11.16b, v17.16b
+	eor	v20.16b, v15.16b, v18.16b
+	str	q13, [x2, #0]
+	sub	v21.16b, v20.16b, v18.16b
+	str	q12, [x2, #16]
+	ubfx	x14, x9, #0, #1
+	ubfx	x15, x9, #1, #1
+	sqadd	v22.16b, v9.16b, v21.16b
 	add	x2, x2, #32
-	sqadd	v12.16b, v7.16b, v11.16b
-	sqadd	v20.16b, v9.16b, v15.16b
-	str	q17, [x10, x7]
-	madd	x10, x12, x6, x10
-	str	q12, [x11, x7]
-	madd	x11, x13, x6, x11
-	str	q20, [x4, x7]
+	sqadd	v23.16b, v5.16b, v13.16b
+	sqadd	v26.16b, v7.16b, v12.16b
+	madd	x10, x14, x6, x10
+	str	q22, [x4, x7]
+	madd	x11, x15, x6, x11
 	add	x7, x7, #16
+	st1	{v23.16b}, [x12]
+	st1	{v26.16b}, [x13]
 	add	x10, x10, x7
 	add	x11, x11, x7
 	stp	x10, x11, [x0, #0]
@@ -8989,7 +9015,7 @@ ldpc_a78_2_1:	// 27.3 cycles per chunk (model, llvm-mca cortex-a78)
 	.globl	ldpc_a78_3_1
 	.hidden	ldpc_a78_3_1
 	.type	ldpc_a78_3_1, %function
-ldpc_a78_3_1:	// 34.2 cycles per chunk (model, llvm-mca cortex-a78)
+ldpc_a78_3_1:	// 36.1 cycles per chunk (model, llvm-mca cortex-a78)
 	sub	sp, sp, #80
 	stp	d8, d9, [sp]
 	stp	d10, d11, [sp, #16]
@@ -9036,7 +9062,7 @@ ldpc_a78_3_1:	// 34.2 cycles per chunk (model, llvm-mca cortex-a78)
 	sshr	v15.16b, v4.16b, #7
 	subs	x5, x5, #1
 	smin	v16.16b, v13.16b, v1.16b
-	sshr	v17.16b, v7.16b, #7
+	sshr	v17.16b, v5.16b, #7
 	smin	v18.16b, v14.16b, v1.16b
 	eor	v19.16b, v16.16b, v15.16b
 	add	x13, x10, x7
@@ -9051,63 +9077,67 @@ ldpc_a78_3_1:	// 34.2 cycles per chunk (model, llvm-mca cortex-a78)
 	bsl	v23.16b, v22.16b, v21.16b
 	bsl	v25.16b, v22.16b, v21.16b
 	cmeq	v27.16b, v10.16b, v2.16b
-	sshr	v28.16b, v5.16b, #7
-	sshr	v29.16b, v9.16b, #7
-	ldr	q30, [x2, #80]
-	bsl	v27.16b, v22.16b, v21.16b
-	cmeq	v31.16b, v12.16b, v2.16b
-	sshr	v13.16b, v11.16b, #7
-	eor	v14.16b, v25.16b, v17.16b
+	sshr	v28.16b, v7.16b, #7
+	eor	v29.16b, v23.16b, v17.16b
 	add	x15, x12, x7
-	eor	v16.16b, v23.16b, v28.16b
-	sub	v18.16b, v14.16b, v17.16b
-	sub	v19.16b, v16.16b, v28.16b
-	ubfx	x16, x9, #1, #1
-	stp	q19, q18, [x2]
-	eor	v20.16b, v27.16b, v29.16b
-	sub	v15.16b, v20.16b, v29.16b
-	madd	x11, x16, x6, x11
+	bsl	v27.16b, v22.16b, v21.16b
+	ldr	q30, [x2, #80]
+	sshr	v31.16b, v9.16b, #7
+	sshr	v16.16b, v11.16b, #7
+	eor	v18.16b, v25.16b, v28.16b
+	sub	v19.16b, v29.16b, v17.16b
+	sub	v20.16b, v18.16b, v28.16b
+	eor	v23.16b, v27.16b, v31.16b
+	stp	q19, q20, [x2]
 	ubfx	x16, x9, #0, #1
-	str	q15, [x2, #32]
-	add	x2, x2, #48
-	bsl	v31.16b, v22.16b, v21.16b
+	sub	v22.16b, v23.16b, v31.16b
+	eor	v21.16b, v13.16b, v15.16b
+	eor	v25.16b, v14.16b, v15.16b
+	str	q22, [x2, #32]
+	sub	v29.16b, v21.16b, v15.16b
 	madd	x10, x16, x6, x10
-	ldr	q25, [x11, x8]
+	ubfx	x16, x9, #1, #1
+	add	x2, x2, #48
+	sub	v17.16b, v25.16b, v15.16b
+	cmeq	v18.16b, v12.16b, v2.16b
+	madd	x11, x16, x6, x11
+	ldr	q28, [x10, x8]
 	ubfx	x16, x9, #2, #1
-	sqadd	v23.16b, v7.16b, v18.16b
-	sqadd	v14.16b, v5.16b, v19.16b
+	bsl	v18.16b, v17.16b, v29.16b
+	sqadd	v27.16b, v5.16b, v19.16b
 	madd	x12, x16, x6, x12
-	ldr	q17, [x10, x8]
-	sqadd	v16.16b, v9.16b, v15.16b
-	st1	{v23.16b}, [x14]
-	sqsub	v7.16b, v25.16b, v26.16b
-	st1	{v14.16b}, [x13]
-	eor	v28.16b, v31.16b, v13.16b
-	ldr	q27, [x12, x8]
-	sqsub	v5.16b, v17.16b, v24.16b
-	st1	{v16.16b}, [x15]
-	sub	v20.16b, v28.16b, v13.16b
-	sqabs	v8.16b, v7.16b
-	sqadd	v29.16b, v11.16b, v20.16b
-	ldr	q11, [x3, x8]
-	sqsub	v9.16b, v27.16b, v30.16b
-	add	x8, x8, #16
+	ldr	q23, [x11, x8]
+	sqadd	v31.16b, v7.16b, v20.16b
+	sqadd	v13.16b, v9.16b, v22.16b
+	st1	{v27.16b}, [x13]
+	sqsub	v5.16b, v28.16b, v24.16b
+	ldr	q14, [x12, x8]
+	st1	{v31.16b}, [x14]
+	sqsub	v7.16b, v23.16b, v26.16b
+	st1	{v13.16b}, [x15]
 	sqabs	v6.16b, v5.16b
-	str	q29, [x4, x7]
-	add	x7, x7, #16
+	sqsub	v9.16b, v14.16b, v30.16b
+	sqabs	v8.16b, v7.16b
 	sqabs	v10.16b, v9.16b
+	smin	v21.16b, v6.16b, v8.16b
+	eor	v25.16b, v18.16b, v16.16b
+	sub	v15.16b, v25.16b, v16.16b
+	smax	v17.16b, v6.16b, v8.16b
+	sqadd	v29.16b, v11.16b, v15.16b
+	ldr	q11, [x3, x8]
+	add	x8, x8, #16
+	smax	v19.16b, v21.16b, v10.16b
+	smin	v20.16b, v21.16b, v10.16b
+	str	q29, [x4, x7]
 	sqabs	v12.16b, v11.16b
-	smin	v22.16b, v6.16b, v8.16b
-	smax	v21.16b, v6.16b, v8.16b
-	smax	v18.16b, v22.16b, v10.16b
-	smin	v19.16b, v22.16b, v10.16b
-	smin	v15.16b, v21.16b, v18.16b
-	smax	v23.16b, v19.16b, v12.16b
-	smin	v2.16b, v19.16b, v12.16b
-	smin	v3.16b, v15.16b, v23.16b
-	eor	v25.16b, v5.16b, v7.16b
-	eor	v26.16b, v25.16b, v9.16b
-	eor	v4.16b, v26.16b, v11.16b
+	add	x7, x7, #16
+	smin	v22.16b, v17.16b, v19.16b
+	eor	v27.16b, v5.16b, v7.16b
+	smax	v28.16b, v20.16b, v12.16b
+	smin	v2.16b, v20.16b, v12.16b
+	smin	v3.16b, v22.16b, v28.16b
+	eor	v24.16b, v27.16b, v9.16b
+	eor	v4.16b, v24.16b, v11.16b
 	b.ne	1b
 2:
 	uqsub	v13.16b, v2.16b, v0.16b
@@ -9126,45 +9156,51 @@ ldpc_a78_3_1:	// 34.2 cycles per chunk (model, llvm-mca cortex-a78)
 	eor	v22.16b, v20.16b, v16.16b
 	add	x15, x12, x7
 	eor	v23.16b, v21.16b, v16.16b
-	sub	v24.16b, v22.16b, v16.16b
-	sub	v25.16b, v23.16b, v16.16b
-	cmeq	v26.16b, v6.16b, v2.16b
-	cmeq	v27.16b, v8.16b, v2.16b
-	cmeq	v28.16b, v10.16b, v2.16b
-	cmeq	v29.16b, v12.16b, v2.16b
-	bsl	v26.16b, v25.16b, v24.16b
-	bsl	v27.16b, v25.16b, v24.16b
-	bsl	v28.16b, v25.16b, v24.16b
-	bsl	v29.16b, v25.16b, v24.16b
-	sshr	v30.16b, v7.16b, #7
-	sshr	v31.16b, v9.16b, #7
-	sshr	v13.16b, v11.16b, #7
-	eor	v15.16b, v26.16b, v18.16b
-	eor	v17.16b, v27.16b, v30.16b
-	eor	v19.16b, v28.16b, v31.16b
-	sub	v14.16b, v15.16b, v18.16b
-	sub	v20.16b, v17.16b, v30.16b
-	sub	v21.16b, v19.16b, v31.16b
-	str	q14, [x2, #0]
-	eor	v22.16b, v29.16b, v13.16b
-	str	q20, [x2, #16]
-	sub	v23.16b, v22.16b, v13.16b
-	str	q21, [x2, #32]
+	and	v24.16b, v13.16b, v14.16b
+	and	v25.16b, v15.16b, v14.16b
+	sub	v26.16b, v22.16b, v16.16b
+	sub	v27.16b, v23.16b, v16.16b
+	eor	v28.16b, v24.16b, v16.16b
+	eor	v29.16b, v25.16b, v16.16b
+	cmeq	v30.16b, v6.16b, v2.16b
+	cmeq	v31.16b, v8.16b, v2.16b
+	cmeq	v17.16b, v10.16b, v2.16b
+	sub	v19.16b, v28.16b, v16.16b
+	sub	v20.16b, v29.16b, v16.16b
+	cmeq	v21.16b, v12.16b, v2.16b
+	bsl	v30.16b, v27.16b, v26.16b
+	bsl	v31.16b, v27.16b, v26.16b
+	bsl	v17.16b, v27.16b, v26.16b
+	bsl	v21.16b, v20.16b, v19.16b
+	sshr	v13.16b, v7.16b, #7
+	sshr	v15.16b, v9.16b, #7
+	sshr	v14.16b, v11.16b, #7
+	eor	v22.16b, v30.16b, v18.16b
+	eor	v23.16b, v31.16b, v13.16b
+	eor	v24.16b, v17.16b, v15.16b
+	sub	v25.16b, v22.16b, v18.16b
+	sub	v28.16b, v23.16b, v13.16b
+	sub	v29.16b, v24.16b, v15.16b
+	str	q25, [x2, #0]
+	eor	v16.16b, v21.16b, v14.16b
+	str	q28, [x2, #16]
+	sub	v27.16b, v16.16b, v14.16b
+	str	q29, [x2, #32]
 	ubfx	x16, x9, #0, #1
 	add	x2, x2, #48
-	sqadd	v16.16b, v11.16b, v23.16b
-	sqadd	v25.16b, v5.16b, v14.16b
-	sqadd	v24.16b, v7.16b, v20.16b
+	sqadd	v26.16b, v11.16b, v27.16b
+	sqadd	v20.16b, v5.16b, v25.16b
+	sqadd	v19.16b, v7.16b, v28.16b
 	madd	x10, x16, x6, x10
 	ubfx	x16, x9, #1, #1
-	str	q16, [x4, x7]
-	sqadd	v26.16b, v9.16b, v21.16b
+	str	q26, [x4, x7]
+	sqadd	v30.16b, v9.16b, v29.16b
 	add	x7, x7, #16
-	st1	{v25.16b}, [x13]
+	st1	{v20.16b}, [x13]
 	ubfx	x13, x9, #2, #1
 	madd	x11, x16, x6, x11
-	st1	{v24.16b}, [x14]
-	st1	{v26.16b}, [x15]
+	st1	{v19.16b}, [x14]
+	st1	{v30.16b}, [x15]
 	madd	x12, x13, x6, x12
 	add	x10, x10, x7
 	add	x11, x11, x7
@@ -9183,7 +9219,7 @@ ldpc_a78_3_1:	// 34.2 cycles per chunk (model, llvm-mca cortex-a78)
 	.globl	ldpc_a78_4_1
 	.hidden	ldpc_a78_4_1
 	.type	ldpc_a78_4_1, %function
-ldpc_a78_4_1:	// 42.3 cycles per chunk (model, llvm-mca cortex-a78)
+ldpc_a78_4_1:	// 43.2 cycles per chunk (model, llvm-mca cortex-a78)
 	sub	sp, sp, #80
 	stp	d8, d9, [sp]
 	stp	d10, d11, [sp, #16]
@@ -9231,9 +9267,9 @@ ldpc_a78_4_1:	// 42.3 cycles per chunk (model, llvm-mca cortex-a78)
 	subs	x5, x5, #1
 	b.eq	2f
 1:
-	uqsub	v15.16b, v2.16b, v0.16b
+	uqsub	v15.16b, v3.16b, v0.16b
 	ldr	w9, [x1]
-	uqsub	v16.16b, v3.16b, v0.16b
+	uqsub	v16.16b, v2.16b, v0.16b
 	add	x1, x1, #4
 	sshr	v17.16b, v4.16b, #7
 	subs	x5, x5, #1
@@ -9241,93 +9277,97 @@ ldpc_a78_4_1:	// 42.3 cycles per chunk (model, llvm-mca cortex-a78)
 	sshr	v19.16b, v5.16b, #7
 	smin	v20.16b, v16.16b, v1.16b
 	eor	v21.16b, v18.16b, v17.16b
-	add	x14, x10, x7
+	add	x14, x12, x7
 	eor	v22.16b, v20.16b, v17.16b
-	add	x15, x11, x7
-	sub	v23.16b, v21.16b, v17.16b
-	sub	v24.16b, v22.16b, v17.16b
-	cmeq	v25.16b, v6.16b, v2.16b
-	ldr	q26, [x2, #64]
+	add	x15, x10, x7
+	sub	v23.16b, v22.16b, v17.16b
+	cmeq	v24.16b, v6.16b, v2.16b
+	ldr	q25, [x2, #64]
+	sub	v26.16b, v21.16b, v17.16b
 	cmeq	v27.16b, v8.16b, v2.16b
 	ldr	q28, [x2, #80]
-	bsl	v25.16b, v24.16b, v23.16b
-	bsl	v27.16b, v24.16b, v23.16b
-	cmeq	v29.16b, v10.16b, v2.16b
-	sshr	v30.16b, v7.16b, #7
-	cmeq	v31.16b, v12.16b, v2.16b
-	ldr	q15, [x2, #96]
-	bsl	v29.16b, v24.16b, v23.16b
-	bsl	v31.16b, v24.16b, v23.16b
-	ldr	q16, [x2, #112]
-	sshr	v18.16b, v9.16b, #7
-	sshr	v20.16b, v11.16b, #7
-	eor	v21.16b, v25.16b, v19.16b
-	add	x16, x12, x7
-	eor	v22.16b, v27.16b, v30.16b
+	bsl	v24.16b, v26.16b, v23.16b
+	bsl	v27.16b, v26.16b, v23.16b
+	sshr	v29.16b, v7.16b, #7
+	sshr	v30.16b, v9.16b, #7
+	eor	v31.16b, v24.16b, v19.16b
+	sshr	v18.16b, v11.16b, #7
+	eor	v20.16b, v27.16b, v29.16b
+	add	x16, x11, x7
+	sub	v22.16b, v31.16b, v19.16b
+	sub	v21.16b, v20.16b, v29.16b
+	ubfx	x17, x9, #0, #1
+	cmeq	v24.16b, v10.16b, v2.16b
+	stp	q22, q21, [x2]
+	cmeq	v27.16b, v12.16b, v2.16b
+	ldr	q31, [x2, #96]
+	bsl	v24.16b, v26.16b, v23.16b
+	madd	x10, x17, x6, x10
+	bsl	v27.16b, v26.16b, v23.16b
+	ubfx	x17, x9, #1, #1
+	ldr	q19, [x2, #112]
+	sshr	v20.16b, v13.16b, #7
+	eor	v29.16b, v24.16b, v30.16b
+	ldr	q26, [x10, x8]
+	madd	x11, x17, x6, x11
+	sqadd	v23.16b, v5.16b, v22.16b
+	sub	v24.16b, v29.16b, v30.16b
+	eor	v22.16b, v27.16b, v18.16b
 	add	x17, x13, x7
-	sub	v17.16b, v21.16b, v19.16b
-	sub	v25.16b, v22.16b, v30.16b
-	eor	v27.16b, v29.16b, v18.16b
-	stp	q17, q25, [x2]
-	sub	v21.16b, v27.16b, v18.16b
-	sshr	v19.16b, v13.16b, #7
-	eor	v22.16b, v31.16b, v20.16b
-	sub	v30.16b, v22.16b, v20.16b
-	cmeq	v29.16b, v14.16b, v2.16b
-	stp	q21, q30, [x2, #32]
+	sub	v29.16b, v22.16b, v18.16b
+	eor	v30.16b, v15.16b, v17.16b
+	ldr	q27, [x11, x8]
+	stp	q24, q29, [x2, #32]
 	add	x2, x2, #64
-	bsl	v29.16b, v24.16b, v23.16b
-	sqadd	v27.16b, v5.16b, v17.16b
-	sqadd	v18.16b, v7.16b, v25.16b
-	sqadd	v31.16b, v9.16b, v21.16b
-	sqadd	v22.16b, v11.16b, v30.16b
-	st1	{v27.16b}, [x14]
-	ubfx	x14, x9, #0, #1
-	st1	{v18.16b}, [x15]
-	ubfx	x15, x9, #1, #1
-	st1	{v31.16b}, [x16]
-	ubfx	x16, x9, #2, #1
-	st1	{v22.16b}, [x17]
-	madd	x10, x14, x6, x10
-	madd	x11, x15, x6, x11
-	ubfx	x17, x9, #3, #1
-	madd	x12, x16, x6, x12
-	ldr	q20, [x10, x8]
-	madd	x13, x17, x6, x13
-	ldr	q24, [x11, x8]
-	ldr	q23, [x12, x8]
-	sqsub	v5.16b, v20.16b, v26.16b
-	sqsub	v7.16b, v24.16b, v28.16b
-	ldr	q17, [x13, x8]
-	sqsub	v9.16b, v23.16b, v15.16b
+	sub	v22.16b, v30.16b, v17.16b
+	st1	{v23.16b}, [x15]
+	ubfx	x15, x9, #2, #1
+	cmeq	v18.16b, v14.16b, v2.16b
+	eor	v15.16b, v16.16b, v17.16b
+	sub	v30.16b, v15.16b, v17.16b
+	madd	x12, x15, x6, x12
+	ubfx	x15, x9, #3, #1
+	bsl	v18.16b, v22.16b, v30.16b
+	sqadd	v23.16b, v7.16b, v21.16b
+	madd	x13, x15, x6, x13
+	ldr	q16, [x12, x8]
+	sqadd	v15.16b, v9.16b, v24.16b
+	sqsub	v5.16b, v26.16b, v25.16b
+	st1	{v23.16b}, [x16]
+	sqadd	v17.16b, v11.16b, v29.16b
+	sqsub	v9.16b, v16.16b, v31.16b
+	ldr	q22, [x13, x8]
+	sqsub	v7.16b, v27.16b, v28.16b
+	st1	{v15.16b}, [x14]
 	sqabs	v6.16b, v5.16b
-	sqabs	v8.16b, v7.16b
-	sqsub	v11.16b, v17.16b, v16.16b
+	st1	{v17.16b}, [x17]
 	sqabs	v10.16b, v9.16b
-	smin	v25.16b, v6.16b, v8.16b
-	eor	v21.16b, v29.16b, v19.16b
-	sub	v30.16b, v21.16b, v19.16b
+	sqabs	v8.16b, v7.16b
+	sqsub	v11.16b, v22.16b, v19.16b
+	eor	v30.16b, v18.16b, v20.16b
+	sub	v21.16b, v30.16b, v20.16b
 	sqabs	v12.16b, v11.16b
-	sqadd	v27.16b, v13.16b, v30.16b
+	sqadd	v24.16b, v13.16b, v21.16b
 	ldr	q13, [x3, x8]
 	add	x8, x8, #16
-	smax	v18.16b, v6.16b, v8.16b
-	smax	v31.16b, v25.16b, v10.16b
-	str	q27, [x4, x7]
-	smin	v22.16b, v25.16b, v10.16b
-	add	x7, x7, #16
+	smax	v26.16b, v6.16b, v8.16b
+	smin	v25.16b, v6.16b, v8.16b
+	str	q24, [x4, x7]
 	sqabs	v14.16b, v13.16b
-	smin	v20.16b, v18.16b, v31.16b
-	smax	v26.16b, v22.16b, v12.16b
-	smin	v24.16b, v22.16b, v12.16b
-	smin	v28.16b, v20.16b, v26.16b
-	smax	v23.16b, v24.16b, v14.16b
-	smin	v2.16b, v24.16b, v14.16b
-	smin	v3.16b, v28.16b, v23.16b
-	eor	v15.16b, v5.16b, v7.16b
-	eor	v17.16b, v15.16b, v9.16b
-	eor	v16.16b, v17.16b, v11.16b
-	eor	v4.16b, v16.16b, v13.16b
+	add	x7, x7, #16
+	smin	v23.16b, v25.16b, v10.16b
+	smax	v29.16b, v25.16b, v10.16b
+	smin	v16.16b, v23.16b, v12.16b
+	smin	v31.16b, v26.16b, v29.16b
+	smax	v27.16b, v23.16b, v12.16b
+	smax	v28.16b, v16.16b, v14.16b
+	smin	v15.16b, v31.16b, v27.16b
+	eor	v17.16b, v5.16b, v7.16b
+	eor	v22.16b, v17.16b, v9.16b
+	smin	v3.16b, v15.16b, v28.16b
+	smin	v2.16b, v16.16b, v14.16b
+	eor	v19.16b, v22.16b, v11.16b
+	eor	v4.16b, v19.16b, v13.16b
 	b.ne	1b
 2:
 	uqsub	v15.16b, v2.16b, v0.16b
@@ -9350,52 +9390,58 @@ ldpc_a78_4_1:	// 42.3 cycles per chunk (model, llvm-mca cortex-a78)
 	sub	v26.16b, v24.16b, v18.16b
 	sub	v27.16b, v25.16b, v18.16b
 	cmeq	v28.16b, v6.16b, v2.16b
-	cmeq	v29.16b, v8.16b, v2.16b
+	and	v29.16b, v15.16b, v16.16b
 	bsl	v28.16b, v27.16b, v26.16b
-	bsl	v29.16b, v27.16b, v26.16b
-	sshr	v30.16b, v7.16b, #7
-	sshr	v31.16b, v9.16b, #7
-	eor	v15.16b, v28.16b, v20.16b
-	sshr	v17.16b, v11.16b, #7
-	sub	v19.16b, v15.16b, v20.16b
-	eor	v21.16b, v29.16b, v30.16b
-	sub	v16.16b, v21.16b, v30.16b
-	str	q19, [x2, #0]
-	cmeq	v22.16b, v10.16b, v2.16b
-	str	q16, [x2, #16]
-	cmeq	v23.16b, v12.16b, v2.16b
-	sshr	v24.16b, v13.16b, #7
-	cmeq	v25.16b, v14.16b, v2.16b
-	bsl	v22.16b, v27.16b, v26.16b
-	bsl	v23.16b, v27.16b, v26.16b
+	cmeq	v30.16b, v8.16b, v2.16b
+	sshr	v31.16b, v7.16b, #7
+	and	v19.16b, v17.16b, v16.16b
+	eor	v21.16b, v28.16b, v20.16b
+	sub	v22.16b, v21.16b, v20.16b
+	eor	v23.16b, v29.16b, v18.16b
+	eor	v24.16b, v19.16b, v18.16b
+	str	q22, [x2, #0]
+	cmeq	v25.16b, v10.16b, v2.16b
+	cmeq	v15.16b, v12.16b, v2.16b
+	sub	v17.16b, v23.16b, v18.16b
+	sub	v16.16b, v24.16b, v18.16b
+	cmeq	v28.16b, v14.16b, v2.16b
+	bsl	v30.16b, v27.16b, v26.16b
 	bsl	v25.16b, v27.16b, v26.16b
-	sqadd	v18.16b, v5.16b, v19.16b
-	sqadd	v28.16b, v7.16b, v16.16b
-	eor	v15.16b, v22.16b, v31.16b
-	st1	{v18.16b}, [x14]
-	eor	v20.16b, v23.16b, v17.16b
+	bsl	v15.16b, v27.16b, v26.16b
+	bsl	v28.16b, v16.16b, v17.16b
+	sqadd	v21.16b, v5.16b, v22.16b
+	sshr	v20.16b, v9.16b, #7
+	sshr	v29.16b, v11.16b, #7
+	sshr	v19.16b, v13.16b, #7
+	eor	v23.16b, v30.16b, v31.16b
+	st1	{v21.16b}, [x14]
+	eor	v24.16b, v25.16b, v20.16b
 	ubfx	x14, x9, #0, #1
-	sub	v29.16b, v15.16b, v31.16b
-	st1	{v28.16b}, [x15]
-	sub	v21.16b, v20.16b, v17.16b
-	ubfx	x15, x9, #1, #1
-	str	q29, [x2, #32]
+	sub	v18.16b, v23.16b, v31.16b
+	eor	v27.16b, v15.16b, v29.16b
+	sub	v26.16b, v24.16b, v20.16b
+	str	q18, [x2, #16]
+	sub	v16.16b, v27.16b, v29.16b
 	madd	x10, x14, x6, x10
-	str	q21, [x2, #48]
-	ubfx	x14, x9, #2, #1
-	sqadd	v30.16b, v9.16b, v29.16b
-	madd	x11, x15, x6, x11
-	ubfx	x15, x9, #3, #1
+	str	q26, [x2, #32]
+	ubfx	x14, x9, #1, #1
+	str	q16, [x2, #48]
 	add	x2, x2, #64
-	sqadd	v27.16b, v11.16b, v21.16b
+	sqadd	v17.16b, v7.16b, v18.16b
+	sqadd	v22.16b, v9.16b, v26.16b
+	madd	x11, x14, x6, x11
+	ubfx	x14, x9, #2, #1
+	sqadd	v30.16b, v11.16b, v16.16b
+	st1	{v17.16b}, [x15]
+	ubfx	x15, x9, #3, #1
+	st1	{v22.16b}, [x16]
 	madd	x12, x14, x6, x12
-	st1	{v30.16b}, [x16]
+	st1	{v30.16b}, [x17]
 	madd	x13, x15, x6, x13
-	st1	{v27.16b}, [x17]
-	eor	v26.16b, v25.16b, v24.16b
-	sub	v19.16b, v26.16b, v24.16b
-	sqadd	v16.16b, v13.16b, v19.16b
-	str	q16, [x4, x7]
+	eor	v21.16b, v28.16b, v19.16b
+	sub	v25.16b, v21.16b, v19.16b
+	sqadd	v23.16b, v13.16b, v25.16b
+	str	q23, [x4, x7]
 	add	x7, x7, #16
 	add	x10, x10, x7
 	add	x11, x11, x7
@@ -9415,7 +9461,7 @@ ldpc_a78_4_1:	// 42.3 cycles per chunk (model, llvm-mca cortex-a78)
 	.globl	ldpc_a78_5_1
 	.hidden	ldpc_a78_5_1
 	.type	ldpc_a78_5_1, %function
-ldpc_a78_5_1:	// 51.1 cycles per chunk (model, llvm-mca cortex-a78)
+ldpc_a78_5_1:	// 52.2 cycles per chunk (model, llvm-mca cortex-a78)
 	sub	sp, sp, #96
 	stp	d8, d9, [sp]
 	stp	d10, d11, [sp, #16]
@@ -9473,121 +9519,125 @@ ldpc_a78_5_1:	// 51.1 cycles per chunk (model, llvm-mca cortex-a78)
 	subs	x5, x5, #1
 	b.eq	2f
 1:
-	uqsub	v17.16b, v3.16b, v0.16b
+	uqsub	v17.16b, v2.16b, v0.16b
 	ldr	w9, [x1]
-	uqsub	v18.16b, v2.16b, v0.16b
+	uqsub	v18.16b, v3.16b, v0.16b
 	add	x1, x1, #4
 	sshr	v19.16b, v4.16b, #7
 	subs	x5, x5, #1
 	smin	v20.16b, v17.16b, v1.16b
 	sshr	v21.16b, v5.16b, #7
 	smin	v22.16b, v18.16b, v1.16b
-	cmeq	v23.16b, v6.16b, v2.16b
-	ldr	q24, [x2, #80]
-	cmeq	v25.16b, v8.16b, v2.16b
-	ldr	q26, [x2, #96]
-	sshr	v27.16b, v7.16b, #7
-	eor	v28.16b, v22.16b, v19.16b
-	sshr	v29.16b, v9.16b, #7
-	eor	v30.16b, v20.16b, v19.16b
+	eor	v23.16b, v20.16b, v19.16b
 	add	x15, x10, x7
-	sub	v31.16b, v28.16b, v19.16b
-	sub	v17.16b, v30.16b, v19.16b
-	cmeq	v18.16b, v10.16b, v2.16b
-	ldr	q22, [x2, #112]
-	bsl	v23.16b, v17.16b, v31.16b
-	bsl	v25.16b, v17.16b, v31.16b
-	bsl	v18.16b, v17.16b, v31.16b
-	sshr	v20.16b, v11.16b, #7
-	sshr	v28.16b, v13.16b, #7
-	eor	v30.16b, v23.16b, v21.16b
+	eor	v24.16b, v22.16b, v19.16b
 	add	x16, x11, x7
-	sub	v19.16b, v30.16b, v21.16b
-	eor	v23.16b, v25.16b, v27.16b
+	sub	v25.16b, v23.16b, v19.16b
+	sub	v26.16b, v24.16b, v19.16b
+	cmeq	v27.16b, v6.16b, v2.16b
+	ldr	q28, [x2, #80]
+	cmeq	v29.16b, v8.16b, v2.16b
+	ldr	q30, [x2, #96]
+	bsl	v27.16b, v26.16b, v25.16b
+	bsl	v29.16b, v26.16b, v25.16b
+	cmeq	v31.16b, v10.16b, v2.16b
+	sshr	v20.16b, v7.16b, #7
+	cmeq	v22.16b, v12.16b, v2.16b
+	bsl	v31.16b, v26.16b, v25.16b
+	bsl	v22.16b, v26.16b, v25.16b
+	sshr	v23.16b, v9.16b, #7
+	sshr	v24.16b, v11.16b, #7
+	eor	v27.16b, v27.16b, v21.16b
 	add	x17, x12, x7
-	sub	v30.16b, v23.16b, v27.16b
-	cmeq	v21.16b, v12.16b, v2.16b
-	ubfx	x19, x9, #0, #1
-	stp	q19, q30, [x2]
-	cmeq	v25.16b, v14.16b, v2.16b
-	sshr	v23.16b, v15.16b, #7
-	bsl	v21.16b, v17.16b, v31.16b
-	madd	x10, x19, x6, x10
-	bsl	v25.16b, v17.16b, v31.16b
-	ubfx	x19, x9, #1, #1
-	sqadd	v27.16b, v7.16b, v30.16b
-	sqadd	v30.16b, v5.16b, v19.16b
-	madd	x11, x19, x6, x11
-	st1	{v27.16b}, [x16]
-	st1	{v30.16b}, [x15]
-	eor	v19.16b, v18.16b, v29.16b
+	eor	v29.16b, v29.16b, v20.16b
 	add	x19, x13, x7
-	sub	v27.16b, v19.16b, v29.16b
-	eor	v30.16b, v21.16b, v20.16b
-	add	x16, x14, x7
-	sub	v18.16b, v30.16b, v20.16b
+	sub	v27.16b, v27.16b, v21.16b
+	cmeq	v21.16b, v14.16b, v2.16b
+	sub	v29.16b, v29.16b, v20.16b
+	str	q27, [x2, #0]
+	eor	v20.16b, v31.16b, v23.16b
+	bsl	v21.16b, v26.16b, v25.16b
+	sqadd	v31.16b, v5.16b, v27.16b
+	sub	v26.16b, v20.16b, v23.16b
+	ldr	q25, [x2, #112]
+	sshr	v27.16b, v13.16b, #7
+	eor	v20.16b, v22.16b, v24.16b
+	stp	q29, q26, [x2, #16]
+	sub	v23.16b, v20.16b, v24.16b
+	st1	{v31.16b}, [x15]
+	ubfx	x15, x9, #0, #1
+	ldr	q22, [x2, #128]
+	eor	v20.16b, v21.16b, v27.16b
+	sshr	v24.16b, v15.16b, #7
+	sub	v31.16b, v20.16b, v27.16b
+	madd	x10, x15, x6, x10
+	ubfx	x15, x9, #1, #1
+	stp	q23, q31, [x2, #48]
+	eor	v21.16b, v17.16b, v19.16b
+	madd	x11, x15, x6, x11
 	ubfx	x15, x9, #2, #1
-	ldr	q19, [x11, x8]
-	stp	q27, q18, [x2, #32]
-	cmeq	v29.16b, v16.16b, v2.16b
-	eor	v21.16b, v25.16b, v28.16b
+	sub	v20.16b, v21.16b, v19.16b
+	eor	v27.16b, v18.16b, v19.16b
 	madd	x12, x15, x6, x12
 	ubfx	x15, x9, #3, #1
-	sub	v30.16b, v21.16b, v28.16b
-	bsl	v29.16b, v17.16b, v31.16b
-	ldr	q20, [x10, x8]
-	str	q30, [x2, #64]
+	sub	v17.16b, v27.16b, v19.16b
+	ldr	q21, [x10, x8]
+	sqadd	v18.16b, v7.16b, v29.16b
+	cmeq	v27.16b, v16.16b, v2.16b
 	madd	x13, x15, x6, x13
 	ubfx	x15, x9, #4, #1
-	ldr	q25, [x12, x8]
-	sqadd	v21.16b, v9.16b, v27.16b
-	sqsub	v5.16b, v20.16b, v24.16b
-	ldr	q28, [x2, #128]
-	madd	x14, x15, x6, x14
-	ldr	q17, [x13, x8]
-	sqsub	v7.16b, v19.16b, v26.16b
-	ldr	q31, [x2, #144]
-	sqadd	v27.16b, v11.16b, v18.16b
+	bsl	v27.16b, v17.16b, v20.16b
+	ldr	q19, [x11, x8]
+	sqadd	v29.16b, v9.16b, v26.16b
+	st1	{v18.16b}, [x16]
+	ldr	q17, [x12, x8]
+	sqsub	v5.16b, v21.16b, v28.16b
+	ldr	q20, [x13, x8]
+	sqsub	v7.16b, v19.16b, v30.16b
+	ldr	q26, [x2, #144]
+	sqadd	v18.16b, v11.16b, v23.16b
 	add	x2, x2, #80
+	sqsub	v9.16b, v17.16b, v25.16b
+	st1	{v29.16b}, [x17]
+	sqadd	v21.16b, v13.16b, v31.16b
 	sqabs	v6.16b, v5.16b
-	st1	{v21.16b}, [x17]
-	sqsub	v9.16b, v25.16b, v22.16b
-	ldr	q20, [x14, x8]
+	st1	{v18.16b}, [x19]
 	sqabs	v8.16b, v7.16b
-	st1	{v27.16b}, [x19]
-	sqadd	v24.16b, v13.16b, v30.16b
-	sqsub	v11.16b, v17.16b, v28.16b
+	sqsub	v11.16b, v20.16b, v22.16b
 	sqabs	v10.16b, v9.16b
-	sqsub	v13.16b, v20.16b, v31.16b
-	st1	{v24.16b}, [x16]
-	smin	v19.16b, v6.16b, v8.16b
-	eor	v26.16b, v29.16b, v23.16b
-	sub	v18.16b, v26.16b, v23.16b
-	smax	v21.16b, v6.16b, v8.16b
-	sqadd	v25.16b, v15.16b, v18.16b
-	ldr	q15, [x3, x8]
+	smin	v28.16b, v6.16b, v8.16b
+	add	x16, x14, x7
+	madd	x14, x15, x6, x14
 	sqabs	v12.16b, v11.16b
-	sqabs	v14.16b, v13.16b
-	str	q25, [x4, x7]
-	add	x7, x7, #16
-	smax	v22.16b, v19.16b, v10.16b
+	st1	{v21.16b}, [x16]
+	smax	v19.16b, v6.16b, v8.16b
+	eor	v30.16b, v27.16b, v24.16b
+	ldr	q23, [x14, x8]
+	sub	v17.16b, v30.16b, v24.16b
+	smax	v25.16b, v28.16b, v10.16b
+	sqadd	v29.16b, v15.16b, v17.16b
+	ldr	q15, [x3, x8]
+	sqsub	v13.16b, v23.16b, v26.16b
 	add	x8, x8, #16
+	smin	v31.16b, v28.16b, v10.16b
+	smin	v18.16b, v19.16b, v25.16b
+	str	q29, [x4, x7]
+	sqabs	v14.16b, v13.16b
 	sqabs	v16.16b, v15.16b
-	smin	v27.16b, v19.16b, v10.16b
-	smin	v30.16b, v21.16b, v22.16b
-	smax	v17.16b, v27.16b, v12.16b
-	smin	v28.16b, v27.16b, v12.16b
-	smin	v20.16b, v30.16b, v17.16b
-	smin	v31.16b, v28.16b, v14.16b
-	smax	v24.16b, v28.16b, v14.16b
-	smax	v29.16b, v31.16b, v16.16b
-	smin	v26.16b, v20.16b, v24.16b
+	add	x7, x7, #16
+	smax	v20.16b, v31.16b, v12.16b
+	smin	v22.16b, v31.16b, v12.16b
+	smin	v21.16b, v18.16b, v20.16b
+	smax	v27.16b, v22.16b, v14.16b
+	smin	v30.16b, v22.16b, v14.16b
+	smin	v24.16b, v21.16b, v27.16b
+	smax	v17.16b, v30.16b, v16.16b
 	eor	v23.16b, v5.16b, v7.16b
-	smin	v2.16b, v31.16b, v16.16b
-	eor	v18.16b, v23.16b, v9.16b
-	smin	v3.16b, v26.16b, v29.16b
-	eor	v25.16b, v18.16b, v11.16b
-	eor	v19.16b, v25.16b, v13.16b
+	smin	v3.16b, v24.16b, v17.16b
+	smin	v2.16b, v30.16b, v16.16b
+	eor	v26.16b, v23.16b, v9.16b
+	eor	v28.16b, v26.16b, v11.16b
+	eor	v19.16b, v28.16b, v13.16b
 	eor	v4.16b, v19.16b, v15.16b
 	b.ne	1b
 2:
@@ -9614,60 +9664,66 @@ ldpc_a78_5_1:	// 51.1 cycles per chunk (model, llvm-mca cortex-a78)
 	cmeq	v31.16b, v8.16b, v2.16b
 	bsl	v30.16b, v29.16b, v28.16b
 	bsl	v31.16b, v29.16b, v28.16b
-	sshr	v17.16b, v7.16b, #7
-	sshr	v19.16b, v9.16b, #7
-	eor	v21.16b, v30.16b, v22.16b
-	sshr	v23.16b, v11.16b, #7
-	sub	v18.16b, v21.16b, v22.16b
-	eor	v24.16b, v31.16b, v17.16b
-	str	q18, [x2, #0]
-	cmeq	v25.16b, v10.16b, v2.16b
-	sshr	v26.16b, v13.16b, #7
-	sub	v27.16b, v24.16b, v17.16b
-	bsl	v25.16b, v29.16b, v28.16b
-	str	q27, [x2, #16]
-	cmeq	v20.16b, v12.16b, v2.16b
-	sshr	v30.16b, v15.16b, #7
-	sqadd	v21.16b, v5.16b, v18.16b
-	bsl	v20.16b, v29.16b, v28.16b
-	sqadd	v22.16b, v7.16b, v27.16b
-	st1	{v21.16b}, [x15]
-	ubfx	x15, x9, #0, #1
-	eor	v31.16b, v25.16b, v19.16b
-	st1	{v22.16b}, [x16]
-	sub	v24.16b, v31.16b, v19.16b
-	ubfx	x16, x9, #1, #1
-	madd	x10, x15, x6, x10
-	str	q24, [x2, #32]
-	ubfx	x15, x9, #2, #1
-	cmeq	v17.16b, v14.16b, v2.16b
-	madd	x11, x16, x6, x11
-	sqadd	v18.16b, v9.16b, v24.16b
-	bsl	v17.16b, v29.16b, v28.16b
-	madd	x12, x15, x6, x12
-	st1	{v18.16b}, [x17]
-	eor	v27.16b, v20.16b, v23.16b
-	add	x16, x14, x7
-	sub	v21.16b, v27.16b, v23.16b
-	eor	v25.16b, v17.16b, v26.16b
-	str	q21, [x2, #48]
-	ubfx	x15, x9, #3, #1
-	cmeq	v22.16b, v16.16b, v2.16b
-	sub	v31.16b, v25.16b, v26.16b
+	sshr	v21.16b, v7.16b, #7
+	sshr	v23.16b, v9.16b, #7
+	eor	v24.16b, v30.16b, v22.16b
+	sshr	v25.16b, v11.16b, #7
+	sub	v26.16b, v24.16b, v22.16b
+	eor	v27.16b, v31.16b, v21.16b
+	sub	v30.16b, v27.16b, v21.16b
+	str	q26, [x2, #0]
+	cmeq	v24.16b, v10.16b, v2.16b
+	str	q30, [x2, #16]
+	cmeq	v22.16b, v12.16b, v2.16b
+	sshr	v31.16b, v13.16b, #7
+	bsl	v24.16b, v29.16b, v28.16b
 	bsl	v22.16b, v29.16b, v28.16b
-	madd	x13, x15, x6, x13
-	str	q31, [x2, #64]
+	sqadd	v27.16b, v5.16b, v26.16b
+	sshr	v21.16b, v15.16b, #7
+	eor	v26.16b, v24.16b, v23.16b
+	sub	v24.16b, v26.16b, v23.16b
+	st1	{v27.16b}, [x15]
+	eor	v26.16b, v22.16b, v25.16b
+	ubfx	x15, x9, #0, #1
+	sub	v23.16b, v26.16b, v25.16b
+	str	q24, [x2, #32]
+	and	v27.16b, v17.16b, v18.16b
+	and	v22.16b, v19.16b, v18.16b
+	str	q23, [x2, #48]
+	eor	v26.16b, v27.16b, v20.16b
+	madd	x10, x15, x6, x10
+	ubfx	x15, x9, #1, #1
+	cmeq	v25.16b, v14.16b, v2.16b
+	eor	v17.16b, v22.16b, v20.16b
+	sub	v19.16b, v26.16b, v20.16b
+	madd	x11, x15, x6, x11
+	bsl	v25.16b, v29.16b, v28.16b
+	ubfx	x15, x9, #2, #1
+	sub	v18.16b, v17.16b, v20.16b
+	cmeq	v27.16b, v16.16b, v2.16b
+	eor	v22.16b, v25.16b, v31.16b
+	madd	x12, x15, x6, x12
+	bsl	v27.16b, v18.16b, v19.16b
+	ubfx	x15, x9, #3, #1
+	sub	v26.16b, v22.16b, v31.16b
+	sqadd	v29.16b, v7.16b, v30.16b
+	str	q26, [x2, #64]
 	add	x2, x2, #80
-	ubfx	x17, x9, #4, #1
-	sqadd	v19.16b, v11.16b, v21.16b
-	sqadd	v24.16b, v13.16b, v31.16b
-	madd	x14, x17, x6, x14
-	st1	{v19.16b}, [x19]
-	st1	{v24.16b}, [x16]
-	eor	v18.16b, v22.16b, v30.16b
-	sub	v20.16b, v18.16b, v30.16b
-	sqadd	v27.16b, v15.16b, v20.16b
-	str	q27, [x4, x7]
+	sqadd	v28.16b, v9.16b, v24.16b
+	madd	x13, x15, x6, x13
+	ubfx	x15, x9, #4, #1
+	st1	{v29.16b}, [x16]
+	sqadd	v17.16b, v11.16b, v23.16b
+	sqadd	v20.16b, v13.16b, v26.16b
+	st1	{v28.16b}, [x17]
+	eor	v25.16b, v27.16b, v21.16b
+	add	x16, x14, x7
+	sub	v18.16b, v25.16b, v21.16b
+	madd	x14, x15, x6, x14
+	st1	{v17.16b}, [x19]
+	sqadd	v19.16b, v15.16b, v18.16b
+	st1	{v20.16b}, [x16]
+	str	q19, [x4, x7]
 	add	x7, x7, #16
 	add	x10, x10, x7
 	add	x11, x11, x7
@@ -9690,7 +9746,7 @@ ldpc_a78_5_1:	// 51.1 cycles per chunk (model, llvm-mca cortex-a78)
 	.globl	ldpc_a78_6_1
 	.hidden	ldpc_a78_6_1
 	.type	ldpc_a78_6_1, %function
-ldpc_a78_6_1:	// 59.2 cycles per chunk (model, llvm-mca cortex-a78)
+ldpc_a78_6_1:	// 60.2 cycles per chunk (model, llvm-mca cortex-a78)
 	sub	sp, sp, #96
 	stp	d8, d9, [sp]
 	stp	d10, d11, [sp, #16]
@@ -9759,137 +9815,142 @@ ldpc_a78_6_1:	// 59.2 cycles per chunk (model, llvm-mca cortex-a78)
 	uqsub	v19.16b, v2.16b, v0.16b
 	ldr	w9, [x1]
 	uqsub	v20.16b, v3.16b, v0.16b
-	subs	x5, x5, #1
-	sshr	v21.16b, v4.16b, #7
 	add	x1, x1, #4
+	sshr	v21.16b, v4.16b, #7
+	subs	x5, x5, #1
 	smin	v22.16b, v19.16b, v1.16b
-	sshr	v23.16b, v7.16b, #7
+	sshr	v23.16b, v5.16b, #7
 	smin	v24.16b, v20.16b, v1.16b
 	eor	v25.16b, v22.16b, v21.16b
-	add	x16, x11, x7
-	sub	v26.16b, v25.16b, v21.16b
-	eor	v27.16b, v24.16b, v21.16b
-	add	x17, x10, x7
-	cmeq	v28.16b, v8.16b, v2.16b
-	ldr	q29, [x2, #112]
-	sub	v30.16b, v27.16b, v21.16b
-	cmeq	v31.16b, v6.16b, v2.16b
-	ldr	q19, [x2, #96]
-	bsl	v28.16b, v30.16b, v26.16b
-	bsl	v31.16b, v30.16b, v26.16b
-	cmeq	v20.16b, v10.16b, v2.16b
-	sshr	v22.16b, v5.16b, #7
-	sshr	v25.16b, v9.16b, #7
-	bsl	v20.16b, v30.16b, v26.16b
-	cmeq	v24.16b, v12.16b, v2.16b
-	sshr	v27.16b, v11.16b, #7
-	eor	v21.16b, v28.16b, v23.16b
+	add	x16, x10, x7
+	eor	v26.16b, v24.16b, v21.16b
+	add	x17, x11, x7
+	sub	v27.16b, v26.16b, v21.16b
+	sub	v28.16b, v25.16b, v21.16b
+	cmeq	v29.16b, v6.16b, v2.16b
+	cmeq	v30.16b, v8.16b, v2.16b
+	bsl	v29.16b, v27.16b, v28.16b
+	bsl	v30.16b, v27.16b, v28.16b
+	cmeq	v31.16b, v10.16b, v2.16b
+	sshr	v22.16b, v7.16b, #7
+	eor	v24.16b, v29.16b, v23.16b
 	add	x19, x12, x7
-	bsl	v24.16b, v30.16b, v26.16b
-	cmeq	v28.16b, v14.16b, v2.16b
-	eor	v31.16b, v31.16b, v22.16b
+	bsl	v31.16b, v27.16b, v28.16b
+	sub	v26.16b, v24.16b, v23.16b
+	sshr	v25.16b, v9.16b, #7
+	eor	v29.16b, v30.16b, v22.16b
 	add	x20, x13, x7
-	eor	v20.16b, v20.16b, v25.16b
-	bsl	v28.16b, v30.16b, v26.16b
-	sub	v31.16b, v31.16b, v22.16b
-	sshr	v22.16b, v13.16b, #7
-	sub	v21.16b, v21.16b, v23.16b
-	eor	v23.16b, v24.16b, v27.16b
-	stp	q31, q21, [x2]
-	cmeq	v24.16b, v16.16b, v2.16b
-	sub	v20.16b, v20.16b, v25.16b
-	bsl	v24.16b, v30.16b, v26.16b
-	sub	v25.16b, v23.16b, v27.16b
-	sshr	v23.16b, v15.16b, #7
-	eor	v27.16b, v28.16b, v22.16b
-	stp	q20, q25, [x2, #32]
-	sub	v28.16b, v27.16b, v22.16b
-	sshr	v27.16b, v17.16b, #7
-	eor	v22.16b, v24.16b, v23.16b
-	sub	v24.16b, v22.16b, v23.16b
-	sqadd	v22.16b, v7.16b, v21.16b
-	stp	q28, q24, [x2, #64]
-	cmeq	v23.16b, v18.16b, v2.16b
-	sqadd	v21.16b, v5.16b, v31.16b
-	st1	{v22.16b}, [x16]
-	ubfx	x16, x9, #1, #1
-	bsl	v23.16b, v30.16b, v26.16b
-	sqadd	v31.16b, v9.16b, v20.16b
-	st1	{v21.16b}, [x17]
-	ubfx	x17, x9, #0, #1
-	madd	x11, x16, x6, x11
-	ubfx	x16, x9, #2, #1
-	sqadd	v22.16b, v11.16b, v25.16b
-	st1	{v31.16b}, [x19]
-	madd	x10, x17, x6, x10
-	ubfx	x19, x9, #3, #1
-	ubfx	x17, x9, #4, #1
-	madd	x12, x16, x6, x12
-	st1	{v22.16b}, [x20]
-	ldr	q30, [x11, x8]
-	madd	x13, x19, x6, x13
-	ubfx	x16, x9, #5, #1
-	sqadd	v26.16b, v13.16b, v28.16b
-	sqsub	v7.16b, v30.16b, v29.16b
-	ldr	q20, [x10, x8]
-	ldr	q21, [x12, x8]
-	sqadd	v25.16b, v15.16b, v24.16b
-	sqabs	v8.16b, v7.16b
-	sqsub	v5.16b, v20.16b, v19.16b
-	ldr	q31, [x2, #128]
-	ldr	q22, [x2, #144]
-	add	x20, x15, x7
-	add	x19, x14, x7
-	madd	x14, x17, x6, x14
-	st1	{v25.16b}, [x20]
-	madd	x15, x16, x6, x15
-	ldr	q28, [x13, x8]
-	sqsub	v9.16b, v21.16b, v31.16b
-	ldr	q30, [x2, #160]
-	sqabs	v6.16b, v5.16b
-	st1	{v26.16b}, [x19]
-	ldr	q29, [x14, x8]
-	sqsub	v11.16b, v28.16b, v22.16b
-	ldr	q24, [x15, x8]
-	sqabs	v10.16b, v9.16b
-	ldr	q20, [x2, #176]
-	add	x2, x2, #96
-	sqsub	v13.16b, v29.16b, v30.16b
-	smin	v19.16b, v6.16b, v8.16b
+	sub	v24.16b, v29.16b, v22.16b
+	eor	v23.16b, v31.16b, v25.16b
+	cmeq	v30.16b, v12.16b, v2.16b
+	stp	q26, q24, [x2]
+	sub	v29.16b, v23.16b, v25.16b
+	bsl	v30.16b, v27.16b, v28.16b
+	str	q29, [x2, #32]
+	cmeq	v22.16b, v16.16b, v2.16b
+	sshr	v31.16b, v11.16b, #7
+	cmeq	v23.16b, v14.16b, v2.16b
+	eor	v25.16b, v30.16b, v31.16b
+	bsl	v23.16b, v27.16b, v28.16b
+	bsl	v22.16b, v27.16b, v28.16b
+	sqadd	v30.16b, v5.16b, v26.16b
+	sshr	v27.16b, v13.16b, #7
+	sub	v28.16b, v25.16b, v31.16b
+	sshr	v26.16b, v15.16b, #7
 	eor	v25.16b, v23.16b, v27.16b
-	sub	v21.16b, v25.16b, v27.16b
-	sqsub	v15.16b, v24.16b, v20.16b
-	sqadd	v31.16b, v17.16b, v21.16b
-	ldr	q17, [x3, x8]
+	st1	{v30.16b}, [x16]
+	ubfx	x16, x9, #1, #1
+	sub	v31.16b, v25.16b, v27.16b
+	sshr	v23.16b, v17.16b, #7
+	eor	v30.16b, v22.16b, v26.16b
+	madd	x11, x16, x6, x11
+	stp	q28, q31, [x2, #48]
+	ubfx	x16, x9, #0, #1
+	sub	v25.16b, v30.16b, v26.16b
+	eor	v27.16b, v20.16b, v21.16b
+	madd	x10, x16, x6, x10
+	str	q25, [x2, #80]
+	ubfx	x16, x9, #2, #1
+	cmeq	v22.16b, v18.16b, v2.16b
+	eor	v30.16b, v19.16b, v21.16b
+	madd	x12, x16, x6, x12
+	ubfx	x16, x9, #3, #1
+	sub	v26.16b, v30.16b, v21.16b
+	sqadd	v20.16b, v7.16b, v24.16b
+	madd	x13, x16, x6, x13
+	ubfx	x16, x9, #4, #1
+	sub	v19.16b, v27.16b, v21.16b
+	st1	{v20.16b}, [x17]
+	add	x17, x14, x7
+	madd	x14, x16, x6, x14
+	ubfx	x16, x9, #5, #1
+	bsl	v22.16b, v19.16b, v26.16b
+	ldr	q30, [x11, x8]
+	sqadd	v24.16b, v9.16b, v29.16b
+	sqadd	v27.16b, v11.16b, v28.16b
+	sqadd	v21.16b, v13.16b, v31.16b
+	sqadd	v20.16b, v15.16b, v25.16b
+	st1	{v24.16b}, [x19]
+	ldr	q19, [x2, #112]
+	st1	{v27.16b}, [x20]
+	ldr	q26, [x2, #96]
+	st1	{v21.16b}, [x17]
+	ldr	q29, [x10, x8]
+	sqsub	v7.16b, v30.16b, v19.16b
+	ldr	q28, [x13, x8]
+	ldr	q31, [x2, #128]
+	sqsub	v5.16b, v29.16b, v26.16b
+	ldr	q25, [x12, x8]
+	ldr	q24, [x14, x8]
+	sqabs	v8.16b, v7.16b
+	sqabs	v6.16b, v5.16b
+	sqsub	v9.16b, v25.16b, v31.16b
+	ldr	q27, [x2, #144]
+	ldr	q21, [x2, #160]
+	add	x19, x15, x7
+	madd	x15, x16, x6, x15
+	sqsub	v11.16b, v28.16b, v27.16b
+	ldr	q30, [x2, #176]
+	sqabs	v10.16b, v9.16b
+	st1	{v20.16b}, [x19]
+	sqsub	v13.16b, v24.16b, v21.16b
+	add	x2, x2, #96
+	ldr	q19, [x15, x8]
 	sqabs	v12.16b, v11.16b
 	sqabs	v14.16b, v13.16b
-	sqabs	v16.16b, v15.16b
-	str	q31, [x4, x7]
-	sqabs	v18.16b, v17.16b
+	smin	v29.16b, v6.16b, v8.16b
+	eor	v26.16b, v22.16b, v23.16b
+	sub	v25.16b, v26.16b, v23.16b
+	smax	v31.16b, v6.16b, v8.16b
+	sqadd	v28.16b, v17.16b, v25.16b
+	ldr	q17, [x3, x8]
+	sqsub	v15.16b, v19.16b, v30.16b
 	add	x8, x8, #16
+	smin	v27.16b, v29.16b, v10.16b
+	smax	v20.16b, v29.16b, v10.16b
+	str	q28, [x4, x7]
+	smin	v24.16b, v27.16b, v12.16b
 	add	x7, x7, #16
-	smax	v26.16b, v6.16b, v8.16b
-	smax	v28.16b, v19.16b, v10.16b
-	smin	v22.16b, v19.16b, v10.16b
-	smin	v29.16b, v26.16b, v28.16b
-	smin	v30.16b, v22.16b, v12.16b
-	smax	v23.16b, v22.16b, v12.16b
-	smin	v25.16b, v30.16b, v14.16b
-	smin	v27.16b, v29.16b, v23.16b
-	smax	v24.16b, v30.16b, v14.16b
-	smax	v20.16b, v25.16b, v16.16b
-	smin	v21.16b, v25.16b, v16.16b
-	smin	v31.16b, v27.16b, v24.16b
-	smax	v19.16b, v21.16b, v18.16b
-	smin	v26.16b, v31.16b, v20.16b
+	smin	v21.16b, v31.16b, v20.16b
+	sqabs	v16.16b, v15.16b
+	sqabs	v18.16b, v17.16b
+	smax	v22.16b, v27.16b, v12.16b
+	smin	v26.16b, v24.16b, v14.16b
+	smin	v23.16b, v21.16b, v22.16b
+	smax	v25.16b, v24.16b, v14.16b
+	smin	v19.16b, v26.16b, v16.16b
+	smin	v30.16b, v23.16b, v25.16b
+	smax	v29.16b, v26.16b, v16.16b
 	eor	v28.16b, v5.16b, v7.16b
-	smin	v3.16b, v26.16b, v19.16b
-	smin	v2.16b, v21.16b, v18.16b
-	eor	v22.16b, v28.16b, v9.16b
-	eor	v29.16b, v22.16b, v11.16b
-	eor	v23.16b, v29.16b, v13.16b
-	eor	v30.16b, v23.16b, v15.16b
-	eor	v4.16b, v30.16b, v17.16b
+	smin	v31.16b, v30.16b, v29.16b
+	smax	v20.16b, v19.16b, v18.16b
+	smin	v2.16b, v19.16b, v18.16b
+	smin	v3.16b, v31.16b, v20.16b
+	eor	v27.16b, v28.16b, v9.16b
+	eor	v21.16b, v27.16b, v11.16b
+	eor	v22.16b, v21.16b, v13.16b
+	eor	v24.16b, v22.16b, v15.16b
+	eor	v4.16b, v24.16b, v17.16b
 	b.ne	1b
 2:
 	uqsub	v19.16b, v2.16b, v0.16b
@@ -9911,75 +9972,81 @@ ldpc_a78_6_1:	// 59.2 cycles per chunk (model, llvm-mca cortex-a78)
 	add	x20, x13, x7
 	sub	v30.16b, v28.16b, v22.16b
 	sub	v31.16b, v29.16b, v22.16b
-	cmeq	v19.16b, v6.16b, v2.16b
-	cmeq	v21.16b, v8.16b, v2.16b
-	bsl	v19.16b, v31.16b, v30.16b
-	bsl	v21.16b, v31.16b, v30.16b
-	sshr	v23.16b, v7.16b, #7
-	sshr	v25.16b, v9.16b, #7
-	eor	v20.16b, v19.16b, v24.16b
-	sshr	v26.16b, v11.16b, #7
-	eor	v27.16b, v21.16b, v23.16b
-	sub	v28.16b, v20.16b, v24.16b
-	sub	v29.16b, v27.16b, v23.16b
-	str	q28, [x2, #0]
-	str	q29, [x2, #16]
-	cmeq	v22.16b, v10.16b, v2.16b
-	sshr	v19.16b, v13.16b, #7
-	cmeq	v21.16b, v12.16b, v2.16b
-	bsl	v22.16b, v31.16b, v30.16b
-	bsl	v21.16b, v31.16b, v30.16b
-	sqadd	v20.16b, v5.16b, v28.16b
-	sshr	v24.16b, v15.16b, #7
-	eor	v27.16b, v22.16b, v25.16b
-	sshr	v23.16b, v17.16b, #7
-	eor	v28.16b, v21.16b, v26.16b
-	st1	{v20.16b}, [x16]
-	sub	v22.16b, v27.16b, v25.16b
+	cmeq	v23.16b, v6.16b, v2.16b
+	cmeq	v25.16b, v8.16b, v2.16b
+	bsl	v23.16b, v31.16b, v30.16b
+	bsl	v25.16b, v31.16b, v30.16b
+	sshr	v26.16b, v7.16b, #7
+	sshr	v27.16b, v9.16b, #7
+	eor	v28.16b, v23.16b, v24.16b
+	sshr	v29.16b, v11.16b, #7
+	sub	v23.16b, v28.16b, v24.16b
+	eor	v28.16b, v25.16b, v26.16b
+	str	q23, [x2, #0]
+	cmeq	v24.16b, v10.16b, v2.16b
+	sshr	v25.16b, v13.16b, #7
+	sub	v28.16b, v28.16b, v26.16b
+	bsl	v24.16b, v31.16b, v30.16b
+	str	q28, [x2, #16]
+	cmeq	v26.16b, v12.16b, v2.16b
+	and	v19.16b, v19.16b, v20.16b
+	bsl	v26.16b, v31.16b, v30.16b
+	sqadd	v23.16b, v5.16b, v23.16b
+	sqadd	v28.16b, v7.16b, v28.16b
+	eor	v24.16b, v24.16b, v27.16b
+	st1	{v23.16b}, [x16]
+	sub	v23.16b, v24.16b, v27.16b
 	ubfx	x16, x9, #0, #1
-	sub	v21.16b, v28.16b, v26.16b
-	str	q22, [x2, #32]
-	str	q21, [x2, #48]
+	sshr	v24.16b, v15.16b, #7
+	st1	{v28.16b}, [x17]
+	str	q23, [x2, #32]
+	ubfx	x17, x9, #1, #1
+	cmeq	v27.16b, v14.16b, v2.16b
+	sshr	v28.16b, v17.16b, #7
+	eor	v26.16b, v26.16b, v29.16b
 	madd	x10, x16, x6, x10
-	ubfx	x16, x9, #1, #1
-	cmeq	v20.16b, v14.16b, v2.16b
-	cmeq	v27.16b, v16.16b, v2.16b
-	bsl	v20.16b, v31.16b, v30.16b
-	madd	x11, x16, x6, x11
 	bsl	v27.16b, v31.16b, v30.16b
+	madd	x11, x17, x6, x11
 	ubfx	x16, x9, #2, #1
-	sqadd	v25.16b, v7.16b, v29.16b
-	sqadd	v28.16b, v9.16b, v22.16b
-	sqadd	v26.16b, v11.16b, v21.16b
+	sub	v26.16b, v26.16b, v29.16b
+	and	v29.16b, v21.16b, v20.16b
+	add	x17, x14, x7
+	str	q26, [x2, #48]
 	madd	x12, x16, x6, x12
 	ubfx	x16, x9, #3, #1
-	st1	{v25.16b}, [x17]
-	st1	{v28.16b}, [x19]
-	eor	v29.16b, v20.16b, v19.16b
-	add	x17, x14, x7
-	eor	v22.16b, v27.16b, v24.16b
-	add	x19, x15, x7
-	sub	v21.16b, v29.16b, v19.16b
+	cmeq	v21.16b, v16.16b, v2.16b
+	eor	v20.16b, v27.16b, v25.16b
+	bsl	v21.16b, v31.16b, v30.16b
 	madd	x13, x16, x6, x13
-	st1	{v26.16b}, [x20]
-	sub	v25.16b, v22.16b, v24.16b
-	str	q21, [x2, #64]
-	cmeq	v28.16b, v18.16b, v2.16b
-	ubfx	x16, x9, #4, #1
-	str	q25, [x2, #80]
-	add	x2, x2, #96
-	bsl	v28.16b, v31.16b, v30.16b
-	ubfx	x20, x9, #5, #1
-	madd	x14, x16, x6, x14
-	sqadd	v20.16b, v13.16b, v21.16b
-	sqadd	v27.16b, v15.16b, v25.16b
-	madd	x15, x20, x6, x15
-	st1	{v20.16b}, [x17]
+	sqadd	v27.16b, v9.16b, v23.16b
+	sub	v31.16b, v20.16b, v25.16b
+	eor	v30.16b, v19.16b, v22.16b
+	add	x16, x15, x7
+	eor	v23.16b, v29.16b, v22.16b
+	str	q31, [x2, #64]
+	eor	v20.16b, v21.16b, v24.16b
 	st1	{v27.16b}, [x19]
-	eor	v29.16b, v28.16b, v23.16b
-	sub	v19.16b, v29.16b, v23.16b
-	sqadd	v26.16b, v17.16b, v19.16b
-	str	q26, [x4, x7]
+	sub	v25.16b, v30.16b, v22.16b
+	ubfx	x19, x9, #4, #1
+	sub	v19.16b, v23.16b, v22.16b
+	cmeq	v29.16b, v18.16b, v2.16b
+	sub	v21.16b, v20.16b, v24.16b
+	madd	x14, x19, x6, x14
+	bsl	v29.16b, v19.16b, v25.16b
+	str	q21, [x2, #80]
+	add	x2, x2, #96
+	ubfx	x19, x9, #5, #1
+	sqadd	v27.16b, v11.16b, v26.16b
+	sqadd	v30.16b, v13.16b, v31.16b
+	sqadd	v23.16b, v15.16b, v21.16b
+	madd	x15, x19, x6, x15
+	st1	{v27.16b}, [x20]
+	st1	{v30.16b}, [x17]
+	eor	v22.16b, v29.16b, v28.16b
+	st1	{v23.16b}, [x16]
+	sub	v20.16b, v22.16b, v28.16b
+	sqadd	v24.16b, v17.16b, v20.16b
+	str	q24, [x4, x7]
 	add	x7, x7, #16
 	add	x10, x10, x7
 	add	x11, x11, x7
@@ -10003,7 +10070,7 @@ ldpc_a78_6_1:	// 59.2 cycles per chunk (model, llvm-mca cortex-a78)
 	.globl	ldpc_a78_7_1
 	.hidden	ldpc_a78_7_1
 	.type	ldpc_a78_7_1, %function
-ldpc_a78_7_1:	// 70.2 cycles per chunk (model, llvm-mca cortex-a78)
+ldpc_a78_7_1:	// 68.2 cycles per chunk (model, llvm-mca cortex-a78)
 	sub	sp, sp, #112
 	stp	d8, d9, [sp]
 	stp	d10, d11, [sp, #16]
@@ -10079,153 +10146,164 @@ ldpc_a78_7_1:	// 70.2 cycles per chunk (model, llvm-mca cortex-a78)
 	subs	x5, x5, #1
 	b.eq	2f
 1:
-	uqsub	v21.16b, v2.16b, v0.16b
+	uqsub	v21.16b, v3.16b, v0.16b
 	ldr	w9, [x1]
-	uqsub	v22.16b, v3.16b, v0.16b
-	add	x1, x1, #4
-	sshr	v23.16b, v4.16b, #7
+	uqsub	v22.16b, v2.16b, v0.16b
 	subs	x5, x5, #1
+	sshr	v23.16b, v4.16b, #7
+	add	x1, x1, #4
 	smin	v24.16b, v21.16b, v1.16b
 	sshr	v25.16b, v5.16b, #7
 	smin	v26.16b, v22.16b, v1.16b
-	ubfx	x17, x9, #0, #1
-	cmeq	v27.16b, v10.16b, v2.16b
-	ubfx	x19, x9, #1, #1
-	cmeq	v28.16b, v6.16b, v2.16b
-	ubfx	x20, x9, #3, #1
-	cmeq	v29.16b, v8.16b, v2.16b
-	ubfx	x21, x9, #2, #1
-	cmeq	v30.16b, v14.16b, v2.16b
-	eor	v31.16b, v26.16b, v23.16b
-	eor	v21.16b, v24.16b, v23.16b
-	sub	v22.16b, v21.16b, v23.16b
-	sub	v26.16b, v31.16b, v23.16b
-	sshr	v24.16b, v7.16b, #7
-	bsl	v28.16b, v26.16b, v22.16b
-	bsl	v29.16b, v26.16b, v22.16b
-	bsl	v27.16b, v26.16b, v22.16b
-	bsl	v30.16b, v26.16b, v22.16b
-	cmeq	v21.16b, v12.16b, v2.16b
-	sshr	v31.16b, v11.16b, #7
-	eor	v23.16b, v28.16b, v25.16b
-	bsl	v21.16b, v26.16b, v22.16b
-	sub	v28.16b, v23.16b, v25.16b
-	sshr	v23.16b, v9.16b, #7
-	eor	v25.16b, v29.16b, v24.16b
-	cmeq	v29.16b, v16.16b, v2.16b
+	cmeq	v27.16b, v6.16b, v2.16b
+	eor	v28.16b, v26.16b, v23.16b
+	add	x17, x11, x7
+	eor	v29.16b, v24.16b, v23.16b
+	add	x19, x10, x7
+	sub	v30.16b, v29.16b, v23.16b
+	sub	v31.16b, v28.16b, v23.16b
+	cmeq	v26.16b, v8.16b, v2.16b
+	bsl	v27.16b, v30.16b, v31.16b
+	bsl	v26.16b, v30.16b, v31.16b
+	cmeq	v24.16b, v10.16b, v2.16b
+	sshr	v29.16b, v7.16b, #7
+	eor	v28.16b, v27.16b, v25.16b
+	add	x20, x12, x7
+	sub	v27.16b, v28.16b, v25.16b
+	bsl	v24.16b, v30.16b, v31.16b
+	str	q27, [x2, #0]
+	ubfx	x21, x9, #0, #1
+	cmeq	v28.16b, v12.16b, v2.16b
+	sshr	v25.16b, v9.16b, #7
+	eor	v26.16b, v26.16b, v29.16b
+	eor	v24.16b, v24.16b, v25.16b
+	madd	x10, x21, x6, x10
+	bsl	v28.16b, v30.16b, v31.16b
+	sqadd	v27.16b, v5.16b, v27.16b
+	sub	v26.16b, v26.16b, v29.16b
+	sub	v29.16b, v24.16b, v25.16b
+	sshr	v24.16b, v11.16b, #7
+	stp	q26, q29, [x2, #16]
+	ubfx	x21, x9, #1, #1
+	cmeq	v25.16b, v14.16b, v2.16b
+	st1	{v27.16b}, [x19]
+	eor	v27.16b, v28.16b, v24.16b
+	ubfx	x19, x9, #2, #1
+	sub	v28.16b, v27.16b, v24.16b
+	madd	x11, x21, x6, x11
+	bsl	v25.16b, v30.16b, v31.16b
+	str	q28, [x2, #48]
+	ubfx	x21, x9, #3, #1
+	cmeq	v27.16b, v16.16b, v2.16b
+	sshr	v24.16b, v13.16b, #7
+	madd	x12, x19, x6, x12
+	bsl	v27.16b, v30.16b, v31.16b
+	sqadd	v26.16b, v7.16b, v26.16b
+	sqadd	v29.16b, v9.16b, v29.16b
+	sqadd	v28.16b, v11.16b, v28.16b
+	st1	{v26.16b}, [x17]
+	cmeq	v26.16b, v18.16b, v2.16b
+	st1	{v29.16b}, [x20]
+	sshr	v29.16b, v15.16b, #7
+	bsl	v26.16b, v30.16b, v31.16b
+	sshr	v30.16b, v17.16b, #7
+	sshr	v31.16b, v19.16b, #7
+	eor	v25.16b, v25.16b, v24.16b
+	add	x19, x13, x7
 	sub	v25.16b, v25.16b, v24.16b
-	eor	v24.16b, v27.16b, v23.16b
-	sqadd	v27.16b, v7.16b, v25.16b
-	stp	q28, q25, [x2]
-	sshr	v25.16b, v13.16b, #7
-	sqadd	v28.16b, v5.16b, v28.16b
-	sub	v24.16b, v24.16b, v23.16b
-	str	q27, [x11, x7]
-	eor	v23.16b, v21.16b, v31.16b
-	madd	x11, x19, x6, x11
-	sqadd	v27.16b, v9.16b, v24.16b
-	str	q28, [x10, x7]
-	sub	v21.16b, v23.16b, v31.16b
-	madd	x10, x17, x6, x10
-	bsl	v29.16b, v26.16b, v22.16b
-	str	q24, [x2, #32]
-	sqadd	v28.16b, v11.16b, v21.16b
-	str	q27, [x12, x7]
-	cmeq	v23.16b, v18.16b, v2.16b
-	ubfx	x19, x9, #4, #1
-	sshr	v31.16b, v15.16b, #7
-	madd	x12, x21, x6, x12
-	bsl	v23.16b, v26.16b, v22.16b
-	str	q28, [x13, x7]
-	madd	x13, x20, x6, x13
-	str	q21, [x2, #48]
-	ubfx	x17, x9, #5, #1
-	ubfx	x21, x9, #6, #1
-	sshr	v24.16b, v17.16b, #7
-	sshr	v27.16b, v19.16b, #7
-	eor	v28.16b, v30.16b, v25.16b
-	sub	v21.16b, v28.16b, v25.16b
-	eor	v30.16b, v29.16b, v31.16b
-	sqadd	v28.16b, v13.16b, v21.16b
-	str	q21, [x2, #64]
-	sub	v25.16b, v30.16b, v31.16b
-	eor	v29.16b, v23.16b, v24.16b
-	sqadd	v21.16b, v15.16b, v25.16b
-	str	q28, [x14, x7]
-	sub	v30.16b, v29.16b, v24.16b
-	ldr	q31, [x10, x8]
-	madd	x14, x19, x6, x14
-	ldr	q23, [x2, #112]
-	str	q21, [x15, x7]
-	ldr	q28, [x11, x8]
-	madd	x15, x17, x6, x15
-	sqadd	v29.16b, v17.16b, v30.16b
-	stp	q25, q30, [x2, #80]
+	madd	x13, x21, x6, x13
+	st1	{v28.16b}, [x19]
+	ubfx	x17, x9, #4, #1
 	cmeq	v24.16b, v20.16b, v2.16b
-	sqsub	v5.16b, v31.16b, v23.16b
-	ldr	q25, [x12, x8]
-	str	q29, [x16, x7]
-	ldr	q21, [x2, #128]
-	bsl	v24.16b, v26.16b, v22.16b
-	ldr	q30, [x13, x8]
-	ldr	q31, [x2, #144]
-	madd	x16, x21, x6, x16
-	sqsub	v7.16b, v28.16b, v21.16b
+	eor	v28.16b, v27.16b, v29.16b
+	add	x20, x14, x7
+	sub	v27.16b, v28.16b, v29.16b
+	madd	x14, x17, x6, x14
+	sqadd	v28.16b, v13.16b, v25.16b
+	stp	q25, q27, [x2, #64]
+	ubfx	x21, x9, #5, #1
+	sqadd	v29.16b, v15.16b, v27.16b
+	st1	{v28.16b}, [x20]
+	eor	v25.16b, v26.16b, v30.16b
+	add	x19, x15, x7
+	sub	v27.16b, v25.16b, v30.16b
+	madd	x15, x21, x6, x15
+	st1	{v29.16b}, [x19]
+	str	q27, [x2, #96]
+	ubfx	x17, x9, #6, #1
+	sqadd	v28.16b, v17.16b, v27.16b
+	eor	v26.16b, v21.16b, v23.16b
+	add	x20, x16, x7
+	eor	v25.16b, v22.16b, v23.16b
+	madd	x16, x17, x6, x16
+	st1	{v28.16b}, [x20]
+	sub	v30.16b, v25.16b, v23.16b
+	sub	v29.16b, v26.16b, v23.16b
+	ldr	q27, [x10, x8]
+	bsl	v24.16b, v29.16b, v30.16b
+	ldr	q21, [x11, x8]
+	ldr	q22, [x2, #112]
+	sqsub	v5.16b, v27.16b, v22.16b
+	ldr	q28, [x2, #128]
+	ldr	q25, [x2, #144]
+	sqsub	v7.16b, v21.16b, v28.16b
+	ldr	q26, [x12, x8]
 	ldr	q23, [x2, #160]
 	sqabs	v6.16b, v5.16b
-	ldr	q29, [x14, x8]
-	sqsub	v9.16b, v25.16b, v31.16b
-	ldr	q26, [x2, #176]
-	sqsub	v11.16b, v30.16b, v23.16b
-	ldr	q22, [x15, x8]
 	sqabs	v8.16b, v7.16b
-	ldr	q28, [x16, x8]
-	sqsub	v13.16b, v29.16b, v26.16b
-	ldr	q21, [x2, #192]
+	sqsub	v9.16b, v26.16b, v25.16b
+	ldr	q29, [x13, x8]
+	ldr	q30, [x14, x8]
 	sqabs	v10.16b, v9.16b
-	ldr	q25, [x2, #208]
-	add	x2, x2, #112
-	smin	v31.16b, v6.16b, v8.16b
-	eor	v30.16b, v24.16b, v27.16b
-	sub	v23.16b, v30.16b, v27.16b
+	sqsub	v11.16b, v29.16b, v23.16b
+	ldr	q27, [x2, #176]
+	ldr	q22, [x15, x8]
+	sqsub	v13.16b, v30.16b, v27.16b
+	ldr	q21, [x2, #192]
+	ldr	q28, [x16, x8]
 	sqabs	v12.16b, v11.16b
-	sqadd	v29.16b, v19.16b, v23.16b
-	ldr	q19, [x3, x8]
 	sqsub	v15.16b, v22.16b, v21.16b
-	add	x8, x8, #16
-	smin	v26.16b, v31.16b, v10.16b
-	smax	v24.16b, v6.16b, v8.16b
-	str	q29, [x4, x7]
+	ldr	q26, [x2, #208]
+	smin	v25.16b, v6.16b, v8.16b
+	add	x2, x2, #112
 	sqabs	v14.16b, v13.16b
-	sqsub	v17.16b, v28.16b, v25.16b
-	add	x7, x7, #16
-	smin	v30.16b, v26.16b, v12.16b
-	smax	v27.16b, v26.16b, v12.16b
-	smax	v23.16b, v31.16b, v10.16b
+	sqsub	v17.16b, v28.16b, v26.16b
+	smin	v29.16b, v25.16b, v10.16b
+	eor	v23.16b, v24.16b, v31.16b
+	sub	v30.16b, v23.16b, v31.16b
+	smax	v27.16b, v6.16b, v8.16b
+	sqadd	v22.16b, v19.16b, v30.16b
+	ldr	q19, [x3, x8]
 	sqabs	v16.16b, v15.16b
 	sqabs	v18.16b, v17.16b
+	add	x8, x8, #16
+	str	q22, [x4, x7]
+	smax	v21.16b, v25.16b, v10.16b
+	add	x7, x7, #16
+	smin	v28.16b, v29.16b, v12.16b
+	smin	v26.16b, v27.16b, v21.16b
+	smax	v24.16b, v29.16b, v12.16b
+	smin	v23.16b, v28.16b, v14.16b
+	smin	v31.16b, v26.16b, v24.16b
+	smax	v30.16b, v28.16b, v14.16b
+	smin	v22.16b, v23.16b, v16.16b
+	smax	v25.16b, v23.16b, v16.16b
 	sqabs	v20.16b, v19.16b
-	smin	v22.16b, v24.16b, v23.16b
-	smax	v21.16b, v30.16b, v14.16b
-	smin	v29.16b, v30.16b, v14.16b
-	smin	v28.16b, v22.16b, v27.16b
-	smin	v25.16b, v29.16b, v16.16b
-	smax	v26.16b, v29.16b, v16.16b
-	smin	v31.16b, v28.16b, v21.16b
-	smax	v24.16b, v25.16b, v18.16b
-	smin	v23.16b, v25.16b, v18.16b
-	smin	v30.16b, v31.16b, v26.16b
-	smax	v22.16b, v23.16b, v20.16b
-	eor	v27.16b, v5.16b, v7.16b
-	smin	v29.16b, v30.16b, v24.16b
-	smin	v2.16b, v23.16b, v20.16b
-	eor	v28.16b, v27.16b, v9.16b
-	smin	v3.16b, v29.16b, v22.16b
-	eor	v21.16b, v28.16b, v11.16b
-	eor	v25.16b, v21.16b, v13.16b
-	eor	v31.16b, v25.16b, v15.16b
-	eor	v26.16b, v31.16b, v17.16b
-	eor	v4.16b, v26.16b, v19.16b
+	smin	v27.16b, v31.16b, v30.16b
+	smax	v21.16b, v22.16b, v18.16b
+	smin	v29.16b, v27.16b, v25.16b
+	eor	v26.16b, v5.16b, v7.16b
+	smin	v24.16b, v22.16b, v18.16b
+	eor	v28.16b, v26.16b, v9.16b
+	smax	v23.16b, v24.16b, v20.16b
+	smin	v31.16b, v29.16b, v21.16b
+	eor	v30.16b, v28.16b, v11.16b
+	smin	v3.16b, v31.16b, v23.16b
+	smin	v2.16b, v24.16b, v20.16b
+	eor	v27.16b, v30.16b, v13.16b
+	eor	v25.16b, v27.16b, v15.16b
+	eor	v22.16b, v25.16b, v17.16b
+	eor	v4.16b, v22.16b, v19.16b
 	b.ne	1b
 2:
 	uqsub	v21.16b, v2.16b, v0.16b
@@ -10237,90 +10315,103 @@ ldpc_a78_7_1:	// 70.2 cycles per chunk (model, llvm-mca cortex-a78)
 	smin	v25.16b, v21.16b, v1.16b
 	sshr	v26.16b, v5.16b, #7
 	smin	v27.16b, v23.16b, v1.16b
-	ubfx	x17, x9, #0, #1
+	and	v28.16b, v25.16b, v22.16b
+	add	x17, x10, x7
+	and	v29.16b, v27.16b, v22.16b
+	add	x19, x11, x7
+	eor	v30.16b, v28.16b, v24.16b
+	add	x20, x12, x7
+	eor	v31.16b, v29.16b, v24.16b
+	add	x21, x13, x7
+	sub	v25.16b, v30.16b, v24.16b
+	sub	v27.16b, v31.16b, v24.16b
 	cmeq	v28.16b, v6.16b, v2.16b
-	ubfx	x19, x9, #1, #1
 	cmeq	v29.16b, v8.16b, v2.16b
-	ubfx	x20, x9, #2, #1
+	bsl	v28.16b, v27.16b, v25.16b
+	bsl	v29.16b, v27.16b, v25.16b
 	sshr	v30.16b, v7.16b, #7
-	ubfx	x21, x9, #3, #1
-	cmeq	v31.16b, v10.16b, v2.16b
-	sshr	v21.16b, v9.16b, #7
-	and	v23.16b, v25.16b, v22.16b
-	and	v25.16b, v27.16b, v22.16b
-	eor	v27.16b, v23.16b, v24.16b
-	eor	v22.16b, v25.16b, v24.16b
-	sub	v23.16b, v27.16b, v24.16b
-	sub	v25.16b, v22.16b, v24.16b
-	sshr	v27.16b, v11.16b, #7
-	bsl	v28.16b, v25.16b, v23.16b
-	bsl	v29.16b, v25.16b, v23.16b
-	bsl	v31.16b, v25.16b, v23.16b
-	sshr	v22.16b, v13.16b, #7
-	sshr	v24.16b, v15.16b, #7
+	sshr	v31.16b, v9.16b, #7
 	eor	v28.16b, v28.16b, v26.16b
 	sub	v28.16b, v28.16b, v26.16b
 	eor	v26.16b, v29.16b, v30.16b
 	sub	v29.16b, v26.16b, v30.16b
 	str	q28, [x2, #0]
-	cmeq	v26.16b, v12.16b, v2.16b
+	and	v26.16b, v21.16b, v22.16b
+	and	v30.16b, v23.16b, v22.16b
 	str	q29, [x2, #16]
+	eor	v21.16b, v26.16b, v24.16b
+	eor	v23.16b, v30.16b, v24.16b
+	cmeq	v22.16b, v10.16b, v2.16b
+	cmeq	v26.16b, v12.16b, v2.16b
 	cmeq	v30.16b, v14.16b, v2.16b
-	bsl	v26.16b, v25.16b, v23.16b
-	bsl	v30.16b, v25.16b, v23.16b
+	sub	v21.16b, v21.16b, v24.16b
+	sub	v23.16b, v23.16b, v24.16b
+	cmeq	v24.16b, v16.16b, v2.16b
+	bsl	v22.16b, v27.16b, v25.16b
+	bsl	v26.16b, v27.16b, v25.16b
+	bsl	v30.16b, v27.16b, v25.16b
+	bsl	v24.16b, v27.16b, v25.16b
 	sqadd	v28.16b, v5.16b, v28.16b
 	sqadd	v29.16b, v7.16b, v29.16b
-	eor	v31.16b, v31.16b, v21.16b
-	str	q28, [x10, x7]
-	eor	v28.16b, v26.16b, v27.16b
-	str	q29, [x11, x7]
-	sub	v26.16b, v31.16b, v21.16b
+	eor	v22.16b, v22.16b, v31.16b
+	st1	{v28.16b}, [x17]
+	cmeq	v28.16b, v18.16b, v2.16b
+	ubfx	x17, x9, #0, #1
+	sub	v22.16b, v22.16b, v31.16b
+	st1	{v29.16b}, [x19]
+	cmeq	v31.16b, v20.16b, v2.16b
+	ubfx	x19, x9, #1, #1
+	bsl	v28.16b, v27.16b, v25.16b
+	str	q22, [x2, #32]
+	bsl	v31.16b, v23.16b, v21.16b
 	madd	x10, x17, x6, x10
-	ubfx	x17, x9, #4, #1
+	ubfx	x17, x9, #2, #1
 	madd	x11, x19, x6, x11
-	str	q26, [x2, #32]
-	ubfx	x19, x9, #5, #1
-	sub	v29.16b, v28.16b, v27.16b
-	sshr	v31.16b, v17.16b, #7
-	eor	v21.16b, v30.16b, v22.16b
-	sub	v28.16b, v21.16b, v22.16b
+	sqadd	v29.16b, v9.16b, v22.16b
+	sshr	v27.16b, v11.16b, #7
+	sshr	v25.16b, v13.16b, #7
+	sshr	v23.16b, v15.16b, #7
+	sshr	v21.16b, v17.16b, #7
+	sshr	v22.16b, v19.16b, #7
+	eor	v26.16b, v26.16b, v27.16b
+	add	x19, x14, x7
+	eor	v30.16b, v30.16b, v25.16b
+	madd	x12, x17, x6, x12
+	st1	{v29.16b}, [x20]
+	sub	v29.16b, v26.16b, v27.16b
+	eor	v26.16b, v24.16b, v23.16b
+	add	x17, x15, x7
+	eor	v27.16b, v28.16b, v21.16b
 	str	q29, [x2, #48]
-	cmeq	v27.16b, v16.16b, v2.16b
-	str	q28, [x2, #64]
-	cmeq	v30.16b, v18.16b, v2.16b
-	sshr	v21.16b, v19.16b, #7
-	cmeq	v22.16b, v20.16b, v2.16b
-	bsl	v27.16b, v25.16b, v23.16b
-	bsl	v30.16b, v25.16b, v23.16b
-	bsl	v22.16b, v25.16b, v23.16b
-	sqadd	v25.16b, v9.16b, v26.16b
+	sub	v24.16b, v30.16b, v25.16b
+	ubfx	x20, x9, #3, #1
+	sub	v28.16b, v26.16b, v23.16b
+	sub	v30.16b, v27.16b, v21.16b
+	str	q24, [x2, #64]
+	eor	v25.16b, v31.16b, v22.16b
+	str	q28, [x2, #80]
+	sub	v26.16b, v25.16b, v22.16b
+	str	q30, [x2, #96]
 	sqadd	v23.16b, v11.16b, v29.16b
-	sqadd	v26.16b, v13.16b, v28.16b
-	str	q25, [x12, x7]
-	madd	x12, x20, x6, x12
-	ubfx	x20, x9, #6, #1
-	str	q23, [x13, x7]
-	str	q26, [x14, x7]
-	madd	x13, x21, x6, x13
-	madd	x14, x17, x6, x14
-	eor	v29.16b, v27.16b, v24.16b
-	eor	v28.16b, v30.16b, v31.16b
-	sub	v25.16b, v29.16b, v24.16b
-	sub	v23.16b, v28.16b, v31.16b
-	eor	v26.16b, v22.16b, v21.16b
-	str	q25, [x2, #80]
-	sub	v27.16b, v26.16b, v21.16b
-	str	q23, [x2, #96]
-	sqadd	v30.16b, v15.16b, v25.16b
+	madd	x13, x20, x6, x13
+	sqadd	v27.16b, v19.16b, v26.16b
+	ubfx	x20, x9, #4, #1
+	sqadd	v21.16b, v13.16b, v24.16b
 	add	x2, x2, #112
-	sqadd	v29.16b, v17.16b, v23.16b
-	sqadd	v24.16b, v19.16b, v27.16b
-	str	q30, [x15, x7]
-	madd	x15, x19, x6, x15
-	str	q29, [x16, x7]
+	sqadd	v31.16b, v15.16b, v28.16b
+	st1	{v23.16b}, [x21]
+	ubfx	x21, x9, #5, #1
+	str	q27, [x4, x7]
+	sqadd	v25.16b, v17.16b, v30.16b
+	madd	x14, x20, x6, x14
+	ubfx	x20, x9, #6, #1
+	st1	{v21.16b}, [x19]
+	madd	x15, x21, x6, x15
+	st1	{v31.16b}, [x17]
+	add	x19, x16, x7
 	madd	x16, x20, x6, x16
-	str	q24, [x4, x7]
 	add	x7, x7, #16
+	st1	{v25.16b}, [x19]
 	add	x10, x10, x7
 	add	x11, x11, x7
 	add	x12, x12, x7
@@ -10439,162 +10530,173 @@ ldpc_a78_8_1:	// 78.2 cycles per chunk (model, llvm-mca cortex-a78)
 	smin	v26.16b, v23.16b, v1.16b
 	sshr	v27.16b, v5.16b, #7
 	smin	v28.16b, v24.16b, v1.16b
-	ubfx	x19, x9, #0, #1
-	cmeq	v29.16b, v6.16b, v2.16b
-	ubfx	x20, x9, #1, #1
-	cmeq	v30.16b, v8.16b, v2.16b
-	ubfx	x21, x9, #2, #1
-	cmeq	v31.16b, v10.16b, v2.16b
-	ubfx	x22, x9, #3, #1
-	sshr	v23.16b, v7.16b, #7
-	eor	v24.16b, v26.16b, v25.16b
-	sshr	v26.16b, v9.16b, #7
-	eor	v28.16b, v28.16b, v25.16b
-	sub	v24.16b, v24.16b, v25.16b
-	sub	v28.16b, v28.16b, v25.16b
-	cmeq	v25.16b, v12.16b, v2.16b
-	bsl	v29.16b, v28.16b, v24.16b
-	bsl	v30.16b, v28.16b, v24.16b
-	bsl	v31.16b, v28.16b, v24.16b
-	bsl	v25.16b, v28.16b, v24.16b
+	eor	v29.16b, v26.16b, v25.16b
+	add	x19, x10, x7
+	eor	v30.16b, v28.16b, v25.16b
+	add	x20, x11, x7
+	sub	v31.16b, v29.16b, v25.16b
+	sub	v26.16b, v30.16b, v25.16b
+	cmeq	v28.16b, v6.16b, v2.16b
+	cmeq	v29.16b, v8.16b, v2.16b
+	bsl	v28.16b, v26.16b, v31.16b
+	bsl	v29.16b, v26.16b, v31.16b
+	cmeq	v30.16b, v10.16b, v2.16b
+	eor	v28.16b, v28.16b, v27.16b
+	add	x21, x12, x7
+	bsl	v30.16b, v26.16b, v31.16b
+	sub	v28.16b, v28.16b, v27.16b
+	sshr	v27.16b, v7.16b, #7
+	add	x22, x13, x7
 	eor	v29.16b, v29.16b, v27.16b
 	sub	v29.16b, v29.16b, v27.16b
-	eor	v27.16b, v30.16b, v23.16b
-	sub	v30.16b, v27.16b, v23.16b
-	sshr	v27.16b, v11.16b, #7
-	eor	v23.16b, v31.16b, v26.16b
-	cmeq	v31.16b, v14.16b, v2.16b
-	stp	q29, q30, [x2]
-	sub	v23.16b, v23.16b, v26.16b
-	eor	v26.16b, v25.16b, v27.16b
-	bsl	v31.16b, v28.16b, v24.16b
-	str	q23, [x2, #32]
-	sqadd	v25.16b, v5.16b, v29.16b
-	cmeq	v29.16b, v16.16b, v2.16b
-	sqadd	v30.16b, v7.16b, v30.16b
-	sub	v26.16b, v26.16b, v27.16b
-	str	q25, [x10, x7]
-	sshr	v27.16b, v13.16b, #7
+	cmeq	v27.16b, v12.16b, v2.16b
+	stp	q28, q29, [x2]
+	bsl	v27.16b, v26.16b, v31.16b
+	sqadd	v28.16b, v5.16b, v28.16b
+	sqadd	v29.16b, v7.16b, v29.16b
+	eor	v23.16b, v23.16b, v25.16b
+	st1	{v28.16b}, [x19]
+	sshr	v28.16b, v9.16b, #7
+	ubfx	x19, x9, #0, #1
+	sub	v23.16b, v23.16b, v25.16b
+	st1	{v29.16b}, [x20]
+	eor	v29.16b, v30.16b, v28.16b
+	ubfx	x20, x9, #1, #1
+	sshr	v30.16b, v11.16b, #7
 	madd	x10, x19, x6, x10
-	bsl	v29.16b, v28.16b, v24.16b
-	str	q26, [x2, #48]
-	sqadd	v25.16b, v9.16b, v23.16b
-	str	q30, [x11, x7]
-	cmeq	v23.16b, v18.16b, v2.16b
+	sub	v29.16b, v29.16b, v28.16b
+	sshr	v28.16b, v13.16b, #7
+	eor	v27.16b, v27.16b, v30.16b
 	madd	x11, x20, x6, x11
-	sqadd	v30.16b, v11.16b, v26.16b
-	ubfx	x19, x9, #4, #1
-	sshr	v26.16b, v15.16b, #7
-	str	q25, [x12, x7]
-	eor	v25.16b, v31.16b, v27.16b
-	sshr	v31.16b, v17.16b, #7
-	bsl	v23.16b, v28.16b, v24.16b
-	madd	x12, x21, x6, x12
-	str	q30, [x13, x7]
-	madd	x13, x22, x6, x13
-	ubfx	x20, x9, #5, #1
-	ubfx	x21, x9, #6, #1
+	ubfx	x19, x9, #2, #1
+	sub	v27.16b, v27.16b, v30.16b
+	sshr	v30.16b, v15.16b, #7
+	add	x20, x14, x7
+	stp	q29, q27, [x2, #32]
+	madd	x12, x19, x6, x12
+	ubfx	x19, x9, #3, #1
+	sqadd	v29.16b, v9.16b, v29.16b
+	sqadd	v27.16b, v11.16b, v27.16b
+	madd	x13, x19, x6, x13
+	st1	{v29.16b}, [x21]
+	cmeq	v29.16b, v14.16b, v2.16b
+	st1	{v27.16b}, [x22]
+	cmeq	v27.16b, v16.16b, v2.16b
+	bsl	v29.16b, v26.16b, v31.16b
+	bsl	v27.16b, v26.16b, v31.16b
+	eor	v29.16b, v29.16b, v28.16b
+	add	x19, x15, x7
+	sub	v29.16b, v29.16b, v28.16b
+	cmeq	v28.16b, v18.16b, v2.16b
+	eor	v27.16b, v27.16b, v30.16b
+	str	q29, [x2, #64]
+	bsl	v28.16b, v26.16b, v31.16b
+	ubfx	x21, x9, #4, #1
+	sub	v27.16b, v27.16b, v30.16b
+	sshr	v30.16b, v17.16b, #7
+	eor	v24.16b, v24.16b, v25.16b
+	add	x22, x16, x7
+	eor	v28.16b, v28.16b, v30.16b
+	sub	v28.16b, v28.16b, v30.16b
+	madd	x14, x21, x6, x14
+	ubfx	x21, x9, #5, #1
 	cmeq	v30.16b, v20.16b, v2.16b
-	ubfx	x22, x9, #7, #1
-	sub	v25.16b, v25.16b, v27.16b
-	eor	v27.16b, v29.16b, v26.16b
-	bsl	v30.16b, v28.16b, v24.16b
-	str	q25, [x2, #64]
-	sqadd	v29.16b, v13.16b, v25.16b
-	sub	v25.16b, v27.16b, v26.16b
-	eor	v27.16b, v23.16b, v31.16b
-	sshr	v26.16b, v19.16b, #7
-	str	q29, [x14, x7]
-	sqadd	v23.16b, v15.16b, v25.16b
-	madd	x14, x19, x6, x14
-	str	q25, [x2, #80]
-	sub	v29.16b, v27.16b, v31.16b
-	sshr	v25.16b, v21.16b, #7
-	eor	v27.16b, v30.16b, v26.16b
-	str	q23, [x15, x7]
-	sqadd	v31.16b, v17.16b, v29.16b
-	madd	x15, x20, x6, x15
-	sub	v30.16b, v27.16b, v26.16b
-	str	q31, [x16, x7]
+	stp	q27, q28, [x2, #80]
+	sub	v24.16b, v24.16b, v25.16b
+	bsl	v30.16b, v26.16b, v31.16b
+	madd	x15, x21, x6, x15
+	ubfx	x21, x9, #6, #1
+	sshr	v25.16b, v19.16b, #7
+	sshr	v26.16b, v21.16b, #7
+	cmeq	v31.16b, v22.16b, v2.16b
+	eor	v30.16b, v30.16b, v25.16b
 	madd	x16, x21, x6, x16
-	sqadd	v23.16b, v19.16b, v30.16b
-	stp	q29, q30, [x2, #96]
-	cmeq	v29.16b, v22.16b, v2.16b
-	str	q23, [x17, x7]
-	madd	x17, x22, x6, x17
-	bsl	v29.16b, v28.16b, v24.16b
-	ldr	q27, [x10, x8]
-	eor	v26.16b, v29.16b, v25.16b
-	sub	v31.16b, v26.16b, v25.16b
-	ldr	q30, [x11, x8]
-	sqadd	v23.16b, v21.16b, v31.16b
-	ldr	q21, [x3, x8]
-	str	q23, [x4, x7]
+	sqadd	v29.16b, v13.16b, v29.16b
+	sub	v30.16b, v30.16b, v25.16b
+	add	x21, x17, x7
+	str	q30, [x2, #112]
+	bsl	v31.16b, v24.16b, v23.16b
+	st1	{v29.16b}, [x20]
+	ldr	q25, [x10, x8]
+	ubfx	x20, x9, #7, #1
+	sqadd	v24.16b, v15.16b, v27.16b
+	sqadd	v23.16b, v17.16b, v28.16b
+	madd	x17, x20, x6, x17
+	sqadd	v29.16b, v19.16b, v30.16b
+	st1	{v24.16b}, [x19]
+	ldr	q27, [x11, x8]
+	st1	{v23.16b}, [x22]
 	ldr	q28, [x2, #128]
-	sqabs	v22.16b, v21.16b
-	add	x7, x7, #16
-	ldr	q24, [x2, #144]
-	ldr	q29, [x12, x8]
-	ldr	q26, [x2, #160]
-	sqsub	v5.16b, v27.16b, v28.16b
-	ldr	q25, [x13, x8]
-	sqsub	v7.16b, v30.16b, v24.16b
-	ldr	q31, [x2, #176]
-	sqsub	v9.16b, v29.16b, v26.16b
-	ldr	q23, [x14, x8]
+	st1	{v29.16b}, [x21]
+	ldr	q30, [x2, #144]
+	sqsub	v5.16b, v25.16b, v28.16b
+	ldr	q24, [x12, x8]
+	ldr	q23, [x2, #160]
+	sqsub	v7.16b, v27.16b, v30.16b
+	ldr	q29, [x13, x8]
+	ldr	q25, [x2, #176]
+	sqsub	v9.16b, v24.16b, v23.16b
+	ldr	q28, [x14, x8]
 	sqabs	v6.16b, v5.16b
 	ldr	q27, [x15, x8]
 	sqabs	v8.16b, v7.16b
-	ldr	q28, [x16, x8]
+	sqsub	v11.16b, v29.16b, v25.16b
 	ldr	q30, [x2, #192]
-	sqsub	v11.16b, v25.16b, v31.16b
-	ldr	q24, [x2, #208]
 	sqabs	v10.16b, v9.16b
-	ldr	q29, [x17, x8]
-	sqsub	v13.16b, v23.16b, v30.16b
-	ldr	q26, [x2, #224]
-	smin	v25.16b, v6.16b, v8.16b
-	ldr	q31, [x2, #240]
+	ldr	q24, [x16, x8]
+	sqsub	v13.16b, v28.16b, v30.16b
+	ldr	q23, [x2, #208]
+	smin	v29.16b, v6.16b, v8.16b
+	eor	v25.16b, v31.16b, v26.16b
 	sqabs	v12.16b, v11.16b
-	sqsub	v15.16b, v27.16b, v24.16b
-	add	x8, x8, #16
-	smax	v23.16b, v6.16b, v8.16b
-	add	x2, x2, #128
-	smax	v30.16b, v25.16b, v10.16b
-	smin	v27.16b, v25.16b, v10.16b
+	sqsub	v15.16b, v27.16b, v23.16b
+	ldr	q28, [x2, #224]
+	sub	v30.16b, v25.16b, v26.16b
+	ldr	q31, [x17, x8]
 	sqabs	v14.16b, v13.16b
-	sqsub	v17.16b, v28.16b, v26.16b
-	smin	v24.16b, v23.16b, v30.16b
-	smax	v25.16b, v27.16b, v12.16b
-	smin	v28.16b, v27.16b, v12.16b
+	ldr	q27, [x2, #240]
+	add	x2, x2, #128
+	sqadd	v23.16b, v21.16b, v30.16b
+	ldr	q21, [x3, x8]
+	sqsub	v17.16b, v24.16b, v28.16b
+	add	x8, x8, #16
+	smax	v25.16b, v6.16b, v8.16b
+	smax	v26.16b, v29.16b, v10.16b
+	str	q23, [x4, x7]
+	smin	v30.16b, v29.16b, v10.16b
+	add	x7, x7, #16
+	smin	v24.16b, v25.16b, v26.16b
+	smax	v28.16b, v30.16b, v12.16b
+	smin	v23.16b, v30.16b, v12.16b
 	sqabs	v16.16b, v15.16b
-	sqsub	v19.16b, v29.16b, v31.16b
-	smin	v26.16b, v24.16b, v25.16b
-	smax	v23.16b, v28.16b, v14.16b
-	smin	v30.16b, v28.16b, v14.16b
+	sqsub	v19.16b, v31.16b, v27.16b
+	smin	v29.16b, v24.16b, v28.16b
+	smax	v25.16b, v23.16b, v14.16b
+	smin	v26.16b, v23.16b, v14.16b
 	sqabs	v18.16b, v17.16b
 	sqabs	v20.16b, v19.16b
-	smin	v27.16b, v26.16b, v23.16b
-	smax	v29.16b, v30.16b, v16.16b
-	smin	v31.16b, v30.16b, v16.16b
-	smin	v24.16b, v27.16b, v29.16b
-	smax	v25.16b, v31.16b, v18.16b
-	smin	v28.16b, v31.16b, v18.16b
-	smin	v26.16b, v24.16b, v25.16b
-	smax	v23.16b, v28.16b, v20.16b
-	smin	v30.16b, v28.16b, v20.16b
-	eor	v27.16b, v5.16b, v7.16b
-	eor	v29.16b, v27.16b, v9.16b
-	smin	v31.16b, v26.16b, v23.16b
-	smax	v24.16b, v30.16b, v22.16b
-	eor	v25.16b, v29.16b, v11.16b
-	eor	v28.16b, v25.16b, v13.16b
-	smin	v3.16b, v31.16b, v24.16b
+	sqabs	v22.16b, v21.16b
+	smin	v30.16b, v29.16b, v25.16b
+	smax	v31.16b, v26.16b, v16.16b
+	smin	v27.16b, v26.16b, v16.16b
+	smin	v24.16b, v30.16b, v31.16b
+	smax	v28.16b, v27.16b, v18.16b
+	smin	v23.16b, v27.16b, v18.16b
+	eor	v29.16b, v5.16b, v7.16b
+	smin	v25.16b, v24.16b, v28.16b
+	smax	v26.16b, v23.16b, v20.16b
+	smin	v30.16b, v23.16b, v20.16b
+	eor	v31.16b, v29.16b, v9.16b
+	eor	v27.16b, v31.16b, v11.16b
+	smin	v24.16b, v25.16b, v26.16b
+	smax	v28.16b, v30.16b, v22.16b
+	eor	v23.16b, v27.16b, v13.16b
+	eor	v29.16b, v23.16b, v15.16b
+	smin	v3.16b, v24.16b, v28.16b
 	smin	v2.16b, v30.16b, v22.16b
-	eor	v27.16b, v28.16b, v15.16b
-	eor	v26.16b, v27.16b, v17.16b
-	eor	v23.16b, v26.16b, v19.16b
-	eor	v4.16b, v23.16b, v21.16b
+	eor	v31.16b, v29.16b, v17.16b
+	eor	v25.16b, v31.16b, v19.16b
+	eor	v4.16b, v25.16b, v21.16b
 	b.ne	1b
 2:
 	uqsub	v23.16b, v2.16b, v0.16b
@@ -10606,100 +10708,114 @@ ldpc_a78_8_1:	// 78.2 cycles per chunk (model, llvm-mca cortex-a78)
 	smin	v27.16b, v23.16b, v1.16b
 	sshr	v28.16b, v5.16b, #7
 	smin	v29.16b, v25.16b, v1.16b
+	and	v30.16b, v27.16b, v24.16b
+	add	x19, x10, x7
+	and	v31.16b, v29.16b, v24.16b
+	add	x20, x11, x7
+	eor	v27.16b, v30.16b, v26.16b
+	add	x21, x12, x7
+	eor	v29.16b, v31.16b, v26.16b
+	add	x22, x13, x7
+	sub	v30.16b, v27.16b, v26.16b
+	sub	v31.16b, v29.16b, v26.16b
+	cmeq	v27.16b, v6.16b, v2.16b
+	cmeq	v29.16b, v8.16b, v2.16b
+	bsl	v27.16b, v31.16b, v30.16b
+	bsl	v29.16b, v31.16b, v30.16b
+	eor	v27.16b, v27.16b, v28.16b
+	sub	v27.16b, v27.16b, v28.16b
+	cmeq	v28.16b, v10.16b, v2.16b
+	str	q27, [x2, #0]
+	bsl	v28.16b, v31.16b, v30.16b
+	sqadd	v27.16b, v5.16b, v27.16b
+	and	v23.16b, v23.16b, v24.16b
+	and	v25.16b, v25.16b, v24.16b
+	st1	{v27.16b}, [x19]
+	cmeq	v24.16b, v12.16b, v2.16b
 	ubfx	x19, x9, #0, #1
-	cmeq	v30.16b, v6.16b, v2.16b
-	ubfx	x20, x9, #1, #1
-	cmeq	v31.16b, v8.16b, v2.16b
-	ubfx	x21, x9, #2, #1
-	cmeq	v23.16b, v10.16b, v2.16b
-	ubfx	x22, x9, #3, #1
-	cmeq	v25.16b, v12.16b, v2.16b
-	and	v27.16b, v27.16b, v24.16b
-	and	v29.16b, v29.16b, v24.16b
-	eor	v24.16b, v27.16b, v26.16b
-	eor	v27.16b, v29.16b, v26.16b
-	sub	v29.16b, v24.16b, v26.16b
-	sub	v24.16b, v27.16b, v26.16b
-	sshr	v27.16b, v7.16b, #7
-	bsl	v30.16b, v24.16b, v29.16b
-	bsl	v31.16b, v24.16b, v29.16b
-	bsl	v23.16b, v24.16b, v29.16b
-	bsl	v25.16b, v24.16b, v29.16b
-	sshr	v26.16b, v9.16b, #7
-	eor	v30.16b, v30.16b, v28.16b
-	sub	v30.16b, v30.16b, v28.16b
-	sshr	v28.16b, v11.16b, #7
-	str	q30, [x2, #0]
-	eor	v31.16b, v31.16b, v27.16b
-	eor	v23.16b, v23.16b, v26.16b
-	eor	v25.16b, v25.16b, v28.16b
-	sub	v31.16b, v31.16b, v27.16b
 	cmeq	v27.16b, v14.16b, v2.16b
+	bsl	v24.16b, v31.16b, v30.16b
+	bsl	v27.16b, v31.16b, v30.16b
+	madd	x10, x19, x6, x10
+	eor	v23.16b, v23.16b, v26.16b
+	add	x19, x14, x7
+	eor	v25.16b, v25.16b, v26.16b
 	sub	v23.16b, v23.16b, v26.16b
-	str	q31, [x2, #16]
-	bsl	v27.16b, v24.16b, v29.16b
-	str	q23, [x2, #32]
+	sub	v25.16b, v25.16b, v26.16b
+	sshr	v26.16b, v7.16b, #7
+	eor	v29.16b, v29.16b, v26.16b
+	sub	v29.16b, v29.16b, v26.16b
+	sshr	v26.16b, v9.16b, #7
+	str	q29, [x2, #16]
+	eor	v28.16b, v28.16b, v26.16b
+	sub	v28.16b, v28.16b, v26.16b
+	sshr	v26.16b, v11.16b, #7
+	str	q28, [x2, #32]
+	eor	v24.16b, v24.16b, v26.16b
+	sub	v24.16b, v24.16b, v26.16b
 	sshr	v26.16b, v13.16b, #7
-	sub	v25.16b, v25.16b, v28.16b
-	sshr	v28.16b, v15.16b, #7
+	str	q24, [x2, #48]
 	eor	v27.16b, v27.16b, v26.16b
 	sub	v27.16b, v27.16b, v26.16b
-	str	q25, [x2, #48]
 	cmeq	v26.16b, v16.16b, v2.16b
 	str	q27, [x2, #64]
-	bsl	v26.16b, v24.16b, v29.16b
-	sqadd	v30.16b, v5.16b, v30.16b
-	sqadd	v31.16b, v7.16b, v31.16b
-	sqadd	v23.16b, v9.16b, v23.16b
-	sqadd	v25.16b, v11.16b, v25.16b
-	str	q30, [x10, x7]
-	cmeq	v30.16b, v18.16b, v2.16b
-	str	q31, [x11, x7]
-	cmeq	v31.16b, v20.16b, v2.16b
-	str	q23, [x12, x7]
-	cmeq	v23.16b, v22.16b, v2.16b
-	str	q25, [x13, x7]
-	bsl	v30.16b, v24.16b, v29.16b
-	madd	x10, x19, x6, x10
-	bsl	v31.16b, v24.16b, v29.16b
+	bsl	v26.16b, v31.16b, v30.16b
+	sqadd	v29.16b, v7.16b, v29.16b
+	sqadd	v28.16b, v9.16b, v28.16b
+	sqadd	v24.16b, v11.16b, v24.16b
+	sqadd	v27.16b, v13.16b, v27.16b
+	st1	{v29.16b}, [x20]
+	cmeq	v29.16b, v18.16b, v2.16b
+	ubfx	x20, x9, #1, #1
+	st1	{v28.16b}, [x21]
+	ubfx	x21, x9, #2, #1
+	cmeq	v28.16b, v20.16b, v2.16b
+	st1	{v24.16b}, [x22]
+	cmeq	v24.16b, v22.16b, v2.16b
+	ubfx	x22, x9, #3, #1
+	bsl	v29.16b, v31.16b, v30.16b
 	madd	x11, x20, x6, x11
-	bsl	v23.16b, v24.16b, v29.16b
+	bsl	v28.16b, v31.16b, v30.16b
 	madd	x12, x21, x6, x12
-	sqadd	v25.16b, v13.16b, v27.16b
-	ubfx	x19, x9, #4, #1
-	sshr	v24.16b, v17.16b, #7
-	ubfx	x20, x9, #5, #1
-	sshr	v29.16b, v19.16b, #7
-	sshr	v27.16b, v21.16b, #7
-	eor	v26.16b, v26.16b, v28.16b
-	ubfx	x21, x9, #6, #1
-	sub	v26.16b, v26.16b, v28.16b
-	str	q25, [x14, x7]
-	eor	v28.16b, v30.16b, v24.16b
+	bsl	v24.16b, v25.16b, v23.16b
 	madd	x13, x22, x6, x13
-	sqadd	v25.16b, v15.16b, v26.16b
-	ubfx	x22, x9, #7, #1
-	sub	v30.16b, v28.16b, v24.16b
-	str	q26, [x2, #80]
-	eor	v28.16b, v31.16b, v29.16b
-	madd	x14, x19, x6, x14
-	sqadd	v24.16b, v17.16b, v30.16b
-	str	q25, [x15, x7]
-	sub	v26.16b, v28.16b, v29.16b
-	str	q30, [x2, #96]
-	eor	v31.16b, v23.16b, v27.16b
+	ubfx	x20, x9, #4, #1
+	st1	{v27.16b}, [x19]
+	sshr	v31.16b, v15.16b, #7
+	sshr	v30.16b, v17.16b, #7
+	sshr	v25.16b, v19.16b, #7
+	sshr	v23.16b, v21.16b, #7
+	eor	v27.16b, v26.16b, v31.16b
+	add	x21, x15, x7
+	eor	v26.16b, v29.16b, v30.16b
+	add	x22, x16, x7
+	eor	v29.16b, v28.16b, v25.16b
+	add	x19, x17, x7
+	sub	v28.16b, v27.16b, v31.16b
+	madd	x14, x20, x6, x14
+	sub	v27.16b, v26.16b, v30.16b
+	str	q28, [x2, #80]
+	sub	v31.16b, v29.16b, v25.16b
+	ubfx	x20, x9, #5, #1
+	str	q27, [x2, #96]
+	eor	v26.16b, v24.16b, v23.16b
+	str	q31, [x2, #112]
+	sub	v30.16b, v26.16b, v23.16b
 	madd	x15, x20, x6, x15
-	sqadd	v25.16b, v19.16b, v26.16b
-	str	q24, [x16, x7]
-	sub	v28.16b, v31.16b, v27.16b
-	str	q26, [x2, #112]
-	madd	x16, x21, x6, x16
-	sqadd	v29.16b, v21.16b, v28.16b
-	str	q25, [x17, x7]
-	madd	x17, x22, x6, x17
+	ubfx	x20, x9, #6, #1
 	add	x2, x2, #128
+	sqadd	v29.16b, v21.16b, v30.16b
+	sqadd	v25.16b, v15.16b, v28.16b
+	sqadd	v24.16b, v17.16b, v27.16b
+	madd	x16, x20, x6, x16
+	ubfx	x20, x9, #7, #1
 	str	q29, [x4, x7]
+	sqadd	v26.16b, v19.16b, v31.16b
 	add	x7, x7, #16
+	st1	{v25.16b}, [x21]
+	madd	x17, x20, x6, x17
+	st1	{v24.16b}, [x22]
+	st1	{v26.16b}, [x19]
 	add	x10, x10, x7
 	add	x11, x11, x7
 	add	x12, x12, x7
@@ -10829,180 +10945,192 @@ ldpc_a78_9_1:	// 86.3 cycles per chunk (model, llvm-mca cortex-a78)
 	smin	v28.16b, v25.16b, v1.16b
 	sshr	v29.16b, v5.16b, #7
 	smin	v30.16b, v26.16b, v1.16b
+	eor	v31.16b, v28.16b, v27.16b
+	add	x20, x10, x7
+	eor	v28.16b, v30.16b, v27.16b
+	add	x21, x11, x7
+	sub	v30.16b, v31.16b, v27.16b
+	sub	v31.16b, v28.16b, v27.16b
+	cmeq	v28.16b, v6.16b, v2.16b
+	add	x22, x12, x7
+	add	x23, x13, x7
+	bsl	v28.16b, v31.16b, v30.16b
+	eor	v25.16b, v25.16b, v27.16b
+	eor	v28.16b, v28.16b, v29.16b
+	sub	v28.16b, v28.16b, v29.16b
+	cmeq	v29.16b, v8.16b, v2.16b
+	str	q28, [x2, #0]
+	bsl	v29.16b, v31.16b, v30.16b
+	sqadd	v28.16b, v5.16b, v28.16b
+	sub	v25.16b, v25.16b, v27.16b
+	eor	v26.16b, v26.16b, v27.16b
+	sub	v26.16b, v26.16b, v27.16b
+	st1	{v28.16b}, [x20]
+	cmeq	v27.16b, v10.16b, v2.16b
 	ubfx	x20, x9, #0, #1
-	cmeq	v31.16b, v6.16b, v2.16b
-	ubfx	x21, x9, #1, #1
-	cmeq	v25.16b, v8.16b, v2.16b
-	ubfx	x22, x9, #2, #1
-	cmeq	v26.16b, v10.16b, v2.16b
-	ubfx	x23, x9, #3, #1
-	eor	v28.16b, v28.16b, v27.16b
-	eor	v30.16b, v30.16b, v27.16b
-	sub	v28.16b, v28.16b, v27.16b
-	sub	v30.16b, v30.16b, v27.16b
-	sshr	v27.16b, v7.16b, #7
-	bsl	v31.16b, v30.16b, v28.16b
-	bsl	v25.16b, v30.16b, v28.16b
-	bsl	v26.16b, v30.16b, v28.16b
-	eor	v31.16b, v31.16b, v29.16b
-	sub	v31.16b, v31.16b, v29.16b
-	eor	v29.16b, v25.16b, v27.16b
-	sshr	v25.16b, v9.16b, #7
-	sub	v29.16b, v29.16b, v27.16b
-	sshr	v27.16b, v11.16b, #7
-	eor	v26.16b, v26.16b, v25.16b
-	stp	q31, q29, [x2]
-	sub	v26.16b, v26.16b, v25.16b
-	sshr	v25.16b, v13.16b, #7
-	sqadd	v31.16b, v5.16b, v31.16b
-	str	q26, [x2, #32]
-	sqadd	v29.16b, v7.16b, v29.16b
-	sqadd	v26.16b, v9.16b, v26.16b
-	str	q31, [x10, x7]
-	cmeq	v31.16b, v12.16b, v2.16b
+	sshr	v28.16b, v7.16b, #7
+	bsl	v27.16b, v31.16b, v30.16b
 	madd	x10, x20, x6, x10
-	str	q29, [x11, x7]
-	madd	x11, x21, x6, x11
-	bsl	v31.16b, v30.16b, v28.16b
-	str	q26, [x12, x7]
-	madd	x12, x22, x6, x12
-	ubfx	x20, x9, #4, #1
-	ubfx	x21, x9, #5, #1
+	eor	v29.16b, v29.16b, v28.16b
+	add	x20, x14, x7
+	sub	v29.16b, v29.16b, v28.16b
+	sshr	v28.16b, v9.16b, #7
+	eor	v27.16b, v27.16b, v28.16b
+	sub	v27.16b, v27.16b, v28.16b
+	cmeq	v28.16b, v12.16b, v2.16b
+	stp	q29, q27, [x2, #16]
+	bsl	v28.16b, v31.16b, v30.16b
+	sqadd	v29.16b, v7.16b, v29.16b
+	sqadd	v27.16b, v9.16b, v27.16b
+	st1	{v29.16b}, [x21]
+	ubfx	x21, x9, #1, #1
 	cmeq	v29.16b, v14.16b, v2.16b
-	sshr	v26.16b, v15.16b, #7
-	eor	v31.16b, v31.16b, v27.16b
-	ubfx	x22, x9, #6, #1
-	bsl	v29.16b, v30.16b, v28.16b
-	sub	v31.16b, v31.16b, v27.16b
-	sshr	v27.16b, v17.16b, #7
-	eor	v29.16b, v29.16b, v25.16b
-	sub	v29.16b, v29.16b, v25.16b
-	cmeq	v25.16b, v16.16b, v2.16b
-	stp	q31, q29, [x2, #48]
-	bsl	v25.16b, v30.16b, v28.16b
-	sqadd	v31.16b, v11.16b, v31.16b
+	st1	{v27.16b}, [x22]
+	sshr	v27.16b, v11.16b, #7
+	ubfx	x22, x9, #2, #1
+	bsl	v29.16b, v31.16b, v30.16b
+	madd	x11, x21, x6, x11
+	madd	x12, x22, x6, x12
+	eor	v28.16b, v28.16b, v27.16b
+	add	x21, x15, x7
+	sub	v28.16b, v28.16b, v27.16b
+	cmeq	v27.16b, v16.16b, v2.16b
+	str	q28, [x2, #48]
+	ubfx	x22, x9, #3, #1
+	bsl	v27.16b, v31.16b, v30.16b
+	sqadd	v28.16b, v11.16b, v28.16b
+	madd	x13, x22, x6, x13
+	st1	{v28.16b}, [x23]
+	sshr	v28.16b, v13.16b, #7
+	add	x22, x16, x7
+	add	x23, x17, x7
+	eor	v29.16b, v29.16b, v28.16b
+	sub	v29.16b, v29.16b, v28.16b
+	sshr	v28.16b, v15.16b, #7
+	eor	v27.16b, v27.16b, v28.16b
+	sub	v27.16b, v27.16b, v28.16b
+	cmeq	v28.16b, v18.16b, v2.16b
+	stp	q29, q27, [x2, #64]
+	bsl	v28.16b, v31.16b, v30.16b
 	sqadd	v29.16b, v13.16b, v29.16b
-	eor	v25.16b, v25.16b, v26.16b
-	str	q31, [x13, x7]
-	cmeq	v31.16b, v18.16b, v2.16b
-	madd	x13, x23, x6, x13
-	str	q29, [x14, x7]
+	sqadd	v27.16b, v15.16b, v27.16b
+	st1	{v29.16b}, [x20]
+	ubfx	x20, x9, #4, #1
+	cmeq	v29.16b, v20.16b, v2.16b
+	st1	{v27.16b}, [x21]
+	sshr	v27.16b, v17.16b, #7
+	ubfx	x21, x9, #5, #1
+	bsl	v29.16b, v31.16b, v30.16b
 	madd	x14, x20, x6, x14
-	bsl	v31.16b, v30.16b, v28.16b
-	ubfx	x23, x9, #7, #1
-	ubfx	x20, x9, #8, #1
-	sub	v29.16b, v25.16b, v26.16b
-	sshr	v25.16b, v19.16b, #7
-	cmeq	v26.16b, v20.16b, v2.16b
-	str	q29, [x2, #80]
-	bsl	v26.16b, v30.16b, v28.16b
-	sqadd	v29.16b, v15.16b, v29.16b
-	eor	v31.16b, v31.16b, v27.16b
-	sub	v31.16b, v31.16b, v27.16b
-	str	q29, [x15, x7]
-	cmeq	v27.16b, v22.16b, v2.16b
 	madd	x15, x21, x6, x15
-	sqadd	v29.16b, v17.16b, v31.16b
-	str	q31, [x2, #96]
-	bsl	v27.16b, v30.16b, v28.16b
-	sshr	v31.16b, v21.16b, #7
-	str	q29, [x16, x7]
-	eor	v29.16b, v26.16b, v25.16b
-	madd	x16, x22, x6, x16
-	sub	v26.16b, v29.16b, v25.16b
+	eor	v28.16b, v28.16b, v27.16b
+	add	x20, x19, x7
+	sub	v28.16b, v28.16b, v27.16b
+	cmeq	v27.16b, v22.16b, v2.16b
+	str	q28, [x2, #96]
+	ubfx	x21, x9, #6, #1
+	bsl	v27.16b, v31.16b, v30.16b
+	sqadd	v31.16b, v17.16b, v28.16b
+	sshr	v30.16b, v19.16b, #7
+	madd	x16, x21, x6, x16
+	sshr	v28.16b, v21.16b, #7
+	st1	{v31.16b}, [x22]
+	eor	v31.16b, v29.16b, v30.16b
 	sshr	v29.16b, v23.16b, #7
-	eor	v25.16b, v27.16b, v31.16b
-	sqadd	v27.16b, v19.16b, v26.16b
-	str	q26, [x2, #112]
-	sub	v26.16b, v25.16b, v31.16b
-	cmeq	v25.16b, v24.16b, v2.16b
-	sqadd	v31.16b, v21.16b, v26.16b
-	str	q27, [x17, x7]
-	madd	x17, x23, x6, x17
-	str	q26, [x2, #128]
-	bsl	v25.16b, v30.16b, v28.16b
-	str	q31, [x19, x7]
-	madd	x19, x20, x6, x19
-	eor	v27.16b, v25.16b, v29.16b
-	sub	v26.16b, v27.16b, v29.16b
-	sqadd	v30.16b, v23.16b, v26.16b
+	sub	v31.16b, v31.16b, v30.16b
+	eor	v30.16b, v27.16b, v28.16b
+	ubfx	x21, x9, #7, #1
+	sub	v27.16b, v30.16b, v28.16b
+	cmeq	v30.16b, v24.16b, v2.16b
+	stp	q31, q27, [x2, #112]
+	ubfx	x22, x9, #8, #1
+	madd	x17, x21, x6, x17
+	bsl	v30.16b, v26.16b, v25.16b
+	madd	x19, x22, x6, x19
+	sqadd	v28.16b, v19.16b, v31.16b
+	sqadd	v26.16b, v21.16b, v27.16b
+	eor	v25.16b, v30.16b, v29.16b
+	st1	{v28.16b}, [x23]
+	sub	v31.16b, v25.16b, v29.16b
+	st1	{v26.16b}, [x20]
+	sqadd	v27.16b, v23.16b, v31.16b
 	ldr	q23, [x3, x8]
-	str	q30, [x4, x7]
-	ldr	q28, [x10, x8]
+	str	q27, [x4, x7]
+	ldr	q30, [x10, x8]
 	sqabs	v24.16b, v23.16b
 	add	x7, x7, #16
-	ldr	q31, [x11, x8]
+	ldr	q28, [x11, x8]
 	ldr	q25, [x2, #144]
-	ldr	q27, [x2, #160]
-	ldr	q29, [x12, x8]
-	ldr	q26, [x2, #176]
-	sqsub	v5.16b, v28.16b, v25.16b
-	ldr	q30, [x13, x8]
-	sqsub	v7.16b, v31.16b, v27.16b
-	ldr	q28, [x2, #192]
-	sqsub	v9.16b, v29.16b, v26.16b
+	ldr	q29, [x2, #160]
+	ldr	q26, [x12, x8]
+	ldr	q31, [x2, #176]
+	sqsub	v5.16b, v30.16b, v25.16b
+	ldr	q27, [x13, x8]
+	sqsub	v7.16b, v28.16b, v29.16b
+	ldr	q30, [x2, #192]
+	sqsub	v9.16b, v26.16b, v31.16b
 	ldr	q25, [x14, x8]
 	sqabs	v6.16b, v5.16b
-	ldr	q31, [x15, x8]
+	ldr	q28, [x15, x8]
 	sqabs	v8.16b, v7.16b
-	ldr	q27, [x16, x8]
-	ldr	q29, [x2, #208]
-	sqsub	v11.16b, v30.16b, v28.16b
-	ldr	q26, [x2, #224]
+	ldr	q29, [x16, x8]
+	ldr	q26, [x2, #208]
+	sqsub	v11.16b, v27.16b, v30.16b
+	ldr	q31, [x2, #224]
 	sqabs	v10.16b, v9.16b
-	ldr	q30, [x17, x8]
-	sqsub	v13.16b, v25.16b, v29.16b
-	ldr	q28, [x2, #240]
+	ldr	q27, [x17, x8]
+	sqsub	v13.16b, v25.16b, v26.16b
+	ldr	q30, [x2, #240]
 	smin	v25.16b, v6.16b, v8.16b
-	ldr	q29, [x2, #256]
+	ldr	q26, [x2, #256]
 	sqabs	v12.16b, v11.16b
-	sqsub	v15.16b, v31.16b, v26.16b
-	ldr	q31, [x19, x8]
+	sqsub	v15.16b, v28.16b, v31.16b
+	ldr	q28, [x19, x8]
 	sqabs	v14.16b, v13.16b
-	sqsub	v17.16b, v27.16b, v28.16b
-	ldr	q26, [x2, #272]
-	smax	v27.16b, v6.16b, v8.16b
+	sqsub	v17.16b, v29.16b, v30.16b
+	ldr	q31, [x2, #272]
+	smax	v29.16b, v6.16b, v8.16b
 	add	x8, x8, #16
-	smax	v28.16b, v25.16b, v10.16b
+	smax	v30.16b, v25.16b, v10.16b
 	add	x2, x2, #144
 	smin	v25.16b, v25.16b, v10.16b
-	smin	v27.16b, v27.16b, v28.16b
-	smax	v28.16b, v25.16b, v12.16b
+	smin	v29.16b, v29.16b, v30.16b
+	smax	v30.16b, v25.16b, v12.16b
 	smin	v25.16b, v25.16b, v12.16b
 	sqabs	v16.16b, v15.16b
-	sqsub	v19.16b, v30.16b, v29.16b
-	smin	v30.16b, v27.16b, v28.16b
-	smax	v29.16b, v25.16b, v14.16b
-	smin	v27.16b, v25.16b, v14.16b
+	sqsub	v19.16b, v27.16b, v26.16b
+	smin	v27.16b, v29.16b, v30.16b
+	smax	v26.16b, v25.16b, v14.16b
+	smin	v29.16b, v25.16b, v14.16b
 	sqabs	v18.16b, v17.16b
-	sqsub	v21.16b, v31.16b, v26.16b
-	smin	v28.16b, v30.16b, v29.16b
-	smax	v25.16b, v27.16b, v16.16b
-	smin	v31.16b, v27.16b, v16.16b
+	sqsub	v21.16b, v28.16b, v31.16b
+	smin	v30.16b, v27.16b, v26.16b
+	smax	v25.16b, v29.16b, v16.16b
+	smin	v28.16b, v29.16b, v16.16b
 	sqabs	v20.16b, v19.16b
 	sqabs	v22.16b, v21.16b
-	smin	v26.16b, v28.16b, v25.16b
-	smax	v30.16b, v31.16b, v18.16b
-	smin	v29.16b, v31.16b, v18.16b
-	smin	v27.16b, v26.16b, v30.16b
-	smax	v28.16b, v29.16b, v20.16b
-	smin	v25.16b, v29.16b, v20.16b
-	eor	v31.16b, v5.16b, v7.16b
-	smin	v26.16b, v27.16b, v28.16b
-	smax	v30.16b, v25.16b, v22.16b
-	smin	v29.16b, v25.16b, v22.16b
-	eor	v27.16b, v31.16b, v9.16b
-	eor	v28.16b, v27.16b, v11.16b
-	smin	v25.16b, v26.16b, v30.16b
-	smax	v31.16b, v29.16b, v24.16b
-	eor	v27.16b, v28.16b, v13.16b
-	eor	v26.16b, v27.16b, v15.16b
-	smin	v3.16b, v25.16b, v31.16b
-	smin	v2.16b, v29.16b, v24.16b
-	eor	v30.16b, v26.16b, v17.16b
-	eor	v28.16b, v30.16b, v19.16b
-	eor	v27.16b, v28.16b, v21.16b
-	eor	v4.16b, v27.16b, v23.16b
+	smin	v31.16b, v30.16b, v25.16b
+	smax	v27.16b, v28.16b, v18.16b
+	smin	v26.16b, v28.16b, v18.16b
+	smin	v29.16b, v31.16b, v27.16b
+	smax	v30.16b, v26.16b, v20.16b
+	smin	v25.16b, v26.16b, v20.16b
+	eor	v28.16b, v5.16b, v7.16b
+	smin	v31.16b, v29.16b, v30.16b
+	smax	v27.16b, v25.16b, v22.16b
+	smin	v26.16b, v25.16b, v22.16b
+	eor	v29.16b, v28.16b, v9.16b
+	eor	v30.16b, v29.16b, v11.16b
+	smin	v25.16b, v31.16b, v27.16b
+	smax	v28.16b, v26.16b, v24.16b
+	eor	v29.16b, v30.16b, v13.16b
+	eor	v31.16b, v29.16b, v15.16b
+	smin	v3.16b, v25.16b, v28.16b
+	smin	v2.16b, v26.16b, v24.16b
+	eor	v27.16b, v31.16b, v17.16b
+	eor	v30.16b, v27.16b, v19.16b
+	eor	v29.16b, v30.16b, v21.16b
+	eor	v4.16b, v29.16b, v23.16b
 	b.ne	1b
 2:
 	uqsub	v25.16b, v2.16b, v0.16b
@@ -11014,109 +11142,124 @@ ldpc_a78_9_1:	// 86.3 cycles per chunk (model, llvm-mca cortex-a78)
 	smin	v29.16b, v25.16b, v1.16b
 	sshr	v30.16b, v5.16b, #7
 	smin	v31.16b, v27.16b, v1.16b
-	ubfx	x20, x9, #0, #1
-	cmeq	v25.16b, v6.16b, v2.16b
-	ubfx	x21, x9, #1, #1
-	cmeq	v27.16b, v8.16b, v2.16b
-	ubfx	x22, x9, #2, #1
-	ubfx	x23, x9, #3, #1
 	and	v29.16b, v29.16b, v26.16b
+	add	x20, x10, x7
 	and	v31.16b, v31.16b, v26.16b
-	eor	v26.16b, v29.16b, v28.16b
-	eor	v29.16b, v31.16b, v28.16b
-	sub	v31.16b, v26.16b, v28.16b
-	sub	v26.16b, v29.16b, v28.16b
-	sshr	v29.16b, v7.16b, #7
-	bsl	v25.16b, v26.16b, v31.16b
-	bsl	v27.16b, v26.16b, v31.16b
+	add	x21, x11, x7
+	eor	v29.16b, v29.16b, v28.16b
+	add	x22, x12, x7
+	eor	v31.16b, v31.16b, v28.16b
+	add	x23, x13, x7
+	sub	v29.16b, v29.16b, v28.16b
+	sub	v31.16b, v31.16b, v28.16b
+	and	v25.16b, v25.16b, v26.16b
+	and	v27.16b, v27.16b, v26.16b
+	cmeq	v26.16b, v6.16b, v2.16b
+	eor	v25.16b, v25.16b, v28.16b
+	bsl	v26.16b, v31.16b, v29.16b
+	sub	v25.16b, v25.16b, v28.16b
+	eor	v27.16b, v27.16b, v28.16b
+	eor	v26.16b, v26.16b, v30.16b
+	sub	v26.16b, v26.16b, v30.16b
+	cmeq	v30.16b, v8.16b, v2.16b
+	str	q26, [x2, #0]
+	bsl	v30.16b, v31.16b, v29.16b
+	sqadd	v26.16b, v5.16b, v26.16b
+	sub	v27.16b, v27.16b, v28.16b
 	cmeq	v28.16b, v10.16b, v2.16b
-	eor	v25.16b, v25.16b, v30.16b
-	sub	v25.16b, v25.16b, v30.16b
-	eor	v30.16b, v27.16b, v29.16b
-	sub	v27.16b, v30.16b, v29.16b
-	str	q25, [x2, #0]
-	cmeq	v30.16b, v12.16b, v2.16b
-	str	q27, [x2, #16]
-	cmeq	v29.16b, v14.16b, v2.16b
-	bsl	v28.16b, v26.16b, v31.16b
-	bsl	v30.16b, v26.16b, v31.16b
-	bsl	v29.16b, v26.16b, v31.16b
-	sqadd	v25.16b, v5.16b, v25.16b
-	sqadd	v27.16b, v7.16b, v27.16b
-	str	q25, [x10, x7]
+	st1	{v26.16b}, [x20]
+	ubfx	x20, x9, #0, #1
+	bsl	v28.16b, v31.16b, v29.16b
+	sshr	v26.16b, v7.16b, #7
 	madd	x10, x20, x6, x10
-	ubfx	x20, x9, #4, #1
-	str	q27, [x11, x7]
-	cmeq	v25.16b, v16.16b, v2.16b
-	sshr	v27.16b, v9.16b, #7
-	madd	x11, x21, x6, x11
-	bsl	v25.16b, v26.16b, v31.16b
-	ubfx	x21, x9, #5, #1
-	eor	v28.16b, v28.16b, v27.16b
-	sub	v28.16b, v28.16b, v27.16b
-	sshr	v27.16b, v11.16b, #7
-	str	q28, [x2, #32]
-	eor	v30.16b, v30.16b, v27.16b
-	sub	v30.16b, v30.16b, v27.16b
-	sshr	v27.16b, v13.16b, #7
-	str	q30, [x2, #48]
-	eor	v29.16b, v29.16b, v27.16b
-	sub	v29.16b, v29.16b, v27.16b
-	sshr	v27.16b, v15.16b, #7
-	str	q29, [x2, #64]
-	eor	v25.16b, v25.16b, v27.16b
-	sub	v25.16b, v25.16b, v27.16b
-	cmeq	v27.16b, v18.16b, v2.16b
-	str	q25, [x2, #80]
-	bsl	v27.16b, v26.16b, v31.16b
-	sqadd	v28.16b, v9.16b, v28.16b
-	sqadd	v30.16b, v11.16b, v30.16b
-	sqadd	v29.16b, v13.16b, v29.16b
-	sqadd	v25.16b, v15.16b, v25.16b
-	str	q28, [x12, x7]
-	cmeq	v28.16b, v20.16b, v2.16b
-	str	q30, [x13, x7]
-	cmeq	v30.16b, v22.16b, v2.16b
-	str	q29, [x14, x7]
-	cmeq	v29.16b, v24.16b, v2.16b
-	str	q25, [x15, x7]
-	bsl	v28.16b, v26.16b, v31.16b
-	madd	x12, x22, x6, x12
-	bsl	v30.16b, v26.16b, v31.16b
-	madd	x13, x23, x6, x13
-	bsl	v29.16b, v26.16b, v31.16b
-	madd	x14, x20, x6, x14
-	ubfx	x22, x9, #6, #1
-	ubfx	x23, x9, #7, #1
-	sshr	v25.16b, v17.16b, #7
-	sshr	v26.16b, v19.16b, #7
-	sshr	v31.16b, v21.16b, #7
-	ubfx	x20, x9, #8, #1
-	madd	x15, x21, x6, x15
-	eor	v27.16b, v27.16b, v25.16b
+	eor	v30.16b, v30.16b, v26.16b
+	add	x20, x14, x7
+	sub	v30.16b, v30.16b, v26.16b
+	sshr	v26.16b, v9.16b, #7
+	str	q30, [x2, #16]
 	eor	v28.16b, v28.16b, v26.16b
-	eor	v30.16b, v30.16b, v31.16b
-	sub	v27.16b, v27.16b, v25.16b
-	sshr	v25.16b, v23.16b, #7
 	sub	v28.16b, v28.16b, v26.16b
-	str	q27, [x2, #96]
-	sub	v26.16b, v30.16b, v31.16b
-	eor	v30.16b, v29.16b, v25.16b
-	str	q28, [x2, #112]
-	sub	v31.16b, v30.16b, v25.16b
-	str	q26, [x2, #128]
-	sqadd	v29.16b, v17.16b, v27.16b
+	cmeq	v26.16b, v12.16b, v2.16b
+	str	q28, [x2, #32]
+	bsl	v26.16b, v31.16b, v29.16b
+	sqadd	v30.16b, v7.16b, v30.16b
+	sqadd	v28.16b, v9.16b, v28.16b
+	st1	{v30.16b}, [x21]
+	ubfx	x21, x9, #1, #1
+	cmeq	v30.16b, v14.16b, v2.16b
+	st1	{v28.16b}, [x22]
+	sshr	v28.16b, v11.16b, #7
+	ubfx	x22, x9, #2, #1
+	bsl	v30.16b, v31.16b, v29.16b
+	madd	x11, x21, x6, x11
+	madd	x12, x22, x6, x12
+	eor	v26.16b, v26.16b, v28.16b
+	add	x21, x15, x7
+	sub	v26.16b, v26.16b, v28.16b
+	sshr	v28.16b, v13.16b, #7
+	str	q26, [x2, #48]
+	ubfx	x22, x9, #3, #1
+	sqadd	v26.16b, v11.16b, v26.16b
+	eor	v30.16b, v30.16b, v28.16b
+	madd	x13, x22, x6, x13
+	st1	{v26.16b}, [x23]
+	sub	v26.16b, v30.16b, v28.16b
+	sshr	v30.16b, v15.16b, #7
+	cmeq	v28.16b, v16.16b, v2.16b
+	str	q26, [x2, #64]
+	ubfx	x22, x9, #4, #1
+	bsl	v28.16b, v31.16b, v29.16b
+	sqadd	v26.16b, v13.16b, v26.16b
+	madd	x14, x22, x6, x14
+	st1	{v26.16b}, [x20]
+	cmeq	v26.16b, v18.16b, v2.16b
+	eor	v28.16b, v28.16b, v30.16b
+	add	x23, x16, x7
+	bsl	v26.16b, v31.16b, v29.16b
+	sub	v28.16b, v28.16b, v30.16b
+	sshr	v30.16b, v17.16b, #7
+	add	x22, x17, x7
+	add	x20, x19, x7
+	eor	v26.16b, v26.16b, v30.16b
+	str	q28, [x2, #80]
+	sub	v26.16b, v26.16b, v30.16b
+	cmeq	v30.16b, v20.16b, v2.16b
+	str	q26, [x2, #96]
+	bsl	v30.16b, v31.16b, v29.16b
+	sqadd	v28.16b, v15.16b, v28.16b
+	sqadd	v26.16b, v17.16b, v26.16b
+	st1	{v28.16b}, [x21]
+	ubfx	x21, x9, #5, #1
+	cmeq	v28.16b, v22.16b, v2.16b
+	st1	{v26.16b}, [x23]
+	sshr	v26.16b, v19.16b, #7
+	ubfx	x23, x9, #6, #1
+	bsl	v28.16b, v31.16b, v29.16b
+	madd	x15, x21, x6, x15
+	sshr	v31.16b, v21.16b, #7
+	sshr	v29.16b, v23.16b, #7
+	eor	v30.16b, v30.16b, v26.16b
+	madd	x16, x23, x6, x16
+	sub	v30.16b, v30.16b, v26.16b
+	eor	v26.16b, v28.16b, v31.16b
+	sub	v28.16b, v26.16b, v31.16b
+	str	q30, [x2, #112]
+	cmeq	v26.16b, v24.16b, v2.16b
+	ubfx	x21, x9, #7, #1
+	str	q28, [x2, #128]
 	add	x2, x2, #144
-	sqadd	v30.16b, v19.16b, v28.16b
-	sqadd	v25.16b, v21.16b, v26.16b
-	sqadd	v27.16b, v23.16b, v31.16b
-	str	q29, [x16, x7]
-	str	q30, [x17, x7]
-	madd	x16, x22, x6, x16
-	str	q25, [x19, x7]
-	madd	x17, x23, x6, x17
-	str	q27, [x4, x7]
-	madd	x19, x20, x6, x19
+	bsl	v26.16b, v27.16b, v25.16b
+	ubfx	x23, x9, #8, #1
+	madd	x17, x21, x6, x17
+	sqadd	v31.16b, v19.16b, v30.16b
+	sqadd	v27.16b, v21.16b, v28.16b
+	madd	x19, x23, x6, x19
+	st1	{v31.16b}, [x22]
+	st1	{v27.16b}, [x20]
+	eor	v25.16b, v26.16b, v29.16b
+	sub	v30.16b, v25.16b, v29.16b
+	sqadd	v28.16b, v23.16b, v30.16b
+	str	q28, [x4, x7]
 	add	x7, x7, #16
 	add	x10, x10, x7
 	add	x11, x11, x7
@@ -11147,7 +11290,7 @@ ldpc_a78_9_1:	// 86.3 cycles per chunk (model, llvm-mca cortex-a78)
 	.globl	ldpc_a78_10_1
 	.hidden	ldpc_a78_10_1
 	.type	ldpc_a78_10_1, %function
-ldpc_a78_10_1:	// 98.3 cycles per chunk (model, llvm-mca cortex-a78)
+ldpc_a78_10_1:	// 98.2 cycles per chunk (model, llvm-mca cortex-a78)
 	sub	sp, sp, #128
 	stp	d8, d9, [sp]
 	stp	d10, d11, [sp, #16]
@@ -11249,216 +11392,229 @@ ldpc_a78_10_1:	// 98.3 cycles per chunk (model, llvm-mca cortex-a78)
 	subs	x5, x5, #1
 	b.eq	2f
 1:
-	uqsub	v16.16b, v2.16b, v0.16b
+	uqsub	v16.16b, v3.16b, v0.16b
 	ldr	w9, [x1]
-	uqsub	v17.16b, v3.16b, v0.16b
+	uqsub	v17.16b, v2.16b, v0.16b
 	add	x1, x1, #4
 	sqabs	v18.16b, v5.16b
 	sqabs	v19.16b, v6.16b
 	sqabs	v20.16b, v7.16b
 	sqabs	v21.16b, v8.16b
-	ubfx	x21, x9, #0, #1
-	ubfx	x22, x9, #1, #1
-	smin	v22.16b, v16.16b, v1.16b
-	sshr	v23.16b, v4.16b, #7
-	smin	v24.16b, v17.16b, v1.16b
-	ubfx	x23, x9, #2, #1
-	cmeq	v25.16b, v18.16b, v2.16b
-	ubfx	x24, x9, #3, #1
-	cmeq	v26.16b, v19.16b, v2.16b
-	ldr	q27, [x2, #160]
-	sshr	v28.16b, v5.16b, #7
-	ldr	q29, [x2, #176]
-	sshr	v30.16b, v6.16b, #7
-	sshr	v31.16b, v7.16b, #7
-	eor	v16.16b, v22.16b, v23.16b
-	sshr	v17.16b, v8.16b, #7
-	eor	v18.16b, v24.16b, v23.16b
+	ldr	q22, [x2, #160]
 	subs	x5, x5, #1
-	sub	v19.16b, v16.16b, v23.16b
-	sub	v22.16b, v18.16b, v23.16b
-	cmeq	v24.16b, v20.16b, v2.16b
-	bsl	v25.16b, v22.16b, v19.16b
-	bsl	v26.16b, v22.16b, v19.16b
-	bsl	v24.16b, v22.16b, v19.16b
-	cmeq	v16.16b, v21.16b, v2.16b
-	sshr	v18.16b, v9.16b, #7
-	eor	v23.16b, v25.16b, v28.16b
-	sub	v20.16b, v23.16b, v28.16b
-	eor	v21.16b, v26.16b, v30.16b
-	sub	v25.16b, v21.16b, v30.16b
+	smin	v23.16b, v17.16b, v1.16b
+	sshr	v24.16b, v4.16b, #7
+	smin	v25.16b, v16.16b, v1.16b
+	ldr	q26, [x2, #176]
+	cmeq	v27.16b, v18.16b, v2.16b
+	ldr	q28, [x2, #192]
+	cmeq	v29.16b, v19.16b, v2.16b
+	eor	v30.16b, v23.16b, v24.16b
+	add	x21, x11, x7
+	eor	v31.16b, v25.16b, v24.16b
+	add	x22, x10, x7
+	sub	v18.16b, v31.16b, v24.16b
+	sub	v19.16b, v30.16b, v24.16b
+	sshr	v23.16b, v5.16b, #7
+	bsl	v27.16b, v18.16b, v19.16b
+	bsl	v29.16b, v18.16b, v19.16b
+	sshr	v25.16b, v6.16b, #7
+	sshr	v31.16b, v7.16b, #7
+	eor	v30.16b, v27.16b, v23.16b
+	sshr	v27.16b, v9.16b, #7
+	eor	v29.16b, v29.16b, v25.16b
+	add	x23, x12, x7
+	sub	v30.16b, v30.16b, v23.16b
+	sub	v23.16b, v29.16b, v25.16b
+	ubfx	x24, x9, #0, #1
+	cmeq	v29.16b, v20.16b, v2.16b
+	stp	q30, q23, [x2]
+	cmeq	v25.16b, v21.16b, v2.16b
+	sqabs	v20.16b, v9.16b
+	madd	x10, x24, x6, x10
+	bsl	v29.16b, v18.16b, v19.16b
+	bsl	v25.16b, v18.16b, v19.16b
+	sqabs	v21.16b, v10.16b
+	ubfx	x24, x9, #1, #1
+	cmeq	v20.16b, v20.16b, v2.16b
+	eor	v29.16b, v29.16b, v31.16b
+	cmeq	v21.16b, v21.16b, v2.16b
+	madd	x11, x24, x6, x11
+	bsl	v20.16b, v18.16b, v19.16b
+	bsl	v21.16b, v18.16b, v19.16b
+	sqadd	v23.16b, v6.16b, v23.16b
+	sub	v29.16b, v29.16b, v31.16b
+	sshr	v31.16b, v8.16b, #7
+	ubfx	x24, x9, #2, #1
+	sqadd	v30.16b, v5.16b, v30.16b
+	st1	{v23.16b}, [x21]
 	sshr	v23.16b, v10.16b, #7
-	sqabs	v28.16b, v9.16b
-	stp	q20, q25, [x2]
-	sqabs	v26.16b, v10.16b
-	bsl	v16.16b, v22.16b, v19.16b
-	sqadd	v21.16b, v5.16b, v20.16b
-	cmeq	v30.16b, v28.16b, v2.16b
-	eor	v20.16b, v24.16b, v31.16b
-	bsl	v30.16b, v22.16b, v19.16b
-	str	q21, [x10, x7]
-	sqadd	v28.16b, v6.16b, v25.16b
-	madd	x10, x21, x6, x10
-	ubfx	x21, x9, #4, #1
-	cmeq	v24.16b, v26.16b, v2.16b
-	sshr	v21.16b, v11.16b, #7
-	sub	v25.16b, v20.16b, v31.16b
-	str	q28, [x11, x7]
-	eor	v26.16b, v16.16b, v17.16b
-	madd	x11, x22, x6, x11
-	bsl	v24.16b, v22.16b, v19.16b
-	sqabs	v20.16b, v11.16b
-	sqadd	v31.16b, v7.16b, v25.16b
-	ubfx	x22, x9, #5, #1
-	sub	v28.16b, v26.16b, v17.16b
-	eor	v16.16b, v30.16b, v18.16b
-	stp	q25, q28, [x2, #32]
-	sub	v25.16b, v16.16b, v18.16b
-	str	q31, [x12, x7]
-	eor	v26.16b, v24.16b, v23.16b
-	madd	x12, x23, x6, x12
-	sqabs	v17.16b, v12.16b
-	sqabs	v30.16b, v13.16b
-	sqadd	v16.16b, v8.16b, v28.16b
-	ubfx	x23, x9, #6, #1
-	sub	v18.16b, v26.16b, v23.16b
-	cmeq	v31.16b, v20.16b, v2.16b
-	stp	q25, q18, [x2, #64]
-	bsl	v31.16b, v22.16b, v19.16b
-	str	q16, [x13, x7]
-	sqabs	v24.16b, v14.16b
+	eor	v25.16b, v25.16b, v31.16b
+	add	x21, x13, x7
+	sub	v25.16b, v25.16b, v31.16b
+	madd	x12, x24, x6, x12
+	sqabs	v31.16b, v11.16b
+	st1	{v30.16b}, [x22]
+	stp	q29, q25, [x2, #32]
+	ubfx	x24, x9, #3, #1
+	sqabs	v30.16b, v12.16b
+	sqadd	v29.16b, v7.16b, v29.16b
+	cmeq	v31.16b, v31.16b, v2.16b
 	madd	x13, x24, x6, x13
-	sqadd	v28.16b, v9.16b, v25.16b
-	ubfx	x24, x9, #7, #1
-	cmeq	v26.16b, v17.16b, v2.16b
-	cmeq	v23.16b, v30.16b, v2.16b
-	bsl	v26.16b, v22.16b, v19.16b
-	str	q28, [x14, x7]
-	bsl	v23.16b, v22.16b, v19.16b
-	madd	x14, x21, x6, x14
-	sqadd	v20.16b, v10.16b, v18.16b
-	ubfx	x21, x9, #8, #1
-	sshr	v16.16b, v12.16b, #7
-	eor	v25.16b, v31.16b, v21.16b
-	sshr	v17.16b, v13.16b, #7
-	cmeq	v30.16b, v24.16b, v2.16b
-	str	q20, [x15, x7]
-	sub	v28.16b, v25.16b, v21.16b
-	madd	x15, x22, x6, x15
-	bsl	v30.16b, v22.16b, v19.16b
-	sqadd	v18.16b, v11.16b, v28.16b
-	str	q28, [x2, #96]
+	sqadd	v25.16b, v8.16b, v25.16b
+	cmeq	v30.16b, v30.16b, v2.16b
+	st1	{v29.16b}, [x23]
+	eor	v29.16b, v20.16b, v27.16b
+	add	x22, x14, x7
+	sub	v20.16b, v29.16b, v27.16b
+	st1	{v25.16b}, [x21]
+	eor	v29.16b, v21.16b, v23.16b
+	add	x24, x15, x7
+	sub	v27.16b, v29.16b, v23.16b
+	sqabs	v25.16b, v13.16b
+	stp	q20, q27, [x2, #64]
+	ubfx	x23, x9, #4, #1
+	bsl	v31.16b, v18.16b, v19.16b
+	sqabs	v21.16b, v14.16b
+	bsl	v30.16b, v18.16b, v19.16b
+	madd	x14, x23, x6, x14
+	ubfx	x21, x9, #5, #1
+	sshr	v29.16b, v11.16b, #7
+	sshr	v23.16b, v13.16b, #7
+	cmeq	v25.16b, v25.16b, v2.16b
+	cmeq	v21.16b, v21.16b, v2.16b
+	madd	x15, x21, x6, x15
+	bsl	v25.16b, v18.16b, v19.16b
+	bsl	v21.16b, v18.16b, v19.16b
+	sqadd	v18.16b, v9.16b, v20.16b
+	sshr	v19.16b, v12.16b, #7
+	eor	v20.16b, v31.16b, v29.16b
 	sshr	v31.16b, v14.16b, #7
-	ubfx	x22, x9, #9, #1
-	sqabs	v24.16b, v15.16b
-	str	q18, [x16, x7]
-	madd	x16, x23, x6, x16
-	sshr	v20.16b, v15.16b, #7
-	eor	v25.16b, v26.16b, v16.16b
-	sub	v21.16b, v25.16b, v16.16b
-	eor	v28.16b, v23.16b, v17.16b
-	sqadd	v18.16b, v12.16b, v21.16b
-	str	q21, [x2, #112]
-	sub	v26.16b, v28.16b, v17.16b
-	eor	v25.16b, v30.16b, v31.16b
-	sqadd	v16.16b, v13.16b, v26.16b
-	str	q18, [x17, x7]
-	sub	v23.16b, v25.16b, v31.16b
-	ldr	q21, [x10, x8]
-	madd	x17, x24, x6, x17
-	ldr	q28, [x11, x8]
-	str	q16, [x19, x7]
-	ldr	q17, [x12, x8]
-	madd	x19, x21, x6, x19
-	sqsub	v5.16b, v21.16b, v27.16b
-	ldr	q30, [x2, #192]
+	eor	v30.16b, v30.16b, v19.16b
+	add	x23, x16, x7
+	sub	v20.16b, v20.16b, v29.16b
+	st1	{v18.16b}, [x22]
+	sub	v29.16b, v30.16b, v19.16b
+	ubfx	x21, x9, #6, #1
+	stp	q20, q29, [x2, #96]
+	ubfx	x22, x9, #7, #1
+	sqabs	v18.16b, v15.16b
+	madd	x16, x21, x6, x16
+	sqadd	v30.16b, v10.16b, v27.16b
+	sqadd	v19.16b, v11.16b, v20.16b
+	cmeq	v27.16b, v18.16b, v2.16b
+	eor	v20.16b, v25.16b, v23.16b
+	add	x21, x17, x7
+	eor	v18.16b, v21.16b, v31.16b
+	madd	x17, x22, x6, x17
+	sqadd	v25.16b, v12.16b, v29.16b
+	st1	{v19.16b}, [x23]
+	sub	v21.16b, v20.16b, v23.16b
+	st1	{v30.16b}, [x24]
+	ldr	q29, [x10, x8]
+	ubfx	x22, x9, #8, #1
+	sub	v19.16b, v18.16b, v31.16b
+	ldr	q20, [x11, x8]
+	sqadd	v23.16b, v13.16b, v21.16b
+	st1	{v25.16b}, [x21]
+	ldr	q30, [x12, x8]
+	stp	q21, q19, [x2, #128]
+	sqsub	v5.16b, v29.16b, v22.16b
 	ldr	q18, [x13, x8]
-	stp	q26, q23, [x2, #128]
-	sqsub	v6.16b, v28.16b, v29.16b
-	ldr	q25, [x2, #208]
-	sqsub	v7.16b, v17.16b, v30.16b
+	sqsub	v6.16b, v20.16b, v26.16b
 	ldr	q31, [x14, x8]
+	ldr	q21, [x2, #208]
+	ubfx	x23, x9, #9, #1
+	sqsub	v7.16b, v30.16b, v28.16b
+	ldr	q25, [x2, #224]
+	sqabs	v29.16b, v6.16b
+	ldr	q22, [x15, x8]
+	sqsub	v8.16b, v18.16b, v21.16b
+	ldr	q20, [x2, #240]
 	sqabs	v26.16b, v5.16b
-	ldr	q16, [x15, x8]
-	sqadd	v21.16b, v14.16b, v23.16b
-	sqsub	v8.16b, v18.16b, v25.16b
-	ldr	q27, [x2, #224]
-	sqabs	v28.16b, v6.16b
-	str	q21, [x20, x7]
-	ldr	q29, [x2, #240]
-	cmeq	v17.16b, v24.16b, v2.16b
-	madd	x20, x22, x6, x20
-	sqsub	v9.16b, v31.16b, v27.16b
+	sqsub	v9.16b, v31.16b, v25.16b
 	ldr	q30, [x16, x8]
-	sqabs	v23.16b, v7.16b
-	bsl	v17.16b, v22.16b, v19.16b
-	ldr	q18, [x17, x8]
-	sqabs	v25.16b, v8.16b
-	sqsub	v10.16b, v16.16b, v29.16b
-	ldr	q21, [x2, #256]
-	smin	v24.16b, v26.16b, v28.16b
-	eor	v31.16b, v17.16b, v20.16b
-	sqsub	v11.16b, v30.16b, v21.16b
-	ldr	q27, [x2, #272]
-	smax	v22.16b, v26.16b, v28.16b
-	ldr	q19, [x19, x8]
-	sqabs	v16.16b, v9.16b
-	sqsub	v12.16b, v18.16b, v27.16b
-	ldr	q29, [x2, #288]
-	smax	v17.16b, v24.16b, v23.16b
-	sub	v30.16b, v31.16b, v20.16b
-	ldr	q21, [x20, x8]
-	sqsub	v13.16b, v19.16b, v29.16b
-	ldr	q26, [x2, #304]
-	smin	v28.16b, v24.16b, v23.16b
+	sqabs	v28.16b, v7.16b
+	sqsub	v10.16b, v22.16b, v20.16b
+	ldr	q18, [x2, #256]
+	smin	v21.16b, v26.16b, v29.16b
+	eor	v31.16b, v16.16b, v24.16b
+	add	x24, x20, x7
+	eor	v25.16b, v17.16b, v24.16b
+	add	x21, x19, x7
+	sub	v22.16b, v31.16b, v24.16b
+	madd	x19, x22, x6, x19
+	madd	x20, x23, x6, x20
+	st1	{v23.16b}, [x21]
+	sqabs	v20.16b, v8.16b
+	sqsub	v11.16b, v30.16b, v18.16b
+	ldr	q16, [x17, x8]
+	ldr	q17, [x2, #272]
+	sub	v31.16b, v25.16b, v24.16b
+	sshr	v23.16b, v15.16b, #7
+	sqadd	v30.16b, v14.16b, v19.16b
+	bsl	v27.16b, v22.16b, v31.16b
+	ldr	q18, [x19, x8]
+	sqabs	v25.16b, v9.16b
+	sqsub	v12.16b, v16.16b, v17.16b
+	ldr	q24, [x2, #288]
+	smax	v19.16b, v21.16b, v28.16b
+	st1	{v30.16b}, [x24]
+	smax	v22.16b, v26.16b, v29.16b
+	ldr	q31, [x2, #304]
+	smin	v16.16b, v21.16b, v28.16b
+	ldr	q17, [x20, x8]
+	sqabs	v30.16b, v10.16b
+	sqsub	v13.16b, v18.16b, v24.16b
 	add	x2, x2, #160
-	smin	v18.16b, v22.16b, v17.16b
-	smax	v27.16b, v28.16b, v25.16b
-	smin	v31.16b, v28.16b, v25.16b
-	sqabs	v20.16b, v10.16b
+	smin	v26.16b, v22.16b, v19.16b
+	eor	v29.16b, v27.16b, v23.16b
+	smax	v21.16b, v16.16b, v20.16b
+	smin	v28.16b, v16.16b, v20.16b
+	smin	v18.16b, v26.16b, v21.16b
+	smin	v24.16b, v28.16b, v25.16b
+	sub	v22.16b, v29.16b, v23.16b
 	sqabs	v19.16b, v11.16b
-	sqadd	v29.16b, v15.16b, v30.16b
+	sqadd	v27.16b, v15.16b, v22.16b
 	ldr	q15, [x3, x8]
-	sqabs	v24.16b, v12.16b
-	sqsub	v14.16b, v21.16b, v26.16b
+	sqabs	v16.16b, v12.16b
+	sqabs	v20.16b, v13.16b
+	sqsub	v14.16b, v17.16b, v31.16b
 	add	x8, x8, #16
-	smin	v23.16b, v18.16b, v27.16b
-	str	q29, [x4, x7]
-	smax	v22.16b, v31.16b, v16.16b
+	smax	v26.16b, v24.16b, v30.16b
+	str	q27, [x4, x7]
+	smax	v21.16b, v28.16b, v25.16b
 	add	x7, x7, #16
-	smin	v17.16b, v31.16b, v16.16b
-	smin	v28.16b, v23.16b, v22.16b
-	smax	v25.16b, v17.16b, v20.16b
-	smin	v30.16b, v17.16b, v20.16b
-	smin	v21.16b, v28.16b, v25.16b
-	smax	v26.16b, v30.16b, v19.16b
-	smin	v18.16b, v30.16b, v19.16b
-	sqabs	v27.16b, v13.16b
-	sqabs	v29.16b, v14.16b
-	sqabs	v31.16b, v15.16b
-	smin	v16.16b, v21.16b, v26.16b
-	eor	v23.16b, v5.16b, v6.16b
-	smax	v22.16b, v18.16b, v24.16b
-	smin	v17.16b, v18.16b, v24.16b
-	eor	v20.16b, v23.16b, v7.16b
-	eor	v28.16b, v20.16b, v8.16b
-	smin	v25.16b, v16.16b, v22.16b
-	smax	v30.16b, v17.16b, v27.16b
-	smin	v19.16b, v17.16b, v27.16b
-	eor	v21.16b, v28.16b, v9.16b
-	eor	v26.16b, v21.16b, v10.16b
-	smin	v18.16b, v25.16b, v30.16b
-	smax	v24.16b, v19.16b, v29.16b
-	smin	v23.16b, v19.16b, v29.16b
-	eor	v20.16b, v26.16b, v11.16b
-	eor	v16.16b, v20.16b, v12.16b
-	smin	v22.16b, v18.16b, v24.16b
-	smax	v17.16b, v23.16b, v31.16b
-	eor	v27.16b, v16.16b, v13.16b
-	eor	v28.16b, v27.16b, v14.16b
-	smin	v3.16b, v22.16b, v17.16b
-	smin	v2.16b, v23.16b, v31.16b
-	eor	v4.16b, v28.16b, v15.16b
+	smin	v29.16b, v24.16b, v30.16b
+	smin	v23.16b, v18.16b, v21.16b
+	smin	v22.16b, v29.16b, v19.16b
+	smin	v17.16b, v23.16b, v26.16b
+	smax	v31.16b, v29.16b, v19.16b
+	smin	v27.16b, v22.16b, v16.16b
+	smin	v28.16b, v17.16b, v31.16b
+	eor	v25.16b, v5.16b, v6.16b
+	smax	v24.16b, v27.16b, v20.16b
+	sqabs	v30.16b, v14.16b
+	sqabs	v18.16b, v15.16b
+	smax	v21.16b, v22.16b, v16.16b
+	eor	v23.16b, v25.16b, v7.16b
+	smin	v26.16b, v27.16b, v20.16b
+	smin	v29.16b, v28.16b, v21.16b
+	eor	v19.16b, v23.16b, v8.16b
+	eor	v17.16b, v19.16b, v9.16b
+	smin	v31.16b, v29.16b, v24.16b
+	smin	v22.16b, v26.16b, v30.16b
+	smax	v16.16b, v26.16b, v30.16b
+	eor	v25.16b, v17.16b, v10.16b
+	eor	v27.16b, v25.16b, v11.16b
+	smax	v20.16b, v22.16b, v18.16b
+	eor	v28.16b, v27.16b, v12.16b
+	smin	v21.16b, v31.16b, v16.16b
+	eor	v23.16b, v28.16b, v13.16b
+	eor	v19.16b, v23.16b, v14.16b
+	smin	v3.16b, v21.16b, v20.16b
+	smin	v2.16b, v22.16b, v18.16b
+	eor	v4.16b, v19.16b, v15.16b
 	b.ne	1b
 2:
 	uqsub	v16.16b, v2.16b, v0.16b
@@ -11468,132 +11624,148 @@ ldpc_a78_10_1:	// 98.3 cycles per chunk (model, llvm-mca cortex-a78)
 	sqabs	v19.16b, v5.16b
 	sqabs	v20.16b, v6.16b
 	sqabs	v21.16b, v7.16b
-	ubfx	x21, x9, #0, #1
-	ubfx	x22, x9, #1, #1
+	add	x1, x1, #4
 	smin	v22.16b, v16.16b, v1.16b
 	sshr	v23.16b, v4.16b, #7
 	smin	v24.16b, v18.16b, v1.16b
-	ubfx	x23, x9, #2, #1
-	cmeq	v25.16b, v19.16b, v2.16b
-	ubfx	x24, x9, #3, #1
-	sshr	v26.16b, v5.16b, #7
-	add	x1, x1, #4
-	cmeq	v27.16b, v20.16b, v2.16b
-	sshr	v28.16b, v6.16b, #7
-	and	v29.16b, v22.16b, v17.16b
-	and	v30.16b, v24.16b, v17.16b
-	eor	v31.16b, v29.16b, v23.16b
-	eor	v16.16b, v30.16b, v23.16b
-	sub	v18.16b, v31.16b, v23.16b
-	sub	v19.16b, v16.16b, v23.16b
-	cmeq	v20.16b, v21.16b, v2.16b
-	bsl	v25.16b, v19.16b, v18.16b
-	bsl	v27.16b, v19.16b, v18.16b
-	bsl	v20.16b, v19.16b, v18.16b
-	sshr	v22.16b, v7.16b, #7
-	sshr	v24.16b, v8.16b, #7
-	eor	v17.16b, v25.16b, v26.16b
-	sshr	v29.16b, v9.16b, #7
-	sub	v30.16b, v17.16b, v26.16b
-	eor	v31.16b, v27.16b, v28.16b
-	str	q30, [x2, #0]
-	sqabs	v16.16b, v8.16b
-	sqadd	v23.16b, v5.16b, v30.16b
-	sub	v21.16b, v31.16b, v28.16b
-	eor	v25.16b, v20.16b, v22.16b
-	cmeq	v17.16b, v16.16b, v2.16b
-	str	q21, [x2, #16]
-	sub	v26.16b, v25.16b, v22.16b
-	str	q23, [x10, x7]
-	bsl	v17.16b, v19.16b, v18.16b
+	and	v25.16b, v22.16b, v17.16b
+	add	x21, x10, x7
+	and	v26.16b, v24.16b, v17.16b
+	add	x22, x11, x7
+	eor	v27.16b, v25.16b, v23.16b
+	add	x23, x12, x7
+	eor	v28.16b, v26.16b, v23.16b
+	add	x24, x13, x7
+	sub	v29.16b, v27.16b, v23.16b
+	sub	v30.16b, v28.16b, v23.16b
+	cmeq	v31.16b, v19.16b, v2.16b
+	sshr	v22.16b, v5.16b, #7
+	bsl	v31.16b, v30.16b, v29.16b
+	cmeq	v24.16b, v20.16b, v2.16b
+	sshr	v25.16b, v6.16b, #7
+	cmeq	v26.16b, v21.16b, v2.16b
+	eor	v27.16b, v31.16b, v22.16b
+	sub	v28.16b, v27.16b, v22.16b
+	bsl	v24.16b, v30.16b, v29.16b
+	str	q28, [x2, #0]
+	sqabs	v19.16b, v8.16b
+	bsl	v26.16b, v30.16b, v29.16b
+	sqadd	v20.16b, v5.16b, v28.16b
+	sshr	v21.16b, v7.16b, #7
+	eor	v31.16b, v24.16b, v25.16b
+	sshr	v27.16b, v8.16b, #7
+	sub	v22.16b, v31.16b, v25.16b
+	st1	{v20.16b}, [x21]
+	cmeq	v28.16b, v19.16b, v2.16b
+	ubfx	x21, x9, #0, #1
+	str	q22, [x2, #16]
+	sqabs	v24.16b, v9.16b
+	bsl	v28.16b, v30.16b, v29.16b
 	madd	x10, x21, x6, x10
-	sqabs	v27.16b, v9.16b
-	str	q26, [x2, #32]
-	sqabs	v30.16b, v10.16b
-	sqadd	v31.16b, v6.16b, v21.16b
-	ubfx	x21, x9, #4, #1
-	sshr	v28.16b, v10.16b, #7
-	eor	v20.16b, v17.16b, v24.16b
-	sshr	v16.16b, v11.16b, #7
-	sub	v25.16b, v20.16b, v24.16b
-	str	q31, [x11, x7]
-	cmeq	v22.16b, v27.16b, v2.16b
-	madd	x11, x22, x6, x11
-	str	q25, [x2, #48]
-	ubfx	x22, x9, #5, #1
-	sqabs	v23.16b, v11.16b
-	bsl	v22.16b, v19.16b, v18.16b
-	sqadd	v21.16b, v7.16b, v26.16b
-	cmeq	v17.16b, v30.16b, v2.16b
-	cmeq	v20.16b, v23.16b, v2.16b
-	bsl	v17.16b, v19.16b, v18.16b
-	str	q21, [x12, x7]
-	bsl	v20.16b, v19.16b, v18.16b
-	madd	x12, x23, x6, x12
-	sqadd	v24.16b, v8.16b, v25.16b
-	ubfx	x23, x9, #6, #1
-	sshr	v31.16b, v12.16b, #7
-	eor	v27.16b, v22.16b, v29.16b
-	sshr	v26.16b, v13.16b, #7
-	sub	v30.16b, v27.16b, v29.16b
-	str	q24, [x13, x7]
-	eor	v23.16b, v17.16b, v28.16b
-	madd	x13, x24, x6, x13
-	str	q30, [x2, #64]
-	ubfx	x24, x9, #7, #1
-	sub	v21.16b, v23.16b, v28.16b
-	sshr	v25.16b, v14.16b, #7
-	eor	v22.16b, v20.16b, v16.16b
-	sub	v27.16b, v22.16b, v16.16b
-	str	q21, [x2, #80]
-	sqabs	v29.16b, v12.16b
-	str	q27, [x2, #96]
-	sqabs	v24.16b, v13.16b
-	sqabs	v17.16b, v14.16b
-	sqadd	v23.16b, v9.16b, v30.16b
-	cmeq	v28.16b, v29.16b, v2.16b
+	ubfx	x21, x9, #1, #1
+	sshr	v31.16b, v9.16b, #7
+	sshr	v25.16b, v10.16b, #7
 	cmeq	v20.16b, v24.16b, v2.16b
-	bsl	v28.16b, v19.16b, v18.16b
-	str	q23, [x14, x7]
-	bsl	v20.16b, v19.16b, v18.16b
-	madd	x14, x21, x6, x14
-	sqadd	v22.16b, v10.16b, v21.16b
-	ubfx	x21, x9, #8, #1
-	cmeq	v16.16b, v17.16b, v2.16b
-	eor	v30.16b, v28.16b, v31.16b
-	bsl	v16.16b, v19.16b, v18.16b
-	str	q22, [x15, x7]
-	sqadd	v29.16b, v11.16b, v27.16b
-	madd	x15, x22, x6, x15
-	ubfx	x22, x9, #9, #1
-	sub	v24.16b, v30.16b, v31.16b
-	sshr	v23.16b, v15.16b, #7
-	eor	v21.16b, v20.16b, v26.16b
-	str	q29, [x16, x7]
-	str	q24, [x2, #112]
-	madd	x16, x23, x6, x16
-	sqabs	v17.16b, v15.16b
-	sqadd	v28.16b, v12.16b, v24.16b
-	sub	v22.16b, v21.16b, v26.16b
-	eor	v27.16b, v16.16b, v25.16b
-	sub	v30.16b, v27.16b, v25.16b
-	str	q22, [x2, #128]
-	cmeq	v31.16b, v17.16b, v2.16b
-	str	q28, [x17, x7]
-	str	q30, [x2, #144]
+	sshr	v19.16b, v11.16b, #7
+	eor	v24.16b, v26.16b, v21.16b
+	madd	x11, x21, x6, x11
+	bsl	v20.16b, v30.16b, v29.16b
+	sqadd	v26.16b, v6.16b, v22.16b
+	sub	v22.16b, v24.16b, v21.16b
+	eor	v24.16b, v28.16b, v27.16b
+	add	x21, x14, x7
+	sub	v21.16b, v24.16b, v27.16b
+	str	q22, [x2, #32]
+	sqabs	v28.16b, v10.16b
+	st1	{v26.16b}, [x22]
+	str	q21, [x2, #48]
+	ubfx	x22, x9, #2, #1
+	sqabs	v24.16b, v11.16b
+	sqadd	v27.16b, v7.16b, v22.16b
+	cmeq	v26.16b, v28.16b, v2.16b
+	madd	x12, x22, x6, x12
+	ubfx	x22, x9, #3, #1
+	cmeq	v22.16b, v24.16b, v2.16b
+	sshr	v28.16b, v12.16b, #7
+	eor	v24.16b, v20.16b, v31.16b
+	st1	{v27.16b}, [x23]
+	sub	v20.16b, v24.16b, v31.16b
+	madd	x13, x22, x6, x13
+	bsl	v26.16b, v30.16b, v29.16b
+	str	q20, [x2, #64]
+	ubfx	x23, x9, #4, #1
+	sqabs	v27.16b, v12.16b
+	bsl	v22.16b, v30.16b, v29.16b
+	sqadd	v24.16b, v8.16b, v21.16b
+	madd	x14, x23, x6, x14
+	sqadd	v31.16b, v9.16b, v20.16b
+	cmeq	v21.16b, v27.16b, v2.16b
+	eor	v20.16b, v26.16b, v25.16b
+	add	x22, x15, x7
+	eor	v27.16b, v22.16b, v19.16b
+	add	x23, x16, x7
+	sub	v26.16b, v20.16b, v25.16b
+	st1	{v24.16b}, [x24]
+	sub	v22.16b, v27.16b, v19.16b
+	st1	{v31.16b}, [x21]
+	bsl	v21.16b, v30.16b, v29.16b
+	str	q26, [x2, #80]
+	str	q22, [x2, #96]
+	ubfx	x24, x9, #5, #1
+	sqabs	v20.16b, v13.16b
+	sqabs	v25.16b, v14.16b
+	ubfx	x21, x9, #6, #1
+	madd	x15, x24, x6, x15
+	sqadd	v24.16b, v10.16b, v26.16b
+	cmeq	v27.16b, v20.16b, v2.16b
+	eor	v19.16b, v21.16b, v28.16b
+	add	x24, x17, x7
+	sub	v31.16b, v19.16b, v28.16b
+	madd	x16, x21, x6, x16
+	bsl	v27.16b, v30.16b, v29.16b
+	st1	{v24.16b}, [x22]
+	str	q31, [x2, #112]
+	ubfx	x21, x9, #7, #1
+	cmeq	v26.16b, v25.16b, v2.16b
+	sshr	v20.16b, v13.16b, #7
+	sqabs	v21.16b, v15.16b
+	bsl	v26.16b, v30.16b, v29.16b
+	madd	x17, x21, x6, x17
+	sqadd	v19.16b, v11.16b, v22.16b
+	sshr	v28.16b, v14.16b, #7
+	and	v24.16b, v16.16b, v17.16b
+	sshr	v25.16b, v15.16b, #7
+	and	v30.16b, v18.16b, v17.16b
+	add	x22, x19, x7
+	eor	v29.16b, v24.16b, v23.16b
+	add	x21, x20, x7
+	eor	v22.16b, v30.16b, v23.16b
+	st1	{v19.16b}, [x23]
+	sub	v16.16b, v29.16b, v23.16b
+	sub	v18.16b, v22.16b, v23.16b
+	cmeq	v17.16b, v21.16b, v2.16b
+	eor	v24.16b, v27.16b, v20.16b
+	eor	v30.16b, v26.16b, v28.16b
+	sub	v19.16b, v24.16b, v20.16b
+	sub	v29.16b, v30.16b, v28.16b
+	bsl	v17.16b, v18.16b, v16.16b
+	str	q19, [x2, #128]
+	str	q29, [x2, #144]
 	add	x2, x2, #160
-	bsl	v31.16b, v19.16b, v18.16b
-	madd	x17, x24, x6, x17
-	sqadd	v20.16b, v13.16b, v22.16b
-	sqadd	v29.16b, v14.16b, v30.16b
-	eor	v24.16b, v31.16b, v23.16b
-	str	q20, [x19, x7]
-	sub	v21.16b, v24.16b, v23.16b
-	str	q29, [x20, x7]
-	madd	x19, x21, x6, x19
-	sqadd	v26.16b, v15.16b, v21.16b
-	madd	x20, x22, x6, x20
-	str	q26, [x4, x7]
+	ubfx	x23, x9, #8, #1
+	sqadd	v22.16b, v12.16b, v31.16b
+	sqadd	v23.16b, v13.16b, v19.16b
+	sqadd	v21.16b, v14.16b, v29.16b
+	madd	x19, x23, x6, x19
+	ubfx	x23, x9, #9, #1
+	st1	{v22.16b}, [x24]
+	st1	{v23.16b}, [x22]
+	eor	v27.16b, v17.16b, v25.16b
+	st1	{v21.16b}, [x21]
+	sub	v26.16b, v27.16b, v25.16b
+	madd	x20, x23, x6, x20
+	sqadd	v24.16b, v15.16b, v26.16b
+	str	q24, [x4, x7]
 	add	x7, x7, #16
 	add	x10, x10, x7
 	add	x11, x11, x7

@@ -86,6 +86,14 @@ def build_chunk_ops(b, D, G, do_p2, do_p1, keep_mag, W=99, K=0, live_off=0,
         vop(b, 'eor', 'o2c', 'o2m' if not do_p1 else 'o2b', 'sS')
         vop(b, 'sub', 'P1', 'o1c', 'sS')
         vop(b, 'sub', 'P2', 'o2c', 'sS')
+        if G:   # degree-1 edge: c2v clamped to int8 only (feeds the syndrome alone)
+            if not do_p1:
+                vop(b, 'and', 'o1u', 'o1a', 'live')
+                vop(b, 'and', 'o2u', 'o2a', 'live')
+            vop(b, 'eor', 'u1c', 'o1u' if not do_p1 else 'o1a', 'sS')
+            vop(b, 'eor', 'u2c', 'o2u' if not do_p1 else 'o2a', 'sS')
+            vop(b, 'sub', 'U1', 'u1c', 'sS')
+            vop(b, 'sub', 'U2', 'u2c', 'sS')
         for e in range(E):
             first.append(len(b.ops))
             ve = 'V%d' % e
@@ -99,7 +107,7 @@ def build_chunk_ops(b, D, G, do_p2, do_p1, keep_mag, W=99, K=0, live_off=0,
                 use(q, me)
             # bsl: eq ? P2 : P1, result in the eq register
             sel = Op('bsl', 'bsl\t{d0}.16b, {s1}.16b, {s2}.16b', ['sel%d' % e],
-                     ['eq%d' % e, 'P2', 'P1'])
+                     ['eq%d' % e, 'P2', 'P1'] if e < D else ['eq%d' % e, 'U2', 'U1'])
             sel.tied = True
             b.add(sel)
             sm = vop(b, 'sshr', 'sm%d' % e, ve); use(sm, ve)

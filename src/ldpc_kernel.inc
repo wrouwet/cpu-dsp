@@ -58,17 +58,25 @@ KN(chunk)(int8_t **p, int8_t *const *end, uint32_t st, uint32_t dup, const int8_
     }
     /* Where v = -128 gives |v| = 128 (x86) the selection below still
      * matches |v| = 127: it can only differ where m1 = m2 = 127. */
-    vec o1 = v_uqsub(v_magfix(m1), off);
-    vec o2 = v_uqsub(v_magfix(m2), off);
-    o1 = v_min(o1, cmax);
-    o2 = v_min(o2, cmax);
+    vec u1 = v_uqsub(v_magfix(m1), off);
+    vec u2 = v_uqsub(v_magfix(m2), off);
+    vec o1 = v_min(u1, cmax);
+    vec o2 = v_min(u2, cmax);
     if (LAST) {
         o1 = v_and(o1, live);
         o2 = v_and(o2, live);
+        u1 = v_and(u1, live);
+        u2 = v_and(u2, live);
     }
     /* sign(c2v_e) = sign(v_e) * sign(S): fold sign(S) into the magnitudes once. */
     o1 = v_cneg(o1, S);
     o2 = v_cneg(o2, S);
+    /* The degree-1 edge's c2v is clamped to int8 only: that column feeds
+     * nothing but the syndrome (see ldpc_decode_scalar). */
+    if (DEG1) {
+        u1 = v_cneg(u1, S);
+        u2 = v_cneg(u2, S);
+    }
 #pragma GCC unroll 32
     for (int e = 0; e < D + DEG1; e++) {
         /* High-degree rows recompute |v| rather than hold D more registers. */
@@ -78,7 +86,8 @@ KN(chunk)(int8_t **p, int8_t *const *end, uint32_t st, uint32_t dup, const int8_
             v_opaque(ve);
             mag_e = v_mag(ve);
         }
-        vec cvn = v_cneg(v_sel(v_eq(mag_e, m1), o2, o1), v[e]);
+        vec cvn = e < D ? v_cneg(v_sel(v_eq(mag_e, m1), o2, o1), v[e])
+                        : v_cneg(v_sel(v_eq(mag_e, m1), u2, u1), v[e]);
         vec an;
         if (!FAST && e < D && __builtin_expect(dup >> e & 1, 0)) {
             /* Repeated column: add this edge's change to the APP as it is

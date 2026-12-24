@@ -196,6 +196,38 @@ int main(void)
     }
 
 
+    /* Stopping at high SNR: with LLRs at the recommended scale (8y/sigma^2)
+     * a degree-1 parity bit can have a wrong channel sign stronger than
+     * c2v_max; the decoder must still report convergence once the bits
+     * are right (its c2v is clamped to int8 only). */
+    int nstop = 0;
+    {
+        struct nr5g_ldpc_seg s;
+        struct nr5g_ldpc_rm rm;
+        nr5g_ldpc_segment(8448, 1, &s);
+        nr5g_ldpc_rm_params(&s, 0, 25344, 2, 0, &rm);
+        static uint8_t e[25344], o[8448];
+        static int8_t el[25344];
+        double sigma = sqrt(1.0 / pow(10, 3.0 / 10));
+        for (int f = 0; f < 12; f++) {
+            for (int i = 0; i < s.K; i++)
+                c[i] = i < s.K_prime ? rnd() & 1 : 0;
+            nr5g_ldpc_encode(&s, c, d);
+            nr5g_ldpc_rate_match(&s, &rm, d, e);
+            for (int i = 0; i < 25344; i++) {
+                long q = lrint(8 * ((e[i] ? -1 : 1) + sigma * gauss()) / (sigma * sigma));
+                el[i] = (int8_t)(q > 127 ? 127 : q < -127 ? -127 : q);
+            }
+            memset(w, 0, s.N);
+            nr5g_ldpc_rate_recover(&s, &rm, el, w);
+            struct nr5g_ldpc_dec_cfg cf = {.max_iter = 10, .offset = 2};
+            int it = nr5g_ldpc_decode(dec, &s, &cf, w, o);
+            int ok = !memcmp(o, c, s.K_prime);
+            CHECK(ok && it > 0, "stop at 3 dB frame %d: it %d bits %s", f, it, ok ? "ok" : "bad");
+            nstop++;
+        }
+    }
+
     /* Rate matching and recovery against the reference: every Qm, RV,
      * limited buffers, repetition (E > N), saturating HARQ combining. */
     int nrmx = 0;
@@ -226,8 +258,8 @@ int main(void)
         CHECK(!memcmp(w1, w2, s.N), "rate recover ref bg%d Z=%d qm%d rv%d E%u", bg, s.Z, qm, rv, E);
         nrmx++;
     }
-    printf("encoder parity %d, packed %d, noiseless %d, simd==scalar %d (widest W=%d), rate-match %d, vs ref %d: %s\n",
-           nenc, npk, ndec, nexact, ldpc_simd_width(384), nrm, nrmx, fails ? "FAILED" : "all passed");
+    printf("encoder parity %d, packed %d, noiseless %d, simd==scalar %d (widest W=%d), rate-match %d, vs ref %d, stop %d: %s\n",
+           nenc, npk, ndec, nexact, ldpc_simd_width(384), nrm, nrmx, nstop, fails ? "FAILED" : "all passed");
     nr5g_ldpc_dec_free(dec);
     return fails != 0;
 }
