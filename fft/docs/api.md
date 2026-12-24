@@ -113,9 +113,9 @@ dsp_fft_plan_destroy(p);
 
 | Value | Kernels |
 |---|---|
-| `DSP_FFT_CORE_AUTO` (default) | radix-4 passes in generated, A55-scheduled assembly, on every core |
+| `DSP_FFT_CORE_AUTO` (default) | generated, A55-scheduled assembly for the radix-3/4/5/8 passes, on every core |
 | `DSP_FFT_CORE_A55` | the same kernels and the same bits as AUTO |
-| `DSP_FFT_CORE_A78` | compiler-scheduled NEON with radix-8 middle passes (fewer passes, fewer loads and stores) |
+| `DSP_FFT_CORE_A78` | compiler-scheduled NEON intrinsics, radix-8 middle passes for powers of two (fewer passes, fewer loads and stores) |
 
 The choice is per plan and never made behind the caller's back, for two
 reasons:
@@ -132,10 +132,14 @@ reasons:
    model (an A76/A78-class core; LLVM 21's `-mcpu=cortex-a78` uses the
    Cortex-A57 scheduling model, so N1 is the closer reference). The
    radix-8 A78 plan gains another 8-9% on the A78 model and 2-3% on N1
-   (1024 and 4096 points), and loses 40% on the A55.
+   (1024 and 4096 points), and loses 40% on the A55. For the DFT-s-OFDM
+   sizes (radix 3 and 5) the A55 assembly is 18-24% faster on the A55
+   and 3-6% slower on the A78 model (N1 within 3%) than the C kernels;
+   AUTO keeps the assembly, A78 plans the C kernels.
 
 So threads that may migrate between A55 and A78 cores use AUTO: no
-detection, nothing to go stale after a migration, no per-call cost.
+detection, nothing to go stale after a migration, no per-call cost, and
+results that do not depend on the core.
 Threads pinned to big cores can create their plans with
 `DSP_FFT_CORE_A78`. Q15 power-of-two plans use the same factorisation
 for every choice, so cs16/rs16 results are identical across choices.

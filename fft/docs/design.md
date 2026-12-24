@@ -86,14 +86,20 @@ priority seeds, the schedule llvm-mca rates best is kept.
 | f32 radix-4 middle, s >= 16 (two groups) | 55 | 32 |
 | f32 radix-4 last | 25 | 16 |
 | f32 radix-8 last | 74 | 32 |
+| f32 radix-3 middle, s = 4 / s >= 8 | 21 / 28 | 12 |
+| f32 radix-5 middle, s = 4 / s >= 8 | 44 / 48 | 20 |
+| f32 radix-3 / radix-5 last | 20 / 40 | 12 / 20 |
 | Q15 radix-4 first pass (halving) | 45 | 32 |
 | Q15 radix-4 middle, s = 4 (halving) | 45 | 32 |
 | Q15 radix-4 middle, s >= 16 (two groups, halving) | 76 | 64 |
 | Q15 radix-4 last (halving) | 32 | 32 |
 
-Radix-3/5 passes and the mixed halving patterns of the Q15 engine use the
-NEON intrinsics; `-ffp-contract=off` keeps the compiler from fusing
-multiply-adds the assembly does not fuse, so both give identical bits.
+The radix-3/5 butterflies load x[0] two more times so their multiply-add
+chains can accumulate into fresh registers (an accumulating instruction
+overwrites its addend; the allocator rejects one whose addend is still
+needed). The mixed halving patterns of the Q15 engine, n = 12 and the
+DSP_FFT_CORE_A78 plans use NEON intrinsics; `-ffp-contract=off` keeps the
+compiler from fusing multiply-adds that the assembly does not fuse.
 
 ## Measuring
 
