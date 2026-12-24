@@ -34,7 +34,18 @@ llvm-mca cycle estimates (tools/mca_trace.py: executed basic blocks under
 qemu x llvm-mca steady-state cost per block; no caches). See
 docs/design.md for the method, the per-kernel numbers and ArmRAL.
 
-DESIGN_TABLE
+| Workload | A55 cycles | A78 cycles |
+|---|---|---|
+| NR PSS search, 20 ms at 1.92 Msps (3 N_ID2, every lag) | 5.70 M | 2.75 M |
+| NR PSS search, 20 ms at 3.84 / 7.68 Msps | 19.3 M / 49.5 M | 9.1 M / 23.0 M |
+| NR SSS 336 / 1008 hypotheses | 69 k / 204 k | 33 k / 96 k |
+| PBCH DMRS (8 hypotheses) | 54 k | 23 k |
+| PRACH L = 839, 64 preambles, per antenna | 112 k | 81 k |
+| DVB-S2 PL frame sync per normal frame + PLSC | 3.69 M | 1.25 M |
+
+Against ArmRAL 26.10 building the same PSS correlation from
+`armral_cmplx_vecdot_*` / `armral_corr_coeff_i16`: 9.5-19x fewer A55
+cycles, 6-19x fewer A78 cycles.
 
 ## Verification
 
