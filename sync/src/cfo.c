@@ -179,14 +179,27 @@ void dsp_sync_nco_mix_cf32(struct dsp_sync_nco *o, const float *x, float *y, lon
         long j = 0;
 #ifdef SYNC_NEON
         float32x4_t vsr = vld1q_f32(sr), vsi = vld1q_f32(si);
-        for (; j + 4 <= bl; j += 4) {
-            float tr = T[2 * (j / 4)], ti = T[2 * (j / 4) + 1];
-            float32x4_t wr = vfmsq_n_f32(vmulq_n_f32(vsr, tr), vsi, ti);
-            float32x4_t wi = vfmaq_n_f32(vmulq_n_f32(vsi, tr), vsr, ti);
-            float32x4x2_t a = vld2q_f32(x + 2 * (i + j)), r;
-            r.val[0] = vfmsq_f32(vmulq_f32(a.val[0], wr), a.val[1], wi);
-            r.val[1] = vfmaq_f32(vmulq_f32(a.val[1], wr), a.val[0], wi);
+        /* 8 samples per iteration: two independent chains hide the FMA
+         * latency on the in-order A55 */
+        for (; j + 8 <= bl; j += 8) {
+            float32x4_t t = vld1q_f32(T + 2 * (j / 4));   /* T[g], T[g+1] */
+            float32x4x2_t a = vld2q_f32(x + 2 * (i + j)), b = vld2q_f32(x + 2 * (i + j) + 8), r, q;
+            float32x4_t wr0 = vmulq_laneq_f32(vsr, t, 0), wi0 = vmulq_laneq_f32(vsi, t, 0);
+            float32x4_t wr1 = vmulq_laneq_f32(vsr, t, 2), wi1 = vmulq_laneq_f32(vsi, t, 2);
+            wr0 = vfmsq_laneq_f32(wr0, vsi, t, 1);
+            wi0 = vfmaq_laneq_f32(wi0, vsr, t, 1);
+            wr1 = vfmsq_laneq_f32(wr1, vsi, t, 3);
+            wi1 = vfmaq_laneq_f32(wi1, vsr, t, 3);
+            r.val[0] = vmulq_f32(a.val[0], wr0);
+            r.val[1] = vmulq_f32(a.val[1], wr0);
+            q.val[0] = vmulq_f32(b.val[0], wr1);
+            q.val[1] = vmulq_f32(b.val[1], wr1);
+            r.val[0] = vfmsq_f32(r.val[0], a.val[1], wi0);
+            r.val[1] = vfmaq_f32(r.val[1], a.val[0], wi0);
+            q.val[0] = vfmsq_f32(q.val[0], b.val[1], wi1);
+            q.val[1] = vfmaq_f32(q.val[1], b.val[0], wi1);
             vst2q_f32(y + 2 * (i + j), r);
+            vst2q_f32(y + 2 * (i + j) + 8, q);
         }
 #endif
         for (; j < bl; j++) {
@@ -238,6 +251,26 @@ void dsp_sync_nco_mix_cs16(struct dsp_sync_nco *o, const int16_t *x, int16_t *y,
             si[k] = sat16((float)((c * lane[2 * k + 1] + s * lane[2 * k]) * 32767.0));
         }
         int16x8_t vsr = vld1q_s16(sr), vsi = vld1q_s16(si);
+        for (; j + 16 <= bl; j += 16) {   /* two independent chains (A55 latency) */
+            int16x4_t t = vld1_s16(Tq + 2 * (j / 8));   /* T[g], T[g+1] */
+            int16x8x2_t a = vld2q_s16(x + 2 * (i + j)), b = vld2q_s16(x + 2 * (i + j) + 16), r, q;
+            int16x8_t wr0 = vqrdmulhq_lane_s16(vsr, t, 0), wi0 = vqrdmulhq_lane_s16(vsi, t, 0);
+            int16x8_t wr1 = vqrdmulhq_lane_s16(vsr, t, 2), wi1 = vqrdmulhq_lane_s16(vsi, t, 2);
+            wr0 = vqrdmlshq_lane_s16(wr0, vsi, t, 1);
+            wi0 = vqrdmlahq_lane_s16(wi0, vsr, t, 1);
+            wr1 = vqrdmlshq_lane_s16(wr1, vsi, t, 3);
+            wi1 = vqrdmlahq_lane_s16(wi1, vsr, t, 3);
+            r.val[0] = vqrdmulhq_s16(a.val[0], wr0);
+            r.val[1] = vqrdmulhq_s16(a.val[1], wr0);
+            q.val[0] = vqrdmulhq_s16(b.val[0], wr1);
+            q.val[1] = vqrdmulhq_s16(b.val[1], wr1);
+            r.val[0] = vqrdmlshq_s16(r.val[0], a.val[1], wi0);
+            r.val[1] = vqrdmlahq_s16(r.val[1], a.val[0], wi0);
+            q.val[0] = vqrdmlshq_s16(q.val[0], b.val[1], wi1);
+            q.val[1] = vqrdmlahq_s16(q.val[1], b.val[0], wi1);
+            vst2q_s16(y + 2 * (i + j), r);
+            vst2q_s16(y + 2 * (i + j) + 16, q);
+        }
         for (; j + 8 <= bl; j += 8) {
             int16x4_t t = vld1_s16(Tq + 2 * (j / 8));   /* lanes 0, 1 used */
             int16x8_t wr = vqrdmlshq_lane_s16(vqrdmulhq_lane_s16(vsr, t, 0), vsi, t, 1);

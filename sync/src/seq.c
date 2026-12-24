@@ -101,10 +101,12 @@ void dsp_sync_gold(uint32_t c_init, int len, uint8_t *c)
     const uint32_t M28 = (1u << 28) - 1;
     uint32_t x1 = 1, x2 = c_init & 0x7fffffffu;
     for (int n = 0; n < 1600 + len; n += 28) {
-        uint32_t o = (x1 ^ x2) & M28;   /* c bits at n..n+27 */
-        for (int b = 0; b < 28; b++) {
-            int m = n + b - 1600;
-            if (m >= 0 && m < len) c[m] = (uint8_t)((o >> b) & 1);
+        if (n + 28 > 1600) {
+            uint32_t o = (x1 ^ x2) & M28;   /* c bits at n..n+27 */
+            for (int b = 0; b < 28; b++) {
+                int m = n + b - 1600;
+                if (m >= 0 && m < len) c[m] = (uint8_t)((o >> b) & 1);
+            }
         }
         uint32_t n1 = ((x1 >> 3) ^ x1) & M28;
         uint32_t n2 = ((x2 >> 3) ^ (x2 >> 2) ^ (x2 >> 1) ^ x2) & M28;
