@@ -88,9 +88,74 @@ void NAME(const T *const *x, unsigned L, size_t n, T *d)                        
 #define ST2_8(p, v) vst2q_u8((uint8_t *)(p), v)
 #define ST3_8(p, v) vst3q_u8((uint8_t *)(p), v)
 #define ST4_8(p, v) vst4q_u8((uint8_t *)(p), v)
-GEN_MAP(dsp_ofdm_layer_map_cf32, dsp_cf32_t, uint64x2, LD2_64, LD3_64, LD4_64, ST1_64, 2)
+/* cf32: ZIP1/ZIP2 on 64-bit lanes instead of LD2/LD3/LD4 (both llvm-mca
+ * models charge structure loads to the FP pipes): 4 symbols per layer and
+ * step, one permute per output vector. */
+void dsp_ofdm_layer_map_cf32(const dsp_cf32_t *d, unsigned L, size_t n, dsp_cf32_t *const *x)
+{
+    size_t i = 0;
+    const uint64_t *s = (const uint64_t *)d;
+    if (L == 1) { ofdm_copy((uint8_t *)x[0], (const uint8_t *)d, n * 8); return; }
+    if (L == 2) {
+        uint64_t *a = (uint64_t *)x[0], *b = (uint64_t *)x[1];
+        for (; i + 4 <= n; i += 4) {
+            uint64x2_t q0 = vld1q_u64(s + 2 * i), q1 = vld1q_u64(s + 2 * i + 2);
+            uint64x2_t q2 = vld1q_u64(s + 2 * i + 4), q3 = vld1q_u64(s + 2 * i + 6);
+            vst1q_u64(a + i, vzip1q_u64(q0, q1)); vst1q_u64(b + i, vzip2q_u64(q0, q1));
+            vst1q_u64(a + i + 2, vzip1q_u64(q2, q3)); vst1q_u64(b + i + 2, vzip2q_u64(q2, q3));
+        }
+    } else if (L == 3) {
+        uint64_t *a = (uint64_t *)x[0], *b = (uint64_t *)x[1], *c = (uint64_t *)x[2];
+        for (; i + 2 <= n; i += 2) {
+            uint64x2_t q0 = vld1q_u64(s + 3 * i), q1 = vld1q_u64(s + 3 * i + 2), q2 = vld1q_u64(s + 3 * i + 4);
+            vst1q_u64(a + i, vcombine_u64(vget_low_u64(q0), vget_high_u64(q1)));   /* d0 d3 */
+            vst1q_u64(b + i, vextq_u64(q0, q2, 1));                                 /* d1 d4 */
+            vst1q_u64(c + i, vcombine_u64(vget_low_u64(q1), vget_high_u64(q2)));   /* d2 d5 */
+        }
+    } else if (L == 4) {
+        uint64_t *a = (uint64_t *)x[0], *b = (uint64_t *)x[1], *c = (uint64_t *)x[2], *e = (uint64_t *)x[3];
+        for (; i + 2 <= n; i += 2) {
+            uint64x2_t q0 = vld1q_u64(s + 4 * i), q1 = vld1q_u64(s + 4 * i + 2);
+            uint64x2_t q2 = vld1q_u64(s + 4 * i + 4), q3 = vld1q_u64(s + 4 * i + 6);
+            vst1q_u64(a + i, vzip1q_u64(q0, q2)); vst1q_u64(b + i, vzip2q_u64(q0, q2));
+            vst1q_u64(c + i, vzip1q_u64(q1, q3)); vst1q_u64(e + i, vzip2q_u64(q1, q3));
+        }
+    }
+    for (; i < n; i++)
+        for (unsigned l = 0; l < L; l++) x[l][i] = d[L * i + l];
+}
 GEN_MAP(dsp_ofdm_layer_map_cs16, dsp_cs16_t, uint32x4, LD2_32, LD3_32, LD4_32, ST1_32, 4)
-GEN_DEMAP(dsp_ofdm_layer_demap_cf32, dsp_cf32_t, uint64x2, ST2_64, ST3_64, ST4_64, LD1_64, 2)
+void dsp_ofdm_layer_demap_cf32(const dsp_cf32_t *const *x, unsigned L, size_t n, dsp_cf32_t *d)
+{
+    size_t i = 0;
+    uint64_t *o = (uint64_t *)d;
+    if (L == 1) { ofdm_copy((uint8_t *)d, (const uint8_t *)x[0], n * 8); return; }
+    if (L == 2) {
+        const uint64_t *a = (const uint64_t *)x[0], *b = (const uint64_t *)x[1];
+        for (; i + 2 <= n; i += 2) {
+            uint64x2_t p = vld1q_u64(a + i), q = vld1q_u64(b + i);
+            vst1q_u64(o + 2 * i, vzip1q_u64(p, q)); vst1q_u64(o + 2 * i + 2, vzip2q_u64(p, q));
+        }
+    } else if (L == 3) {
+        const uint64_t *a = (const uint64_t *)x[0], *b = (const uint64_t *)x[1], *c = (const uint64_t *)x[2];
+        for (; i + 2 <= n; i += 2) {
+            uint64x2_t p = vld1q_u64(a + i), q = vld1q_u64(b + i), r = vld1q_u64(c + i);
+            vst1q_u64(o + 3 * i, vzip1q_u64(p, q));                                 /* a0 b0 */
+            vst1q_u64(o + 3 * i + 2, vcombine_u64(vget_low_u64(r), vget_high_u64(p))); /* c0 a1 */
+            vst1q_u64(o + 3 * i + 4, vzip2q_u64(q, r));                             /* b1 c1 */
+        }
+    } else if (L == 4) {
+        const uint64_t *a = (const uint64_t *)x[0], *b = (const uint64_t *)x[1];
+        const uint64_t *c = (const uint64_t *)x[2], *e = (const uint64_t *)x[3];
+        for (; i + 2 <= n; i += 2) {
+            uint64x2_t p = vld1q_u64(a + i), q = vld1q_u64(b + i), r = vld1q_u64(c + i), t = vld1q_u64(e + i);
+            vst1q_u64(o + 4 * i, vzip1q_u64(p, q)); vst1q_u64(o + 4 * i + 2, vzip1q_u64(r, t));
+            vst1q_u64(o + 4 * i + 4, vzip2q_u64(p, q)); vst1q_u64(o + 4 * i + 6, vzip2q_u64(r, t));
+        }
+    }
+    for (; i < n; i++)
+        for (unsigned l = 0; l < L; l++) d[L * i + l] = x[l][i];
+}
 GEN_DEMAP(dsp_ofdm_layer_demap_cs16, dsp_cs16_t, uint32x4, ST2_32, ST3_32, ST4_32, LD1_32, 4)
 /* LLR groups of qm bytes as one element: qm = 2 (16 bit), 4 (32), 8 (64) */
 typedef struct { uint8_t b[2]; } g2_t;

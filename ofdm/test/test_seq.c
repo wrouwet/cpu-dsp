@@ -154,8 +154,14 @@ void test_sequences(const char *dir);
 int main(int argc, char **argv)
 {
     const char *dir = argc > 1 ? argv[1] : "ofdm/test/vectors";
-    test_gold();
-    test_gold_vectors(dir);
+    /* both kernel sets: the generated A55 assembly and the compiled loops */
+    for (int tune = 0; tune <= 1; tune++) {
+        dsp_ofdm_set_tuning(tune);
+        printf("tuning %s:\n", tune ? "A78 (compiled NEON)" : "A55 (generated assembly on AArch64)");
+        test_gold();
+        test_gold_vectors(dir);
+    }
+    dsp_ofdm_set_tuning(DSP_OFDM_TUNE_AUTO);
     test_sequences(dir);
     printf(fails ? "test_seq: %d FAILURES\n" : "test_seq: all passed\n", fails);
     return fails != 0;

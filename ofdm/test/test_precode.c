@@ -175,8 +175,11 @@ static void test_precode_cs16(void)
 int main(void)
 {
     test_layers();
-    test_precode_cf32();
-    test_precode_cs16();
+    for (int tune = 0; tune <= 1; tune++) {
+        dsp_ofdm_set_tuning(tune);
+        test_precode_cf32();
+        test_precode_cs16();
+    }
     printf(fails ? "test_precode: %d FAILURES\n" : "test_precode: all passed\n", fails);
     return fails != 0;
 }
