@@ -278,31 +278,35 @@ void dsp_eq_combine(int n, int n_in, const float *const in[], const float *w, fl
 
 float dsp_eq_noise_est(int n, const float *ls, float *pwr)
 {
-    double e2 = 0, p2 = 0;
+    /* e_i = ls_{i-1} - 3 ls_i + 3 ls_{i+1} - ls_{i+2}: zero for any channel
+     * quadratic over four pilots; E|e|^2 = 20 s2 for white noise */
+    double p2 = 0, e2;
     for (int i = 0; i < n; i++)
         p2 += (double)ls[2 * i] * ls[2 * i] + (double)ls[2 * i + 1] * ls[2 * i + 1];
     int i = 1;
-    vf acc = vf_dup(0), half = vf_dup(0.5f);
-    for (; i + 4 <= n - 1; i += 4) {
-        vf ar, ai, br, bi, cr, ci;
+    vf acc = vf_dup(0), three = vf_dup(3.0f);
+    for (; i + 4 <= n - 2; i += 4) {
+        vf ar, ai, br, bi, cr, ci, dr, di;
         vf_ld2(ls + 2 * (i - 1), &ar, &ai);
         vf_ld2(ls + 2 * i, &br, &bi);
         vf_ld2(ls + 2 * (i + 1), &cr, &ci);
-        vf er = vf_fms(br, vf_add(ar, cr), half), ei = vf_fms(bi, vf_add(ai, ci), half);
+        vf_ld2(ls + 2 * (i + 2), &dr, &di);
+        vf er = vf_fma(vf_sub(ar, dr), vf_sub(cr, br), three);
+        vf ei = vf_fma(vf_sub(ai, di), vf_sub(ci, bi), three);
         acc = vf_fma(acc, er, er);
         acc = vf_fma(acc, ei, ei);
     }
     float t[4];
     vf_st(t, acc);
     e2 = (double)t[0] + t[1] + t[2] + t[3];
-    for (; i < n - 1; i++) {
-        float er = ls[2 * i] - 0.5f * (ls[2 * i - 2] + ls[2 * i + 2]);
-        float ei = ls[2 * i + 1] - 0.5f * (ls[2 * i - 1] + ls[2 * i + 3]);
+    for (; i < n - 2; i++) {
+        float er = ls[2 * i - 2] - ls[2 * i + 4] + 3 * (ls[2 * i + 2] - ls[2 * i]);
+        float ei = ls[2 * i - 1] - ls[2 * i + 5] + 3 * (ls[2 * i + 3] - ls[2 * i + 1]);
         e2 += (double)er * er + (double)ei * ei;
     }
     if (pwr)
         *pwr = n > 0 ? (float)(p2 / n) : 0.0f;
-    return n >= 3 ? (float)(e2 / (1.5 * (n - 2))) : 0.0f;
+    return n >= 4 ? (float)(e2 / (20.0 * (n - 3))) : 0.0f;
 }
 
 void dsp_eq_cov(int n_rx, int n, const float *const e[], float *rnn)

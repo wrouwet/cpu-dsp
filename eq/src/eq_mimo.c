@@ -24,7 +24,11 @@
 #include "eq_vec.h"
 #include "eq_internal.h"
 
-#define UNR _Pragma("GCC unroll 16")
+#if EQ_NEON
+#define UNR _Pragma("GCC unroll 16")   /* every matrix in registers */
+#else
+#define UNR                            /* portable build: compile time first */
+#endif
 #define MAXR 8
 #define MAXL 4
 #define MAXU 4   /* max RE vectors interleaved per step */
@@ -455,6 +459,24 @@ AI void kern_grp(const int NR, const int NL, const int MMSE, const int IRC,
 
 /* ---- instantiation and dispatch --------------------------------------- */
 
+_Static_assert(offsetof(struct kargs, h) == 64 && offsetof(struct kargs, x) == 320 &&
+               offsetof(struct kargs, nv) == 352 && offsetof(struct kargs, s2) == 384,
+               "struct kargs layout is hard-coded in eq_a55.S (eq/tools/gen_eq_a55.py)");
+
+EQ_HIDDEN int eq_use_asm = 1;
+
+#if EQ_NEON && defined(EQ_HAVE_A55)
+/* generated assembly: per-RE kernels, white noise, U RE vectors per loop */
+#define EQ_A55(R, L, M, U, f) EQ_HIDDEN void f(const struct kargs *, int);
+#include "eq_a55.h"
+#undef EQ_A55
+static const struct { unsigned char nr, nl, mmse, u; void (*f)(const struct kargs *, int); } a55tab[] = {
+#define EQ_A55(R, L, M, U, f) {R, L, M, U, f},
+#include "eq_a55.h"
+#undef EQ_A55
+};
+#endif
+
 typedef void (*kern_fn)(const struct kargs *, int);
 
 /* RE vectors interleaved per step in the per-RE kernels (register budget) */
@@ -588,7 +610,30 @@ static void run_span(const struct kargs *a, int NR, int NL, int mmse, int irc, i
     kern_fn kre = ktab[ri][NL - 1][0][mmse][irc];
     int done = 0;
     if (S == 1) {
-        kre(a, n / 4);
+        int nvec = n / 4, dv = 0;
+#if EQ_NEON && defined(EQ_HAVE_A55)
+        if (!irc && eq_use_asm)
+            for (unsigned k = 0; k < sizeof a55tab / sizeof a55tab[0]; k++)
+                if (a55tab[k].nr == NR && a55tab[k].nl == NL && a55tab[k].mmse == mmse) {
+                    dv = nvec - nvec % a55tab[k].u;
+                    if (dv)
+                        a55tab[k].f(a, dv);
+                    break;
+                }
+#endif
+        if (dv < nvec) {
+            struct kargs b = *a;
+            for (int r = 0; r < NR; r++)
+                b.y[r] += 8 * (size_t)dv;
+            for (int q = 0; q < NR * NL; q++)
+                b.h[q] += 8 * (size_t)dv;
+            for (int l = 0; l < NL; l++) {
+                b.x[l] += 8 * (size_t)dv;
+                b.nv[l] += 4 * (size_t)dv;
+            }
+            b.re0 += 4 * dv;
+            kre(&b, nvec - dv);
+        }
         done = n & ~3;
     } else if (S % 4 == 0) {
         int nblk = n / (4 * S);

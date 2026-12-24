@@ -147,11 +147,11 @@ void dsp_eq_time_weights(int n_dmrs, const int *dmrs_sym, int n_sym, const int *
 void dsp_eq_combine(int n, int n_in, const float *const in[], const float *w, float *out);
 
 /* Noise variance from LS estimates on a uniform pilot grid, from the
- * second difference e_i = ls_i - (ls_{i-1} + ls_{i+1})/2, which cancels
- * any channel linear across three pilots: returns mean|e|^2 / 1.5. The
+ * third difference e_i = ls_{i-1} - 3 ls_i + 3 ls_{i+1} - ls_{i+2}, which
+ * cancels any channel quadratic across four pilots: returns mean|e|^2/20. The
  * result is in units of |y|^2 / |ref * scale|^2; with unit pilots and
  * scale = 1 it is the per-RE noise variance. Optionally returns the mean
- * |ls|^2 (signal plus noise power) in *pwr. n >= 3. */
+ * |ls|^2 (signal plus noise power) in *pwr. n >= 4. */
 float dsp_eq_noise_est(int n, const float *ls, float *pwr);
 
 /* Noise-plus-interference covariance for MMSE-IRC: rnn = (1/n) sum_i

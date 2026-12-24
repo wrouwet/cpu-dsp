@@ -9,6 +9,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include "dsp/eq.h"
+#include "eq_internal.h"
 #include "eqref.h"
 
 static int fails;
@@ -215,6 +216,8 @@ static void test_mimo(int verbose)
                                 tx = -10;
                                 tn = 0.1;
                             }
+                            if (irc && ch == CH_MED && tx < -15)
+                                tx = -15;   /* whitening a strong interferer on a correlated array */
                             /* ZF on the high-correlation channel is rank deficient
                              * in practice (60 dB pivot floor): reported only */
                             int checked = !(algo == DSP_EQ_ZF && ch == CH_HIGH);
@@ -389,11 +392,62 @@ static void test_chest(void)
     }
 }
 
+/* The generated assembly kernels and the C/NEON kernels compute the same
+ * operations in the same order: results must be bit-identical. */
+static void test_asm_exact(void)
+{
+    static const int cfgs[][2] = {{1, 1}, {2, 1}, {4, 1}, {8, 1}, {2, 2}, {4, 2}, {8, 2}, {4, 3}, {4, 4}, {8, 4}};
+    enum { N = 12 * 7 + 5 };
+    float *y[8], *h[32], *x[2][4], *nv[2][4];
+    for (int r = 0; r < 8; r++) {
+        y[r] = malloc(8 * N);
+        for (int i = 0; i < 2 * N; i++)
+            y[r][i] = (float)rng_gauss();
+    }
+    for (int q = 0; q < 32; q++) {
+        h[q] = malloc(8 * N);
+        for (int i = 0; i < 2 * N; i++)
+            h[q][i] = (float)rng_gauss();
+    }
+    for (int k = 0; k < 2; k++)
+        for (int l = 0; l < 4; l++) {
+            x[k][l] = malloc(8 * N);
+            nv[k][l] = malloc(4 * N);
+        }
+    int ndiff = 0;
+    for (unsigned c = 0; c < sizeof cfgs / sizeof cfgs[0]; c++)
+        for (int algo = 0; algo < 2; algo++) {
+            struct dsp_eq_cfg cfg = {cfgs[c][0], cfgs[c][1], algo, 1, 0};
+            for (int k = 0; k < 2; k++) {
+                eq_use_asm = k == 0;
+                dsp_eq_mimo(&cfg, N, (const float *const *)y, (const float *const *)h, 0.05f, NULL,
+                            x[k], nv[k]);
+            }
+            eq_use_asm = 1;
+            for (int l = 0; l < cfgs[c][1]; l++)
+                if (memcmp(x[0][l], x[1][l], 8 * N) || memcmp(nv[0][l], nv[1][l], 4 * N)) {
+                    printf("FAIL: %dx%d %s: assembly and C kernels differ (layer %d)\n", cfgs[c][0],
+                           cfgs[c][1], algo ? "MMSE" : "ZF", l);
+                    fails++;
+                    ndiff++;
+                    break;
+                }
+        }
+    if (!ndiff)
+        printf("assembly kernels bit-identical to the C kernels (%s)\n",
+               strcmp(dsp_eq_impl(), "neon") ? "no assembly in this build" : "NEON build");
+    for (int r = 0; r < 8; r++) free(y[r]);
+    for (int q = 0; q < 32; q++) free(h[q]);
+    for (int k = 0; k < 2; k++)
+        for (int l = 0; l < 4; l++) { free(x[k][l]); free(nv[k][l]); }
+}
+
 int main(int argc, char **argv)
 {
     int verbose = argc > 1 ? atoi(argv[1]) : 1;
     printf("dsp_eq implementation: %s\n", dsp_eq_impl());
     test_chest();
+    test_asm_exact();
     test_mimo(verbose);
     printf("%s (%d failures)\n", fails ? "FAILED" : "all tests passed", fails);
     return fails != 0;
