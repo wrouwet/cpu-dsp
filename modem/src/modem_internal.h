@@ -62,4 +62,23 @@ void dsp_apsk_llr_cs16(const struct dsp_mod *m, const dsp_cs16_t *x, size_t n, f
 void dsp_apsk_llr_cf32(const struct dsp_mod *m, const dsp_cf32_t *x, size_t n, float n0,
                        const float *sinr, void *llr, int out16);
 
+/* Kernel loop over blocks of 8 symbols, U blocks per iteration in one
+ * basic block so the scheduler can interleave independent blocks (the
+ * in-order Cortex-A55 needs that to hide latencies), then single blocks.
+ * The body sees 'k', the first symbol of its block. */
+#define KLOOP8(U, ...)                                                               \
+    do {                                                                             \
+        size_t k0_ = 0;                                                              \
+        for (; k0_ + 8 * (size_t)(U) <= n; k0_ += 8 * (size_t)(U)) {                 \
+            _Pragma("GCC unroll 16") for (int u_ = 0; u_ < (U); u_++) {              \
+                const size_t k = k0_ + 8 * (size_t)u_;                               \
+                __VA_ARGS__                                                          \
+            }                                                                        \
+        }                                                                            \
+        for (; k0_ + 8 <= n; k0_ += 8) {                                             \
+            const size_t k = k0_;                                                    \
+            __VA_ARGS__                                                              \
+        }                                                                            \
+    } while (0)
+
 #endif

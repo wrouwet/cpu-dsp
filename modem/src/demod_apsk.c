@@ -213,7 +213,7 @@ static inline void store_f(void *llr, size_t idx, float v, int o16)
             if (n_ > 2)                                                           \
                 for (int i_ = 0; i_ < n_ / 2; i_++) L[n_ + i_] = MIN(L[2 * i_], L[2 * i_ + 1]); \
         }                                                                         \
-        mu = (nc) ? MIN((lo)[0], (hi)[0]) : (mt)[0];                              \
+        mu = MIN((lo)[0], (hi)[0]);   /* nc >= 1 for every shape */           \
     } while (0)
 
 /* byte interleave of nb (5..8) int8x8 vectors held pairwise in q registers */
@@ -286,8 +286,8 @@ static inline void scale_vec8(const float *sinr, float c, int16x8_t *M, int16x8_
 
 /* cs16, 8 symbols per iteration */
 static inline __attribute__((always_inline)) void
-apsk_neon16(const struct dsp_mod *m, const dsp_cs16_t *x, size_t n, struct qscale sc, const float *sinr,
-            void *llr, int o16, const int K, const int nb, const int fold, const int rot)
+apsk_neon16(const struct dsp_mod *m, const dsp_cs16_t *restrict x, size_t n, struct qscale sc, const float *sinr,
+            void *restrict llr, int o16, const int K, const int nb, const int fold, const int rot, const int U)
 {
     const int nc = fold ? nb - 2 : nb;
     const int16_t *b = m->base16;
@@ -295,7 +295,7 @@ apsk_neon16(const struct dsp_mod *m, const dsp_cs16_t *x, size_t n, struct qscal
     const int shl = sinr || sc.e;
     const int pb = m->pbit, qb = m->qbit;
     const int16x8_t p0 = vdupq_n_s16((int16_t)-m->p0), q0 = vdupq_n_s16((int16_t)-m->q0);
-    for (size_t k = 0; k + 8 <= n; k += 8) {
+    KLOOP8(U, 
         int16x8x2_t in = vld2q_s16((const int16_t *)(x + k));
         int16x8_t a = in.val[0], c = in.val[1];
         if (rot) {
@@ -350,20 +350,20 @@ apsk_neon16(const struct dsp_mod *m, const dsp_cs16_t *x, size_t n, struct qscal
             }
             store_bits8((int8_t *)llr + k * nb, nb, L);
         }
-    }
+        );
 }
 
 /* cf32, 8 symbols per iteration (two halves of 4) */
 static inline __attribute__((always_inline)) void
-apsk_neonf(const struct dsp_mod *m, const dsp_cf32_t *x, size_t n, float f, const float *sinr,
-           void *llr, int o16, const int K, const int nb, const int fold, const int rot)
+apsk_neonf(const struct dsp_mod *m, const dsp_cf32_t *restrict x, size_t n, float f, const float *sinr,
+           void *restrict llr, int o16, const int K, const int nb, const int fold, const int rot, const int U)
 {
     const int nc = fold ? nb - 2 : nb;
     const float *b = m->base;
     const int pb = m->pbit, qb = m->qbit;
     const uint32x4_t sgn = vdupq_n_u32(0x80000000u);
     const uint32x4_t p0 = vdupq_n_u32(m->p0 ? 0x80000000u : 0), q0 = vdupq_n_u32(m->q0 ? 0x80000000u : 0);
-    for (size_t k = 0; k + 8 <= n; k += 8) {
+    KLOOP8(U, 
         int32x4_t R[8][2];
         for (int h = 0; h < 2; h++) {
             float32x4x2_t in = vld2q_f32((const float *)(x + k + 4 * h));
@@ -417,19 +417,19 @@ apsk_neonf(const struct dsp_mod *m, const dsp_cf32_t *x, size_t n, float f, cons
                 L[i] = vmax_s8(vqmovn_s16(vqmovn_high_s32(vqmovn_s32(R[i][0]), R[i][1])), vdup_n_s8(-127));
             store_bits8((int8_t *)llr + k * nb, nb, L);
         }
-    }
+        );
 }
 
 /* shapes: (base points, bits, folded, rotated) */
 #define APSK_SHAPES(F, ...)                                                               \
-    if (fold && rot && K == 2 && nb == 3) F(__VA_ARGS__, 2, 3, 1, 1);                     \
-    else if (fold && !rot && K == 4 && nb == 4) F(__VA_ARGS__, 4, 4, 1, 0);               \
-    else if (fold && !rot && K == 8 && nb == 5) F(__VA_ARGS__, 8, 5, 1, 0);               \
-    else if (fold && !rot && K == 16 && nb == 6) F(__VA_ARGS__, 16, 6, 1, 0);             \
-    else if (fold && !rot && K == 32 && nb == 7) F(__VA_ARGS__, 32, 7, 1, 0);             \
-    else if (fold && !rot && K == 64 && nb == 8) F(__VA_ARGS__, 64, 8, 1, 0);             \
-    else if (!fold && !rot && K == 8 && nb == 3) F(__VA_ARGS__, 8, 3, 0, 0);              \
-    else if (!fold && !rot && K == 32 && nb == 5) F(__VA_ARGS__, 32, 5, 0, 0);            \
+    if (fold && rot && K == 2 && nb == 3) F(__VA_ARGS__, 2, 3, 1, 1, 2);                     \
+    else if (fold && !rot && K == 4 && nb == 4) F(__VA_ARGS__, 4, 4, 1, 0, 2);               \
+    else if (fold && !rot && K == 8 && nb == 5) F(__VA_ARGS__, 8, 5, 1, 0, 1);               \
+    else if (fold && !rot && K == 16 && nb == 6) F(__VA_ARGS__, 16, 6, 1, 0, 1);             \
+    else if (fold && !rot && K == 32 && nb == 7) F(__VA_ARGS__, 32, 7, 1, 0, 1);             \
+    else if (fold && !rot && K == 64 && nb == 8) F(__VA_ARGS__, 64, 8, 1, 0, 1);             \
+    else if (!fold && !rot && K == 8 && nb == 3) F(__VA_ARGS__, 8, 3, 0, 0, 1);              \
+    else if (!fold && !rot && K == 32 && nb == 5) F(__VA_ARGS__, 32, 5, 0, 0, 1);            \
     else done = 0;
 #endif
 

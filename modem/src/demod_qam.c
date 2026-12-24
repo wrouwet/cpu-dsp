@@ -245,9 +245,9 @@ static inline void scale_vec(const float *sinr, float c, int16x8_t *M, int16x8_t
     *E = vcombine_s16(vzip1_s16(e4, e4), vzip2_s16(e4, e4));
 }
 
-static inline int16x8_t plane_v16(const struct qam_par *p, int k, int16x8_t z, int16x8_t *u_out)
+static inline int16x8_t plane_v16(const struct qam_par *p, int m, int k, int16x8_t z, int16x8_t *u_out)
 {
-    const int T = p->T[k];
+    const int T = (1 << (m - k - 1)) - 1;   /* compile-time in the kernels */
     if (T == 0) {
         *u_out = vqabsq_s16(z);
         return k ? vnegq_s16(z) : z;
@@ -263,7 +263,7 @@ static inline int16x8_t plane_v16(const struct qam_par *p, int k, int16x8_t z, i
     int16x8_t J = vshlq_s16(vqdmulhq_n_s16(u, p->R), vdupq_n_s16((int16_t)-p->s));
     J = vminq_s16(J, vdupq_n_s16((int16_t)T));
     int16x8_t w = vmlsq_n_s16(u, J, p->D);
-    w = vminq_s16(w, vdupq_n_s16(p->W[k]));
+    w = vminq_s16(w, vdupq_n_s16((int16_t)(32767 / (T + 1))));
     int16x8_t g = vmlaq_s16(w, w, J);
     int16x8_t msk = k ? vreinterpretq_s16_u16(vcgtzq_s16(z)) : vreinterpretq_s16_u16(vcltzq_s16(z));
     return vsubq_s16(veorq_s16(g, msk), msk);
@@ -338,12 +338,12 @@ static inline void store_planes16(int16_t *o, int m, const int16x8_t *P /* [m][2
 
 /* 8 symbols per iteration. M, E: scale (per lane); shl: apply E. */
 static inline __attribute__((always_inline)) void
-qam_neon16(const struct qam_par *p, const dsp_cs16_t *x, size_t n, struct qscale sc, const float *sinr,
-           float fq, void *llr, int o16, int m, int persym)
+qam_neon16(const struct qam_par *p, const dsp_cs16_t *restrict x, size_t n, struct qscale sc, const float *sinr,
+           float fq, void *restrict llr, int o16, int m, int persym, const int U)
 {
     int16x8_t Mv = vdupq_n_s16(sc.M), Ev = vdupq_n_s16(sc.e);
     const int shl = persym || sc.e;
-    for (size_t k = 0; k + 8 <= n; k += 8) {
+    KLOOP8(U, 
         int16x8_t M2[2] = {Mv, Mv}, E2[2] = {Ev, Ev};
         if (persym) {
             scale_vec(sinr + k, fq, &M2[0], &E2[0]);
@@ -359,7 +359,7 @@ qam_neon16(const struct qam_par *p, const dsp_cs16_t *x, size_t n, struct qscale
         for (int pl = 0; pl < m; pl++) {
             int16x8_t r[2], u[2];
             for (int h = 0; h < 2; h++) {
-                int16x8_t g = plane_v16(p, pl, z[h], &u[h]);
+                int16x8_t g = plane_v16(p, m, pl, z[h], &u[h]);
                 if (o16) {
                     g = vqrdmulhq_s16(g, M2[h]);
                     if (shl)
@@ -385,22 +385,35 @@ qam_neon16(const struct qam_par *p, const dsp_cs16_t *x, size_t n, struct qscale
             store_planes16((int16_t *)llr + k * 2 * m, m, P16);
         else
             store_planes8((int8_t *)llr + k * 2 * m, m, P8);
-    }
+        );
 }
 
+/* blocks of 8 symbols per loop iteration (see KLOOP8) */
+#ifndef QU16_1
+#define QU16_1 4
+#define QU16_2 2
+#define QU16_3 2
+#define QU16_4 1
+#define QU16_5 1
+#define QUF_1 2
+#define QUF_2 1
+#define QUF_3 1
+#define QUF_4 1
+#define QUF_5 1
+#endif
 #define QAM16_CASES(O16, PS)                                                     \
     switch (p.m) {                                                               \
-    case 1: qam_neon16(&p, x, n, sc, sinr, fq, llr, O16, 1, PS); break;          \
-    case 2: qam_neon16(&p, x, n, sc, sinr, fq, llr, O16, 2, PS); break;          \
-    case 3: qam_neon16(&p, x, n, sc, sinr, fq, llr, O16, 3, PS); break;          \
-    case 4: qam_neon16(&p, x, n, sc, sinr, fq, llr, O16, 4, PS); break;          \
-    default: qam_neon16(&p, x, n, sc, sinr, fq, llr, O16, 5, PS); break;         \
+    case 1: qam_neon16(&p, x, n, sc, sinr, fq, llr, O16, 1, PS, QU16_1); break;          \
+    case 2: qam_neon16(&p, x, n, sc, sinr, fq, llr, O16, 2, PS, QU16_2); break;          \
+    case 3: qam_neon16(&p, x, n, sc, sinr, fq, llr, O16, 3, PS, QU16_3); break;          \
+    case 4: qam_neon16(&p, x, n, sc, sinr, fq, llr, O16, 4, PS, QU16_4); break;          \
+    default: qam_neon16(&p, x, n, sc, sinr, fq, llr, O16, 5, PS, QU16_5); break;         \
     }
 
 /* float: 8 symbols per iteration, 4 float32x4 per plane */
-static inline float32x4_t plane_vf(const struct qam_par *p, int k, float32x4_t z)
+static inline float32x4_t plane_vf(const struct qam_par *p, int m, int k, float32x4_t z)
 {
-    const int T = p->T[k];
+    const int T = (1 << (m - k - 1)) - 1;
     if (T == 0)
         return z;
     if (T == 1) {
@@ -415,10 +428,10 @@ static inline float32x4_t plane_vf(const struct qam_par *p, int k, float32x4_t z
 }
 
 static inline __attribute__((always_inline)) void
-qam_neonf(const struct qam_par *p, const dsp_cf32_t *x, size_t n, float f, const float *sinr, float fc,
-          void *llr, int o16, int m, int persym)
+qam_neonf(const struct qam_par *p, const dsp_cf32_t *restrict x, size_t n, float f, const float *sinr, float fc,
+          void *restrict llr, int o16, int m, int persym, const int U)
 {
-    for (size_t k = 0; k + 8 <= n; k += 8) {
+    KLOOP8(U, 
         float32x4_t F[4];
         if (persym) {
             float32x4_t s0 = vmulq_n_f32(vld1q_f32(sinr + k), fc), s1 = vmulq_n_f32(vld1q_f32(sinr + k + 4), fc);
@@ -427,6 +440,9 @@ qam_neonf(const struct qam_par *p, const dsp_cf32_t *x, size_t n, float f, const
         } else {
             F[0] = F[1] = F[2] = F[3] = vdupq_n_f32(f);
         }
+        float32x4_t Fn[4];
+        for (int h = 0; h < 4; h++)
+            Fn[h] = vnegq_f32(F[h]);
         float32x4_t z[4];
         for (int h = 0; h < 4; h++)
             z[h] = vld1q_f32((const float *)(x + k + 2 * h));
@@ -435,10 +451,10 @@ qam_neonf(const struct qam_par *p, const dsp_cf32_t *x, size_t n, float f, const
         for (int pl = 0; pl < m; pl++) {
             int32x4_t r[4];
             for (int h = 0; h < 4; h++) {
-                float32x4_t g = plane_vf(p, pl, z[h]);
-                float32x4_t v = vmulq_f32(g, F[h]);
-                if (plane_sign(p, pl) < 0)
-                    v = vnegq_f32(v);
+                float32x4_t g = plane_vf(p, m, pl, z[h]);
+                /* plane_sign(): negative on planes k >= 1, flipped where T = 1 */
+                int neg = (pl != 0) != (((1 << (m - pl - 1)) - 1) == 1);
+                float32x4_t v = vmulq_f32(g, neg ? Fn[h] : F[h]);
                 r[h] = vcvtnq_s32_f32(v);
             }
             int16x8_t a = vqmovn_high_s32(vqmovn_s32(r[0]), r[1]);
@@ -457,16 +473,16 @@ qam_neonf(const struct qam_par *p, const dsp_cf32_t *x, size_t n, float f, const
             store_planes16((int16_t *)llr + k * 2 * m, m, P16);
         else
             store_planes8((int8_t *)llr + k * 2 * m, m, P8);
-    }
+        );
 }
 
 #define QAMF_CASES(O16, PS)                                                      \
     switch (p.m) {                                                               \
-    case 1: qam_neonf(&p, x, n, f, sinr, fc, llr, O16, 1, PS); break;            \
-    case 2: qam_neonf(&p, x, n, f, sinr, fc, llr, O16, 2, PS); break;            \
-    case 3: qam_neonf(&p, x, n, f, sinr, fc, llr, O16, 3, PS); break;            \
-    case 4: qam_neonf(&p, x, n, f, sinr, fc, llr, O16, 4, PS); break;            \
-    default: qam_neonf(&p, x, n, f, sinr, fc, llr, O16, 5, PS); break;           \
+    case 1: qam_neonf(&p, x, n, f, sinr, fc, llr, O16, 1, PS, QUF_1); break;            \
+    case 2: qam_neonf(&p, x, n, f, sinr, fc, llr, O16, 2, PS, QUF_2); break;            \
+    case 3: qam_neonf(&p, x, n, f, sinr, fc, llr, O16, 3, PS, QUF_3); break;            \
+    case 4: qam_neonf(&p, x, n, f, sinr, fc, llr, O16, 4, PS, QUF_4); break;            \
+    default: qam_neonf(&p, x, n, f, sinr, fc, llr, O16, 5, PS, QUF_5); break;           \
     }
 #endif
 
