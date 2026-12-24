@@ -4,9 +4,9 @@
 B=$1; V=${2:-a55}; M="python3 $(dirname $0)/filt_mca.py --cpus cortex-a55,cortex-a78,neoverse-n1"
 T=$B/filt_trace
 run() { d=$1; shift; printf '%-28s ' "$*"; $M --div $d $T $V "$@"; }
-for t in 16 32 64; do run $((256*t)) fir $t 256; done
-run $((256*32)) ctaps 32 256
-for t in 16 32 64; do run $((256*t)) fir16 $t 256; done
+for t in 16 32 64; do run $((1024*t)) fir $t 1024; done
+run $((1024*32)) ctaps 32 1024
+for t in 16 32 64; do run $((1024*t)) fir16 $t 1024; done
 for r in "1 2" "1 4" "1 8" "1 16" "2 1" "4 1" "8 1" "3 4" "4 3" "2 3" "3 2" "4 5" "5 4" "3 32"; do
   set -- $r; n=$((1536 * $2 / $1)); out=$((n * $1 / $2)); run $out resamp $1 $2 $n
 done

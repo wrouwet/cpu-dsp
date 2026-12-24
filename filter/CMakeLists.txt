@@ -56,7 +56,7 @@ add_library(cpudsp::filter ALIAS dsp_filter)
 target_link_libraries(dsp_filter PRIVATE m)
 target_include_directories(dsp_filter PUBLIC $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
                                              $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>)
-set_target_properties(dsp_filter PROPERTIES C_VISIBILITY_PRESET hidden
+set_target_properties(dsp_filter PROPERTIES C_VISIBILITY_PRESET hidden EXPORT_NAME filter
                       VERSION ${PROJECT_VERSION} SOVERSION ${PROJECT_VERSION_MAJOR})
 option(DSP_FILTER_LOCALIZE "static library: make internal symbols local (needs objcopy)" ON)
 if(NOT BUILD_SHARED_LIBS AND DSP_FILTER_LOCALIZE AND CMAKE_OBJCOPY AND NOT APPLE)
