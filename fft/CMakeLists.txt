@@ -14,7 +14,10 @@ if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
   set(CMAKE_C_FLAGS_RELEASE "-O3")
 endif()
 
-set(_fft_opts -Wall -Wextra -Wno-unused-parameter)
+# -ffp-contract=off: the C kernels must round exactly like the generated
+# assembly (no implicit multiply-add fusion), so all core choices agree bit
+# for bit.
+set(_fft_opts -Wall -Wextra -Wno-unused-parameter -ffp-contract=off)
 if(CMAKE_SYSTEM_PROCESSOR MATCHES "aarch64|arm64")
   # Armv8.2-A (RDM for the Q15 multiplies); scheduled for the A55 unless a
   # file says otherwise.

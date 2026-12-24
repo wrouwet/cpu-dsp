@@ -17,6 +17,7 @@
  */
 #include <arm_neon.h>
 #include "fft_internal.h"
+#include "fft_a55.h"
 
 typedef int16x8_t V;
 
@@ -69,9 +70,9 @@ AI void dft2(V *r, V *i, int h0)
 
 /* ---- first pass ---- */
 AI void first4_t(const int16_t *in, int inv, int16_t *yr, int16_t *yi, int m, const int16_t *T,
-                 int h0, int h1)
+                 int h0, int h1, int pstart)
 {
-    for (int p0 = 0; p0 < m; p0 += 8) {
+    for (int p0 = pstart; p0 < m; p0 += 8) {
         int p = p0 + 8 <= m ? p0 : m - 8;
         V r[4], i[4];
         for (int k = 0; k < 4; k++) {
@@ -173,11 +174,11 @@ AI void last_t(int R, const int16_t *xr, const int16_t *xi, int16_t *out, int in
 
 #define FIRST(inv) \
     static void first4_##inv(const int16_t *in, int16_t *yr, int16_t *yi, int m, \
-                             const int16_t *T, int h) \
-    { switch (h) { case 0: first4_t(in, inv, yr, yi, m, T, 0, 0); break; \
-                   case 1: first4_t(in, inv, yr, yi, m, T, 1, 0); break; \
-                   case 2: first4_t(in, inv, yr, yi, m, T, 0, 1); break; \
-                   default: first4_t(in, inv, yr, yi, m, T, 1, 1); } }
+                             const int16_t *T, int h, int p0) \
+    { switch (h) { case 0: first4_t(in, inv, yr, yi, m, T, 0, 0, p0); break; \
+                   case 1: first4_t(in, inv, yr, yi, m, T, 1, 0, p0); break; \
+                   case 2: first4_t(in, inv, yr, yi, m, T, 0, 1, p0); break; \
+                   default: first4_t(in, inv, yr, yi, m, T, 1, 1, p0); } }
 FIRST(0) FIRST(1)
 
 static void mid4s4(const int16_t *xr, const int16_t *xi, int16_t *yr, int16_t *yi, int m,
@@ -217,21 +218,57 @@ static void mid4q(const int16_t *xr, const int16_t *xi, int16_t *yr, int16_t *yi
     }
 LASTF(0) LASTF(1)
 
+typedef void (*first_fn)(const int16_t *, int16_t *, int16_t *, long, const int16_t *, long);
+typedef void (*mids4_fn)(const int16_t *, int16_t *, long, const int16_t *, long, long);
+typedef void (*midq_fn)(const int16_t *, int16_t *, long, const int16_t *, long, long, long);
+typedef void (*last_fn)(const int16_t *, int16_t *, long, long, long);
+/* generated A55 kernels exist for all-halving (index 1) and all-saturating
+ * (index 0) passes */
+static const first_fn a55_first[2][2] = {{fft_a55_s16_first4_0, fft_a55_s16_first4_1},
+                                         {fft_a55_s16_first4i_0, fft_a55_s16_first4i_1}};
+static const mids4_fn a55_mids4[2] = {fft_a55_s16_mid4s4_0, fft_a55_s16_mid4s4_1};
+static const midq_fn a55_midq[2] = {fft_a55_s16_mid4q_0, fft_a55_s16_mid4q_1};
+static const last_fn a55_last[2][2] = {{fft_a55_s16_last4_0, fft_a55_s16_last4_1},
+                                       {fft_a55_s16_last4i_0, fft_a55_s16_last4i_1}};
+
+static int hidx(int halve) { return halve == 3 ? 1 : halve == 0 ? 0 : -1; }
+
 void fft_s16_run(const dsp_fft_plan *p, const int16_t *in, int16_t *out, int inverse, void *work)
 {
     int nc = p->nc, ns = p->ns;
     int16_t *w[2] = {(int16_t *)work, (int16_t *)((char *)work + 8 * (size_t)nc + 64)};
     const struct fft_stage *st = p->st;
-    (inverse ? first4_1 : first4_0)(in, w[0], w[0] + nc, st[0].m, st[0].tw16, st[0].halve);
+    int a55 = p->core != DSP_FFT_CORE_A78;
+    int h = hidx(st[0].halve), p0 = 0;
+    if (a55 && h >= 0 && st[0].m / 8 >= FFT_A55_S16_FIRST4_0_MIN) {
+        a55_first[inverse][h](in, w[0], w[0] + nc, st[0].m / 8, st[0].tw16, st[0].m);
+        p0 = st[0].m & ~7;
+    }
+    if (p0 < st[0].m)
+        (inverse ? first4_1 : first4_0)(in, w[0], w[0] + nc, st[0].m, st[0].tw16, st[0].halve, p0);
     int cur = 0;
     for (int k = 1; k < ns - 1; k++) {
         int16_t *x = w[cur], *y = w[cur ^ 1];
-        if (st[k].s == 4)
-            mid4s4(x, x + nc, y, y + nc, st[k].m, st[k].tw16, st[k].halve);
-        else
+        h = hidx(st[k].halve);
+        if (st[k].s == 4) {
+            if (a55 && h >= 0 && st[k].m / 2 >= FFT_A55_S16_MID4S4_0_MIN)
+                a55_mids4[h](x, y, st[k].m / 2, st[k].tw16, 8L * st[k].m, 2L * nc);
+            else
+                mid4s4(x, x + nc, y, y + nc, st[k].m, st[k].tw16, st[k].halve);
+        } else if (a55 && h >= 0 && st[k].s % 16 == 0 && st[k].s / 16 >= FFT_A55_S16_MID4Q_0_MIN) {
+            long s_ = st[k].s;
+            for (int pp = 0; pp < st[k].m; pp++)
+                a55_midq[h](x + s_ * pp, y + 4 * s_ * pp, s_ / 16, st[k].tw16 + 8 * pp,
+                            2L * s_ * st[k].m, 2L * nc, 2L * s_);
+        } else
             mid4q(x, x + nc, y, y + nc, st[k].m, st[k].s, st[k].tw16, st[k].halve);
         cur ^= 1;
     }
     const struct fft_stage *l = &st[ns - 1];
+    h = hidx(l->halve);
+    if (a55 && l->r == 4 && h >= 0 && l->s / 8 >= FFT_A55_S16_LAST4_0_MIN) {
+        a55_last[inverse][h](w[cur], out, l->s / 8, 2L * l->s, 2L * nc);
+        return;
+    }
     (inverse ? last_1 : last_0)(l->r, w[cur], w[cur] + nc, out, l->s, l->halve);
 }

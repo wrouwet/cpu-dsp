@@ -259,6 +259,192 @@ def last8(inv):
     return k, pro, ['\tret'], [r for r in VPOOL if r != 'v31']
 
 
+# --------------------------------------------------------------- Q15 kernels
+
+def dft4_s16(k, g, r, i, h0, h1):
+    v = k.v
+    A = (lambda h: 'srhadd' if h else 'sqadd')
+    S = (lambda h: 'shsub' if h else 'sqsub')
+    t0r = v(A(h0), g + 't0r', r[0], r[2], arr='8h'); t0i = v(A(h0), g + 't0i', i[0], i[2], arr='8h')
+    t1r = v(S(h0), g + 't1r', r[0], r[2], arr='8h'); t1i = v(S(h0), g + 't1i', i[0], i[2], arr='8h')
+    t2r = v(A(h0), g + 't2r', r[1], r[3], arr='8h'); t2i = v(A(h0), g + 't2i', i[1], i[3], arr='8h')
+    t3r = v(S(h0), g + 't3r', r[1], r[3], arr='8h'); t3i = v(S(h0), g + 't3i', i[1], i[3], arr='8h')
+    R = [v(A(h1), g + 'y0r', t0r, t2r, arr='8h'), v(A(h1), g + 'y1r', t1r, t3i, arr='8h'),
+         v(S(h1), g + 'y2r', t0r, t2r, arr='8h'), v(S(h1), g + 'y3r', t1r, t3i, arr='8h')]
+    I = [v(A(h1), g + 'y0i', t0i, t2i, arr='8h'), v(S(h1), g + 'y1i', t1i, t3r, arr='8h'),
+         v(S(h1), g + 'y2i', t0i, t2i, arr='8h'), v(A(h1), g + 'y3i', t1i, t3r, arr='8h')]
+    return R, I
+
+
+def cmul_s16(k, g, yr, yi, wr, wi, lane=None):
+    """Q15 (yr, yi) * (wr, wi); with lane: wr = t[lane], wi = t[lane+1] (t = wr)."""
+    v = k.v
+    if lane is None:
+        a = v('sqrdmulh', g + 'a', yr, wr, arr='8h')
+        a = v('sqrdmlsh', g + 'a2', a, yi, wi, tied=True, arr='8h')
+        b = v('sqrdmulh', g + 'b', yr, wi, arr='8h')
+        b = v('sqrdmlah', g + 'b2', b, yi, wr, tied=True, arr='8h')
+    else:
+        a = v('sqrdmulh', g + 'a', yr, wr, arr='8h', lane=lane)
+        a = v('sqrdmlsh', g + 'a2', a, yi, wr, tied=True, arr='8h', lane=lane + 1)
+        b = v('sqrdmulh', g + 'b', yr, wr, arr='8h', lane=lane + 1)
+        b = v('sqrdmlah', g + 'b2', b, yi, wr, tied=True, arr='8h', lane=lane)
+    return a, b
+
+
+def s16_first4(inv, h):
+    """void fft_a55_s16_first4[i]_h(const int16_t *in, int16_t *yr, int16_t *yi, long ngroups,
+                                    const int16_t *T, long m)
+    First radix-4 pass over p, eight p per group; h = both levels halve."""
+    k = Kernel('s16_first4%s_%d' % ('i' if inv else '', h))
+    k.count = 'x3'
+    r, i = [], []
+    offs = [None, 'x7', 'x8', 'x9']
+    for j in range(4):
+        a, b = 'in%da' % j, 'in%db' % j
+        if offs[j] is None:
+            k.ldq(a, 'x0', 0); k.ldq(b, 'x0', 16)
+        else:
+            k.ldq(a, 'x0', 0, regoff=offs[j]); k.ldq(b, 'x14', 0, regoff=offs[j])
+        re_ = k.v('uzp1', 'u%dr' % j, a, b, arr='8h')
+        im_ = k.v('uzp2', 'u%di' % j, a, b, arr='8h')
+        if inv:
+            re_, im_ = im_, re_
+        r.append(re_); i.append(im_)
+    tw = []
+    toffs = [None, 'x10', 'x11', 'x12', 'x13', 'x15']
+    for c in range(6):
+        if toffs[c] is None:
+            k.ldq('w%d' % c, 'x4', 0)
+        else:
+            k.ldq('w%d' % c, 'x4', 0, regoff=toffs[c])
+        tw.append('w%d' % c)
+    R, I = dft4_s16(k, '', r, i, h, h)
+    for j in range(1, 4):
+        R[j], I[j] = cmul_s16(k, 'c%d' % j, R[j], I[j], tw[2 * j - 2], tw[2 * j - 1])
+    k.stn(4, R, 'x1', arr='8h')
+    k.stn(4, I, 'x2', arr='8h')
+    for p, inc in (('x0', 32), ('x14', 32), ('x4', 16), ('x1', 64), ('x2', 64)):
+        k.bump(p, inc)
+    pro = ['\tlsl\tx7, x5, #2', '\tadd\tx8, x7, x7', '\tadd\tx9, x8, x7',
+           '\tadd\tx14, x0, #16',
+           '\tlsl\tx10, x5, #1', '\tadd\tx11, x10, x10', '\tadd\tx12, x11, x10',
+           '\tadd\tx13, x12, x10', '\tadd\tx15, x13, x10']
+    return k, pro, ['\tret'], VPOOL
+
+
+def s16_mid4s4(h):
+    """void fft_a55_s16_mid4s4_h(const int16_t *x, int16_t *y, long npairs, const int16_t *T,
+                                 long sm_bytes, long nc_bytes)
+    s = 4 pass on (p, p+1) pairs: x[4p + sm*j] (8 lanes), pair twiddles
+    T[48 pair ..], outputs regrouped by 64-bit zips, y[16p ..]."""
+    k = Kernel('s16_mid4s4_%d' % h)
+    k.count = 'x2'
+    offs = {(0, 0): None, (1, 0): 'x6', (2, 0): 'x7', (3, 0): 'x8',
+            (0, 1): 'x9', (1, 1): 'x10', (2, 1): 'x11', (3, 1): 'x12'}
+    r, i = [], []
+    for j in range(4):
+        for c, lst in ((0, r), (1, i)):
+            o = offs[(j, c)]
+            name = 'x%d%s' % (j, 'ri'[c])
+            if o is None:
+                k.ldq(name, 'x0', 0)
+            else:
+                k.ldq(name, 'x0', 0, regoff=o)
+            lst.append(name)
+    tw = []
+    for c in range(6):
+        k.ldq('w%d' % c, 'x3', 16 * c)
+        tw.append('w%d' % c)
+    R, I = dft4_s16(k, '', r, i, h, h)
+    for j in range(1, 4):
+        R[j], I[j] = cmul_s16(k, 'c%d' % j, R[j], I[j], tw[2 * j - 2], tw[2 * j - 1])
+    v = k.v
+    for lst, p in ((R, 'x1'), (I, 'x13')):
+        tag = 'r' if p == 'x1' else 'i'
+        z0 = v('zip1', 'z0' + tag, lst[0], lst[1], arr='2d'); z1 = v('zip1', 'z1' + tag, lst[2], lst[3], arr='2d')
+        z2 = v('zip2', 'z2' + tag, lst[0], lst[1], arr='2d'); z3 = v('zip2', 'z3' + tag, lst[2], lst[3], arr='2d')
+        k.stp(z0, z1, p, 0)
+        k.stp(z2, z3, p, 32)
+    k.bump('x0', 16); k.bump('x1', 64); k.bump('x13', 64); k.bump('x3', 96)
+    pro = ['\tmov\tx6, x4', '\tadd\tx7, x4, x4', '\tadd\tx8, x7, x4',
+           '\tmov\tx9, x5', '\tadd\tx10, x5, x6', '\tadd\tx11, x5, x7', '\tadd\tx12, x5, x8',
+           '\tadd\tx13, x1, x5']
+    return k, pro, ['\tret'], VPOOL
+
+
+def s16_mid4q(h):
+    """void fft_a55_s16_mid4q_h(const int16_t *x, int16_t *y, long npairs, const int16_t *tw,
+                                long sm_bytes, long nc_bytes, long s_bytes)
+    One p, s >= 16: pairs of groups (q, q+8), twiddles tw[0..5] fixed."""
+    k = Kernel('s16_mid4q_%d' % h)
+    k.count = 'x2'
+    k.fixed = {'tw': 'v15'}      # by-element .h operands must be v0-v15
+    offs = {(0, 0): None, (1, 0): 'x7', (2, 0): 'x8', (3, 0): 'x9',
+            (0, 1): 'x10', (1, 1): 'x11', (2, 1): 'x12', (3, 1): 'x13'}
+    outs = []
+    for gi, base in enumerate(('x0', 'x14')):
+        g = 'g%d' % gi
+        r, i = [], []
+        for j in range(4):
+            for c, lst in ((0, r), (1, i)):
+                o = offs[(j, c)]
+                name = g + 'x%d%s' % (j, 'ri'[c])
+                if o is None:
+                    k.ldq(name, base, 0)
+                else:
+                    k.ldq(name, base, 0, regoff=o)
+                lst.append(name)
+        R, I = dft4_s16(k, g, r, i, h, h)
+        for j in range(1, 4):
+            R[j], I[j] = cmul_s16(k, g + 'c%d' % j, R[j], I[j], 'tw', None, lane=2 * j - 2)
+        outs.append((R, I))
+    for j, p in enumerate(('x1', 'x15', 'x16', 'x17')):
+        k.stp(outs[0][0][j], outs[1][0][j], p, 0)
+    for j, p in enumerate(('x3', 'x4', 'x5', 'x6')):
+        k.stp(outs[0][1][j], outs[1][1][j], p, 0)
+    for p in ('x0', 'x14', 'x1', 'x15', 'x16', 'x17', 'x3', 'x4', 'x5', 'x6'):
+        k.bump(p, 32)
+    pro = ['\tldr\tq15, [x3]',
+           '\tmov\tx7, x4', '\tadd\tx8, x4, x4', '\tadd\tx9, x8, x4',
+           '\tmov\tx10, x5', '\tadd\tx11, x5, x4', '\tadd\tx12, x5, x8', '\tadd\tx13, x5, x9',
+           '\tadd\tx14, x0, #16',
+           '\tadd\tx15, x1, x6', '\tadd\tx16, x15, x6', '\tadd\tx17, x16, x6',
+           '\tadd\tx3, x1, x5', '\tadd\tx4, x3, x6', '\tadd\tx5, x4, x6', '\tadd\tx6, x5, x6']
+    return k, pro, ['\tret'], [r for r in VPOOL_ALL if r != 'v15']
+
+
+def s16_last4(inv, h):
+    """void fft_a55_s16_last4[i]_h(const int16_t *xr, int16_t *out, long ngroups,
+                                   long s_bytes, long nc_bytes)"""
+    k = Kernel('s16_last4%s_%d' % ('i' if inv else '', h))
+    k.count = 'x2'
+    offs = {(0, 0): None, (1, 0): 'x7', (2, 0): 'x8', (3, 0): 'x9',
+            (0, 1): 'x10', (1, 1): 'x11', (2, 1): 'x12', (3, 1): 'x13'}
+    r, i = [], []
+    for j in range(4):
+        for c, lst in ((0, r), (1, i)):
+            o = offs[(j, c)]
+            name = 'x%d%s' % (j, 'ri'[c])
+            if o is None:
+                k.ldq(name, 'x0', 0)
+            else:
+                k.ldq(name, 'x0', 0, regoff=o)
+            lst.append(name)
+    R, I = dft4_s16(k, '', r, i, h, h)
+    for j, p in enumerate(('x1', 'x15', 'x16', 'x17')):
+        a, b = (I[j], R[j]) if inv else (R[j], I[j])
+        k.stn(2, [a, b], p, arr='8h')
+    k.bump('x0', 16)
+    for p in ('x1', 'x15', 'x16', 'x17'):
+        k.bump(p, 32)
+    pro = ['\tmov\tx7, x3', '\tadd\tx8, x3, x3', '\tadd\tx9, x8, x3',
+           '\tmov\tx10, x4', '\tadd\tx11, x4, x3', '\tadd\tx12, x4, x8', '\tadd\tx13, x4, x9',
+           '\tadd\tx15, x1, x3, lsl #1', '\tadd\tx16, x15, x3, lsl #1',
+           '\tadd\tx17, x16, x3, lsl #1']
+    return k, pro, ['\tret'], VPOOL
+
+
 def build(k, pool=VPOOL, tries=6, seeds=6):
     """Modulo-schedule and allocate; over the first few feasible IIs and a
     few random priority seeds keep the schedule llvm-mca rates best (the
@@ -303,6 +489,13 @@ KERNELS = [('fft_a55_f32_mid4s4', mid4s4_k), ('fft_a55_f32_mid4q', mid4q),
            ('fft_a55_f32_first4', lambda: first4(False)), ('fft_a55_f32_first4i', lambda: first4(True)),
            ('fft_a55_f32_last4', lambda: last4(False)), ('fft_a55_f32_last4i', lambda: last4(True)),
            ('fft_a55_f32_last8', lambda: last8(False)), ('fft_a55_f32_last8i', lambda: last8(True))]
+for _h in (0, 1):
+    KERNELS += [('fft_a55_s16_first4_%d' % _h, lambda h=_h: s16_first4(False, h)),
+                ('fft_a55_s16_first4i_%d' % _h, lambda h=_h: s16_first4(True, h)),
+                ('fft_a55_s16_mid4s4_%d' % _h, lambda h=_h: s16_mid4s4(h)),
+                ('fft_a55_s16_mid4q_%d' % _h, lambda h=_h: s16_mid4q(h)),
+                ('fft_a55_s16_last4_%d' % _h, lambda h=_h: s16_last4(False, h)),
+                ('fft_a55_s16_last4i_%d' % _h, lambda h=_h: s16_last4(True, h))]
 
 
 def main():

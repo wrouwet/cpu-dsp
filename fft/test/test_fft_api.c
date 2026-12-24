@@ -61,11 +61,13 @@ int main(void)
     dsp_fft_cs16(q1, a, b);
     dsp_fft_cs16(q2, b, c);
     /* rounding noise of the 1/2048-scaled spectrum, summed by the inverse:
-     * sqrt(2048/12) = 13 LSB rms expected */
+     * sqrt(2048/12) = 13 LSB rms with float internals; the Q15 engine adds
+     * its per-level rounding (57 dB SQNR at full scale, this tone is at
+     * -12 dBFS: about 30 LSB) */
     double e2 = 0;
     for (int i = 0; i < n; i++) e2 += (double)(a[i].re - c[i].re) * (a[i].re - c[i].re);
     e2 = sqrt(e2 / n);
-    CHECK(e2 < 20);
+    CHECK(e2 < 40);
     printf("cs16 round trip rms error %.1f LSB\n", e2);
 
     /* every core choice gives the same bits */
@@ -80,6 +82,27 @@ int main(void)
         CHECK(memcmp(c, b, 4 * n) == 0);
         dsp_fft_plan_destroy(pc);
     }
+    /* A55 and A78 kernels agree bit for bit on every type and a range of sizes */
+    static const int sz[] = {32, 64, 128, 256, 512, 1024, 2048, 4096, 8192, 12, 48, 300, 1200, 1536};
+    for (unsigned z = 0; z < sizeof sz / sizeof *sz; z++)
+        for (int ty = 0; ty < 4; ty++)
+            for (int dir = -1; dir <= 1; dir += 2) {
+                int nn = sz[z];
+                if (!dsp_fft_supported(nn, (dsp_fft_type)ty)) continue;
+                dsp_fft_opts oa = {-1, DSP_FFT_CORE_A55}, ob = {-1, DSP_FFT_CORE_A78};
+                dsp_fft_plan *pa = dsp_fft_plan_create(nn, (dsp_fft_type)ty, (dsp_fft_dir)dir, &oa);
+                dsp_fft_plan *pb = dsp_fft_plan_create(nn, (dsp_fft_type)ty, (dsp_fft_dir)dir, &ob);
+                size_t bytes = 8 * (size_t)(nn + 2);
+                int16_t *xin = malloc(bytes), *ya = calloc(1, bytes), *yb = calloc(1, bytes);
+                for (size_t i = 0; i < bytes / 2; i++) xin[i] = (int16_t)((i * 7919) % 4001 - 2000);
+                if (ty == DSP_FFT_CF32 || ty == DSP_FFT_RF32)
+                    for (size_t i = 0; i < bytes / 4; i++) ((float *)xin)[i] = (float)((i * 31) % 97) - 48;
+                dsp_fft_execute(pa, xin, ya);
+                dsp_fft_execute(pb, xin, yb);
+                if (memcmp(ya, yb, bytes)) { printf("core mismatch n=%d type=%d dir=%d\n", nn, ty, dir); fails++; }
+                free(xin); free(ya); free(yb);
+                dsp_fft_plan_destroy(pa); dsp_fft_plan_destroy(pb);
+            }
     dsp_fft_plan_destroy(fw); dsp_fft_plan_destroy(iv);
     dsp_fft_plan_destroy(q1); dsp_fft_plan_destroy(q2);
     free(td); free(f1); free(f2); free(back); free(a); free(b); free(c);

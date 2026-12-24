@@ -27,7 +27,10 @@ import tempfile
 ADDC = {'fadd', 'fsub', 'fneg', 'add', 'sub', 'shadd', 'shsub', 'sqadd', 'sqsub', 'zip1', 'zip2',
         'trn1', 'trn2', 'uzp1', 'uzp2', 'ext', 'mov', 'sxtl', 'scvtf', 'fcvtns', 'sqxtn', 'srhadd',
         'neg', 'sqneg', 'rev64', 'sshr', 'srshr', 'sqrshrn', 'sshll', 'xtn'}
-MULC = {'fmul', 'fmla', 'fmls', 'sqrdmulh', 'sqrdmlah', 'sqrdmlsh', 'mul', 'mla', 'mls'}
+# Only float multiplies use the A55 model's multiply units; integer ASIMD
+# ops (SQRDMULH too) are add-class.
+MULC = {'fmul', 'fmla', 'fmls'}
+VLAT = {'shadd': 2, 'shsub': 2, 'srhadd': 2, 'sqadd': 3, 'sqsub': 3}
 
 
 class Op:
@@ -61,7 +64,7 @@ class Kernel:
         else:
             parts = ['{s%d}.%s' % (k, arr) for k in range(1 if tied else 0, len(srcs))]
             fmt = mn + '\t{d0}.' + arr + ', ' + ', '.join(parts)
-        s.ops.append(Op(fmt, [d], srcs, cls, 4, tied=tied))
+        s.ops.append(Op(fmt, [d], srcs, cls, VLAT.get(mn, 4), tied=tied))
         return d
 
     def raw(s, fmt, dst, src, cls, lat=4):
@@ -92,7 +95,7 @@ class Kernel:
     def stn(s, n, vs, ptr, arr='4s', half=False):
         s.tuples.append(list(vs))
         regs = ', '.join('{s%d}.%s' % (k, arr) for k in range(n))
-        s.ops.append(Op('st%d\t{{%s}}, [%s]' % (n, regs, ptr), [], vs, 'st', 1, st=n * (1 if half else 2),
+        s.ops.append(Op('st%d\t{{%s}}, [%s]' % (n, regs, ptr), [], vs, 'st', 1, st=4,
                         ptr=ptr, regoff=True))
 
     def bump(s, ptr, inc):
@@ -290,7 +293,7 @@ def _slot_ok(mrt, ii, t, o):
             return False
         # an add-class op leads its cycle; what follows must not write back earlier
         a, b = (o, x) if o.cls == 'add' else (x, o) if x.cls == 'add' else (None, None)
-        if a is not None and _wlat(b) is not None and _wlat(b) < 4:
+        if a is not None and _wlat(b) is not None and _wlat(b) < _wlat(a):
             return False
     if lo is not None:
         for d in range(1, min(8, ii)):
