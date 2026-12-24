@@ -184,7 +184,7 @@ static void build(dsp_fft_plan *p, struct arena *a)
         }
     }
     if (p->type == DSP_FFT_RF32 || p->type == DSP_FFT_RS16) {
-        float *t = take(a, sizeof(float) * 2 * nc);
+        float *t = take(a, sizeof(float) * 4 * nc);      /* W^k re, im, then halved */
         int16_t *t16 = take(a, sizeof(int16_t) * 2 * nc);
         if (t)
             for (int k = 0; k < nc; k++) {
@@ -192,6 +192,8 @@ static void build(dsp_fft_plan *p, struct arena *a)
                 w(k, 2 * nc, &c, &s);
                 t[k] = (float)c;
                 t[nc + k] = (float)s;
+                t[2 * nc + k] = (float)(0.5 * c);
+                t[3 * nc + k] = (float)(0.5 * s);
                 t16[k] = q15(c);
                 t16[nc + k] = q15(s);
             }

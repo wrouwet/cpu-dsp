@@ -25,23 +25,26 @@ void fft_real_f32_neon(const float *tw, const float *x, float *z, int nc, int in
     for (; k + 3 < nc - k - 3; k += 4) {
         int j = nc - k - 3;                  /* mirror block j..j+3 = nc-k-3 .. nc-k */
         float32x4x2_t A = vld2q_f32(x + 2 * k), M = vld2q_f32(x + 2 * j);
+        /* B = conj Z[nc-k]: br = rev(M.re), bi = -rev(M.im) = -mq */
         float32x4_t ar = A.val[0], ai = A.val[1];
-        float32x4_t br = rev4(M.val[0]), bi = vnegq_f32(rev4(M.val[1]));   /* conj Z[nc-k] */
-        float32x4_t wr = vld1q_f32(twr + k), wi = vld1q_f32(twi + k);
+        float32x4_t br = rev4(M.val[0]), mq = rev4(M.val[1]);
         float32x4_t yr, yi, mr, mi;
         if (!inverse) {
-            float32x4_t er = vmulq_n_f32(vaddq_f32(ar, br), 0.5f), ei = vmulq_n_f32(vaddq_f32(ai, bi), 0.5f);
-            float32x4_t or_ = vmulq_n_f32(vsubq_f32(ai, bi), 0.5f), oi = vmulq_n_f32(vsubq_f32(br, ar), 0.5f);
-            float32x4_t tr = vsubq_f32(vmulq_f32(wr, or_), vmulq_f32(wi, oi));
-            float32x4_t ti = vaddq_f32(vmulq_f32(wr, oi), vmulq_f32(wi, or_));
-            yr = vaddq_f32(er, tr); yi = vaddq_f32(ei, ti);
-            mr = vsubq_f32(er, tr); mi = vsubq_f32(ti, ei);
+            /* X = (A+B)/2 + W (A-B)/(2j), with W/2 from the table */
+            float32x4_t wr = vld1q_f32(twr + 2 * nc + k), wi = vld1q_f32(twi + 2 * nc + k);
+            float32x4_t s1 = vaddq_f32(ar, br), s2 = vsubq_f32(ai, mq);
+            float32x4_t d1 = vaddq_f32(ai, mq), d2 = vsubq_f32(br, ar);
+            float32x4_t tr = vfmsq_f32(vmulq_f32(wr, d1), wi, d2);
+            float32x4_t ti = vfmaq_f32(vmulq_f32(wr, d2), wi, d1);
+            yr = vfmaq_n_f32(tr, s1, 0.5f); yi = vfmaq_n_f32(ti, s2, 0.5f);
+            mr = vnegq_f32(vfmsq_n_f32(tr, s1, 0.5f)); mi = vfmsq_n_f32(ti, s2, 0.5f);
         } else {
-            float32x4_t er = vaddq_f32(ar, br), ei = vaddq_f32(ai, bi);
-            float32x4_t dr = vsubq_f32(ar, br), di = vsubq_f32(ai, bi);
-            wi = vnegq_f32(wi);
-            float32x4_t or_ = vsubq_f32(vmulq_f32(dr, wr), vmulq_f32(di, wi));
-            float32x4_t oi = vaddq_f32(vmulq_f32(dr, wi), vmulq_f32(di, wr));
+            float32x4_t wr = vld1q_f32(twr + k), wi = vld1q_f32(twi + k);
+            float32x4_t er = vaddq_f32(ar, br), ei = vsubq_f32(ai, mq);
+            float32x4_t dr = vsubq_f32(ar, br), di = vaddq_f32(ai, mq);
+            /* O = (A - B) W^-k */
+            float32x4_t or_ = vfmaq_f32(vmulq_f32(dr, wr), di, wi);
+            float32x4_t oi = vfmsq_f32(vmulq_f32(di, wr), dr, wi);
             yr = vsubq_f32(er, oi); yi = vaddq_f32(ei, or_);
             mr = vaddq_f32(er, oi); mi = vsubq_f32(or_, ei);
         }

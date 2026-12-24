@@ -34,7 +34,7 @@ struct dsp_fft_plan {
     struct fft_stage st[FFT_MAXST];
     float scale;        /* fixed point through the float engine: 2^-shift */
     int rhalve;         /* rs16: the real pre/post-processing level halves */
-    const float *rtw;   /* real FFT: W_n^k, k = 0..nc-1, as re[nc] then im[nc] */
+    const float *rtw;   /* real FFT: W_n^k, k = 0..nc-1, as re[nc], im[nc], re/2, im/2 */
     const int16_t *rtw16;
     float *scal_tw;     /* scalar engine twiddles, per stage */
     size_t work_bytes;
