@@ -367,12 +367,14 @@ qam_neon16(const struct qam_par *p, const dsp_cs16_t *restrict x, size_t n, stru
             } else {
                 P8[pl] = vmaxq_s8(vqmovn_high_s16(vqmovn_s16(r[0]), r[1]), vdupq_n_s8(-127));
             }
-            /* fold: z' = |z| - C (no saturation: |z| < 2^14 at half scale) */
+            /* fold: z' = |z| - C, or C - |z| into the last plane (its LLR) */
             if (pl + 1 < m)
                 _Pragma("GCC unroll 64")
-                for (int h = 0; h < 2; h++)
-                    z[h] = T >= 3 ? vsubq_s16(u[h], vdupq_n_s16(p->C[pl + 1]))
-                                  : vabaq_s16(vdupq_n_s16((int16_t)-p->C[pl + 1]), z[h], vdupq_n_s16(0));
+                for (int h = 0; h < 2; h++) {
+                    int16x8_t a = T >= 3 ? u[h] : vqabsq_s16(z[h]);
+                    z[h] = pl + 2 == m ? vqsubq_s16(vdupq_n_s16(p->C[pl + 1]), a)
+                                       : vqsubq_s16(a, vdupq_n_s16(p->C[pl + 1]));
+                }
         }
         if (o16)
             store_planes16((int16_t *)llr + k * 2 * m, m, P16);
