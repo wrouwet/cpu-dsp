@@ -180,40 +180,56 @@ static int rm_runs(const struct nr5g_ldpc_seg *s, const struct nr5g_ldpc_rm *rm,
     return ok;
 }
 
-/* Cursor over e' positions: run index and position in d. */
-struct rm_cur { int r; uint32_t k; };
+/* Cursor over e' positions: run index r, e' index k, d offset pos and the
+ * bytes left in the run from there. */
+struct rm_cur { int r; uint32_t k, pos, left; };
+
+static inline void rm_sync(const struct rm_runs *r, struct rm_cur *c)
+{
+    while (c->r + 1 < r->n && r->k[c->r + 1] <= c->k)
+        c->r++;
+    c->pos = r->pos[c->r] + (c->k - r->k[c->r]);
+    c->left = r->k[c->r + 1] - c->k;
+}
 
 static inline void rm_seek(const struct rm_runs *r, struct rm_cur *c, uint32_t k)
 {
-    int i = 0;
-    while (r->k[i + 1] <= k)
-        i++;
-    c->r = i;
+    c->r = 0;
     c->k = k;
+    rm_sync(r, c);
+}
+
+/* The 16 positions at c cross a run boundary: their d offsets, one by one. */
+static __attribute__((noinline)) void rm_split16(const struct rm_runs *r, struct rm_cur *c,
+                                                 uint32_t o[16])
+{
+    for (int t = 0; t < 16; t++, c->k++) {
+        rm_sync(r, c);
+        o[t] = c->pos;
+    }
+    rm_sync(r, c);
 }
 
 /* d offset of the 16 positions at c (advancing c), or -1 if they span runs
  * (then o[0..15] receive their d offsets). */
 static inline long rm_next16(const struct rm_runs *r, struct rm_cur *c, uint32_t o[16])
 {
-    if (c->k + 16 <= r->k[c->r + 1]) {
-        long p = (long)(r->pos[c->r] + (c->k - r->k[c->r]));
+    if (__builtin_expect(c->left >= 16, 1)) {
+        long p = c->pos;
+        c->pos += 16;
+        c->left -= 16;
         c->k += 16;
         return p;
     }
-    for (int t = 0; t < 16; t++, c->k++) {
-        while (r->k[c->r + 1] <= c->k)
-            c->r++;
-        o[t] = r->pos[c->r] + (c->k - r->k[c->r]);
-    }
+    rm_split16(r, c, o);
     return -1;
 }
 
 static inline uint32_t rm_next1(const struct rm_runs *r, struct rm_cur *c)
 {
-    while (r->k[c->r + 1] <= c->k)
-        c->r++;
-    return r->pos[c->r] + (c->k++ - r->k[c->r]);
+    rm_sync(r, c);
+    c->k++;
+    return c->pos;
 }
 
 static void rm_match_simd(const struct rm_runs *r, uint32_t R, uint32_t Qm, const uint8_t *d,
@@ -262,58 +278,6 @@ static void rm_match_simd(const struct rm_runs *r, uint32_t R, uint32_t Qm, cons
             e[(size_t)jj * Qm + i] = d[rm_next1(r, &c[i])];
 }
 
-/* Every position of w is hit at most once (no repetition), so the order of
- * the saturating additions does not matter. */
-static void rm_recover_simd(const struct rm_runs *r, uint32_t R, uint32_t Qm, const int8_t *e,
-                            int8_t *w)
-{
-    struct rm_cur c[8];
-    for (uint32_t i = 0; i < Qm; i++)
-        rm_seek(r, &c[i], i * R);
-    const int8x16_t lo = vdupq_n_s8(-127);
-    uint32_t j = 0;
-    for (; j + 16 <= R; j += 16) {
-        const int8_t *q = e + (size_t)j * Qm;
-        int8x16_t v[8];
-        if (Qm == 2) {
-            int8x16x2_t t = vld2q_s8(q);
-            v[0] = t.val[0], v[1] = t.val[1];
-        } else if (Qm == 4) {
-            int8x16x4_t t = vld4q_s8(q);
-            v[0] = t.val[0], v[1] = t.val[1], v[2] = t.val[2], v[3] = t.val[3];
-        } else if (Qm == 6) {
-            int16x8x3_t a = vld3q_s16((const int16_t *)q), b = vld3q_s16((const int16_t *)(q + 48));
-            for (int i = 0; i < 3; i++) {
-                v[2 * i] = vuzp1q_s8(vreinterpretq_s8_s16(a.val[i]), vreinterpretq_s8_s16(b.val[i]));
-                v[2 * i + 1] = vuzp2q_s8(vreinterpretq_s8_s16(a.val[i]), vreinterpretq_s8_s16(b.val[i]));
-            }
-        } else {
-            int16x8x4_t a = vld4q_s16((const int16_t *)q), b = vld4q_s16((const int16_t *)(q + 64));
-            for (int i = 0; i < 4; i++) {
-                v[2 * i] = vuzp1q_s8(vreinterpretq_s8_s16(a.val[i]), vreinterpretq_s8_s16(b.val[i]));
-                v[2 * i + 1] = vuzp2q_s8(vreinterpretq_s8_s16(a.val[i]), vreinterpretq_s8_s16(b.val[i]));
-            }
-        }
-        for (uint32_t i = 0; i < Qm; i++) {
-            uint32_t o[16];
-            long p = rm_next16(r, &c[i], o);
-            if (p >= 0) {
-                vst1q_s8(w + p, vmaxq_s8(vqaddq_s8(vld1q_s8(w + p), v[i]), lo));
-            } else {
-                int8_t t[16];
-                vst1q_s8(t, v[i]);
-                for (int k = 0; k < 16; k++)
-                    w[o[k]] = sat_add8(w[o[k]], t[k]);
-            }
-        }
-    }
-    for (uint32_t i = 0; i < Qm; i++)
-        for (uint32_t jj = j; jj < R; jj++) {
-            uint32_t p = rm_next1(r, &c[i]);
-            w[p] = sat_add8(w[p], e[(size_t)jj * Qm + i]);
-        }
-}
-
 static int rm_simd_ok(uint32_t Qm)
 {
     return Qm == 2 || Qm == 4 || Qm == 6 || Qm == 8;
@@ -355,14 +319,6 @@ void nr5g_ldpc_rate_recover(const struct nr5g_ldpc_seg *s, const struct nr5g_ldp
                 w[RUN_POS + t] = sat_add8(w[RUN_POS + t], e[RUN_K + t]);
         });
     } else {
-#if NR5G_NEON
-        struct rm_runs r;
-        /* no repetition: E within the circular buffer less its filler */
-        uint32_t avail = rm->Ncb - (rm->Ncb > fill_lo(s) ? (rm->Ncb < fill_hi(s) ? rm->Ncb : fill_hi(s)) - fill_lo(s) : 0);
-        if (rm_simd_ok(Qm) && R * Qm == rm->E && rm->E <= avail && rm_runs(s, rm, &r)) {
-            rm_recover_simd(&r, R, Qm, e, w);
-        } else
-#endif
         FOR_EACH_RUN(s, rm, { gather_add(w + RUN_POS, e, RUN_K, RUN_LEN, R, Qm); });
     }
     memset(w + fill_lo(s), 127, fill_hi(s) - fill_lo(s));
