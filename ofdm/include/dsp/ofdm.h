@@ -211,6 +211,79 @@ void dsp_ofdm_precode_cs16(const dsp_cs16_t *const *x, unsigned n_layers, dsp_cs
  * 0 or -1 for an unsupported combination. */
 int dsp_ofdm_pusch_codebook(unsigned n_ports, unsigned n_layers, unsigned tpmi, dsp_cf32_t *w);
 
+/* ======================================================================
+ * PDSCH/PUSCH resource-grid mapping (38.211 7.3.1.5 / 6.3.1.6) and RX
+ * extraction, around DM-RS (type 1/2, CDM groups), PT-RS and reserved REs
+ * ==================================================================== */
+typedef struct {
+    unsigned prb_start, n_prb;     /* allocation: PRBs of the grid (contiguous) */
+    unsigned crb_start;            /* CRB of the allocation's first PRB from the
+                                    * DM-RS sequence reference point (CRB 0) */
+    unsigned sym_start, n_sym;     /* allocation symbols in the slot (14 per slot) */
+    uint16_t dmrs_symbols;         /* bit l: DM-RS in slot symbol l (38.211
+                                    * Tables 7.4.1.1.2-3/4, 6.4.1.1.3-3/4) */
+    unsigned dmrs_double;          /* 1: double-symbol DM-RS (adjacent pairs) */
+    unsigned dmrs_type;            /* 1 or 2 */
+    unsigned n_cdm_no_data;        /* CDM groups without data: 1..2 (type 1), 1..3 (type 2) */
+    unsigned dmrs_lambda_cinit;    /* 1: c_init uses lambda (dmrs-Downlink-r16) */
+    unsigned n_layers;             /* 1..4 */
+    uint8_t dmrs_ports[4];         /* DM-RS port (0 = 1000) of each layer */
+    /* PT-RS (7.4.1.2.2): time density L_PTRS 1/2/4, frequency density
+     * K_PTRS 2/4, resourceElementOffset 0..3, n_RNTI, carried by one layer */
+    unsigned ptrs_enabled, ptrs_time_density, ptrs_freq_density, ptrs_re_offset;
+    unsigned n_rnti, ptrs_layer;
+    /* optional: n_sym x 12 n_prb bytes (allocation symbols, allocation
+     * subcarriers), non-zero = RE not available (CSI-RS, SSB, LTE CRS,
+     * rate-matching patterns): mapped as zero, skipped on extraction. */
+    const uint8_t *reserved;
+} dsp_ofdm_pxsch_cfg;
+
+typedef struct dsp_ofdm_map_plan dsp_ofdm_map_plan;
+dsp_ofdm_map_plan *dsp_ofdm_map_plan_create(const dsp_ofdm_pxsch_cfg *cfg);  /* NULL if invalid */
+void dsp_ofdm_map_plan_destroy(dsp_ofdm_map_plan *plan);
+
+enum {
+    DSP_OFDM_COUNT_DATA = 0,       /* data REs per layer in the slot */
+    DSP_OFDM_COUNT_DMRS0 = 1,      /* DM-RS REs of CDM group 0, 1, 2 */
+    DSP_OFDM_COUNT_DMRS1 = 2,
+    DSP_OFDM_COUNT_DMRS2 = 3,
+    DSP_OFDM_COUNT_PTRS = 4,       /* PT-RS REs */
+    DSP_OFDM_COUNT_DATA_SYM0 = 16  /* + l: data REs in slot symbol l */
+};
+size_t dsp_ofdm_map_count(const dsp_ofdm_map_plan *plan, int what);
+uint16_t dsp_ofdm_map_ptrs_symbols(const dsp_ofdm_map_plan *plan);   /* bit l: PT-RS in slot symbol l */
+
+/* TX: write the allocation of one layer's grid (grid[l * stride + k], slot
+ * symbol l, grid subcarrier k): data symbols in order (frequency first),
+ * the layer's DM-RS values (dsp_ofdm_dmrs_stream_*), PT-RS values on the
+ * PT-RS layer (dsp_ofdm_ptrs_stream_cf32; may be NULL elsewhere), zeros on
+ * reserved REs and on DM-RS REs of other CDM groups. Map every layer, then
+ * precode the layer grids onto the port grids. */
+void dsp_ofdm_map_cf32(const dsp_ofdm_map_plan *plan, unsigned layer, const dsp_cf32_t *data,
+                       const dsp_cf32_t *dmrs, const dsp_cf32_t *ptrs, dsp_cf32_t *grid,
+                       size_t stride);
+void dsp_ofdm_map_cs16(const dsp_ofdm_map_plan *plan, unsigned layer, const dsp_cs16_t *data,
+                       const dsp_cs16_t *dmrs, const dsp_cs16_t *ptrs, dsp_cs16_t *grid,
+                       size_t stride);
+/* RX: from one antenna's grid, the data REs (contiguous, in mapping order),
+ * the DM-RS REs of each CDM group (dmrs[g], groups without buffer may be
+ * NULL; dmrs itself may be NULL) and the PT-RS REs (may be NULL). */
+void dsp_ofdm_extract_cf32(const dsp_ofdm_map_plan *plan, const dsp_cf32_t *grid, size_t stride,
+                           dsp_cf32_t *data, dsp_cf32_t *const *dmrs, dsp_cf32_t *ptrs);
+void dsp_ofdm_extract_cs16(const dsp_ofdm_map_plan *plan, const dsp_cs16_t *grid, size_t stride,
+                           dsp_cs16_t *data, dsp_cs16_t *const *dmrs, dsp_cs16_t *ptrs);
+/* DM-RS values of one layer for the slot in mapping order (count:
+ * DSP_OFDM_COUNT_DMRS0 + its CDM group): amp w_f(k') w_t(l') r(2n+k'),
+ * c_init per DM-RS symbol from (slot, n_id, n_scid); amp = beta_DMRS/sqrt(2). */
+void dsp_ofdm_dmrs_stream_cf32(const dsp_ofdm_map_plan *plan, unsigned layer, unsigned slot,
+                               unsigned n_id, unsigned n_scid, float amp, dsp_cf32_t *out);
+void dsp_ofdm_dmrs_stream_cs16(const dsp_ofdm_map_plan *plan, unsigned layer, unsigned slot,
+                               unsigned n_id, unsigned n_scid, int16_t amp, dsp_cs16_t *out);
+/* PT-RS values (7.4.1.2.1: the DM-RS sequence of the first DM-RS symbol at
+ * the PT-RS subcarrier), amp per component; returns the count. */
+size_t dsp_ofdm_ptrs_stream_cf32(const dsp_ofdm_map_plan *plan, unsigned slot, unsigned n_id,
+                                 unsigned n_scid, float amp, dsp_cf32_t *out);
+
 #if defined(__GNUC__)
 #pragma GCC visibility pop
 #endif

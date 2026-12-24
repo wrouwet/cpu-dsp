@@ -156,6 +156,19 @@ def main():
             for i in range(0, n - 1, 16):
                 out.append("    " + ", ".join("%d" % v for v in u[i:i + 16]) + ",")
             out.append("};\n")
+        # Table 7.4.1.2.2-1: k_ref^RE for ports 1000..1005, type 1/2, offset00..11
+        cells = table_cells(lines, "Table 7.4.1.2.2-1:")
+        kref = {}
+        for i, c in enumerate(cells):
+            if re.fullmatch(r"100[0-5]", c):
+                v = cells[i + 1:i + 9]
+                kref[int(c) - 1000] = [int(x) if re.fullmatch(r"\d+", x) else -1 for x in v]
+        assert sorted(kref) == list(range(6)), kref
+        out.append("/* TS 38.211 Table 7.4.1.2.2-1: PT-RS k_ref^RE [type-1][port 1000+p][resourceElementOffset], -1 = n/a */")
+        out.append("const int8_t ofdm_ptrs_kref[2][6][4] = {")
+        for t in range(2):
+            out.append("    {" + ", ".join("{" + ", ".join(str(x) for x in kref[p][4 * t:4 * t + 4]) + "}" for p in range(6)) + "},")
+        out.append("};\n")
     if len(sys.argv) > 2:
         lines = docx_text(sys.argv[2])
         for tab, m in ((1, 12), (2, 24)):
