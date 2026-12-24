@@ -34,6 +34,26 @@ static void k_descramble_llr(void) { dsp_seq_descramble_llr(0x12345678, 0, (int8
 static void k_qpsk_cf32(void) { dsp_seq_qpsk_cf32(0x12345678, 0, 0.7071f, cfa[0], N / 2); }
 static void k_qpsk_cs16(void) { dsp_seq_qpsk_cs16(0x12345678, 0, 23170, csa[0], N / 2); }
 
+static dsp_cf32_t W[64];
+static dsp_cs16_t W16[64];
+static void setw(void)
+{
+    for (int k = 0; k < 64; k++) {
+        W[k].re = 0.1f * (k % 7) - 0.3f; W[k].im = 0.05f * (k % 5) - 0.1f;
+        W16[k].re = (int16_t)(3000 * (k % 7) - 9000); W16[k].im = (int16_t)(1500 * (k % 5) - 3000);
+    }
+}
+#define PC(L, P) static void k_pc_##L##x##P(void) { \
+    dsp_ofdm_precode_cf32((const dsp_cf32_t *const *)cfa, L, cfb, P, W, N, 0); }
+#define PC16(L, P) static void k_pc16_##L##x##P(void) { \
+    dsp_ofdm_precode_cs16((const dsp_cs16_t *const *)csa, L, csb, P, W16, N, 0); }
+
+PC(1, 2) PC(2, 2) PC(2, 4) PC(4, 4) PC(4, 8) PC(1, 4)
+PC16(1, 2) PC16(2, 2) PC16(2, 4) PC16(4, 4) PC16(4, 8)
+static void k_pc_cb4(void) { dsp_ofdm_pusch_codebook(4, 1, 13, W); dsp_ofdm_precode_cf32((const dsp_cf32_t *const *)cfa, 1, cfb, 4, W, N, 0); }
+static void k_lmap4(void) { dsp_ofdm_layer_map_cf32(cfa[0], 4, N / 4, cfb); }
+static void k_lmap2(void) { dsp_ofdm_layer_map_cf32(cfa[0], 2, N / 2, cfb); }
+
 struct bcase { const char *name; void (*fn)(void); size_t n_default; const char *unit; int cplx; };
 static const struct bcase cases[] = {
     {"gold_words", k_gold_words, 10240, "bit", 0},
@@ -46,6 +66,20 @@ static const struct bcase cases[] = {
     {"descramble_llr", k_descramble_llr, 10240, "LLR", 0},
     {"qpsk_cf32", k_qpsk_cf32, 10240, "bit", 0},
     {"qpsk_cs16", k_qpsk_cs16, 10240, "bit", 0},
+    {"precode_cf32_1x2", k_pc_1x2, 3276, "RE", 1},
+    {"precode_cf32_2x2", k_pc_2x2, 3276, "RE", 1},
+    {"precode_cf32_2x4", k_pc_2x4, 3276, "RE", 1},
+    {"precode_cf32_4x4", k_pc_4x4, 3276, "RE", 1},
+    {"precode_cf32_4x8", k_pc_4x8, 3276, "RE", 1},
+    {"precode_cf32_1x4", k_pc_1x4, 3276, "RE", 1},
+    {"precode_cf32_cb1x4", k_pc_cb4, 3276, "RE", 1},
+    {"precode_cs16_1x2", k_pc16_1x2, 3276, "RE", 1},
+    {"precode_cs16_2x2", k_pc16_2x2, 3276, "RE", 1},
+    {"precode_cs16_2x4", k_pc16_2x4, 3276, "RE", 1},
+    {"precode_cs16_4x4", k_pc16_4x4, 3276, "RE", 1},
+    {"precode_cs16_4x8", k_pc16_4x8, 3276, "RE", 1},
+    {"layer_map_cf32_4", k_lmap4, 13104, "symbol", 1},
+    {"layer_map_cf32_2", k_lmap2, 13104, "symbol", 1},
 };
 #define NCASES (sizeof cases / sizeof cases[0])
 
@@ -86,6 +120,9 @@ int main(int argc, char **argv)
     if (!c) { fprintf(stderr, "unknown case %s\n", argv[1]); return 2; }
     N = argc > 2 ? (size_t)strtoul(argv[2], 0, 0) : c->n_default;
     alloc_buffers(c->cplx);
+    setw();
+    const char *tu = getenv("OFDM_TUNE");
+    if (tu) dsp_ofdm_set_tuning(atoi(tu));
     c->fn();                       /* warm-up (and table build) */
     if (!timing) {
         marker();

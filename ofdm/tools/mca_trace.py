@@ -58,7 +58,10 @@ def disassemble(binary):
 
 
 def trace(binary, args, marker, skip):
-    with tempfile.TemporaryDirectory() as td:
+    # The exec log grows by ~100 bytes per executed instruction: keep it on
+    # disk next to the binary (not on a RAM /tmp) and delete it right away.
+    tdir = os.environ.get('OFDM_TRACE_DIR', os.path.dirname(os.path.abspath(binary)))
+    with tempfile.TemporaryDirectory(dir=tdir) as td:
         log = os.path.join(td, 'q.log')
         subprocess.run(['qemu-aarch64', '-L', '/usr/aarch64-linux-gnu', '-cpu', 'max',
                         '-one-insn-per-tb', '-d', 'exec,nochain', '-D', log, binary] + args,
@@ -82,7 +85,7 @@ def trace(binary, args, marker, skip):
 
 
 def mca(body, cpu):
-    with tempfile.TemporaryDirectory() as td:
+    with tempfile.TemporaryDirectory(dir=os.environ.get('OFDM_TRACE_DIR')) as td:
         src = os.path.join(td, 't.s')
         with open(src, 'w') as f:
             f.write('.Lt:\n' + '\n'.join(body) + '\n')
@@ -107,6 +110,7 @@ def main():
             units = float(argv[1]); argv = argv[2:]
         else:
             sys.exit('unknown option ' + argv[0])
+    os.environ.setdefault('OFDM_TRACE_DIR', os.path.dirname(os.path.abspath(argv[0])))
     ins, marker = disassemble(argv[0])
     seq = trace(argv[0], argv[1:], marker, skip)
     body = [ins[pc] for pc in seq if pc in ins]

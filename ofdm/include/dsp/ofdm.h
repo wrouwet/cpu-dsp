@@ -173,6 +173,43 @@ void dsp_seq_lte_crs_cf32(uint32_t c_init, unsigned n_rb_dl, dsp_cf32_t *out);
 /* PBCH DM-RS (144 values), CSI-RS and PT-RS use dsp_seq_qpsk_cf32 directly
  * with the c_init helpers above and the offset of the first value. */
 
+/* ======================================================================
+ * Layer mapping (38.211 7.3.1.3 / 6.3.1.3) and precoding (6.3.1.5 / 7.3.1.4)
+ * ==================================================================== */
+/* One codeword onto L = 1..4 layers: x[l][i] = d[L i + l], i < n per layer.
+ * Two codewords (5..8 layers): call once per codeword, codeword 0 on
+ * floor(L/2) layers, codeword 1 on the remaining ones. */
+void dsp_ofdm_layer_map_cf32(const dsp_cf32_t *d, unsigned n_layers, size_t n,
+                             dsp_cf32_t *const *x);
+void dsp_ofdm_layer_map_cs16(const dsp_cs16_t *d, unsigned n_layers, size_t n,
+                             dsp_cs16_t *const *x);
+/* Inverse (RX, after equalisation): d[L i + l] = x[l][i]. */
+void dsp_ofdm_layer_demap_cf32(const dsp_cf32_t *const *x, unsigned n_layers, size_t n,
+                               dsp_cf32_t *d);
+void dsp_ofdm_layer_demap_cs16(const dsp_cs16_t *const *x, unsigned n_layers, size_t n,
+                               dsp_cs16_t *d);
+/* Per-layer LLRs (qm per symbol, n_sym symbols per layer) to codeword order. */
+void dsp_ofdm_layer_demap_llr(const int8_t *const *llr, unsigned n_layers, unsigned qm,
+                              size_t n_sym, int8_t *out);
+
+/* Precoding y_p[i] = sum_l W[p][l] x_l[i] for 1..4 layers onto 1..16 ports.
+ * x[l], y[p] separate buffers of n_re samples (not in place). w holds one
+ * row-major n_ports x n_layers matrix per precoding resource group of
+ * prg_re REs (prg_re = 0: one matrix for all REs); arbitrary complex
+ * weights (beamforming) or a codebook matrix. Ports whose row has a single
+ * non-zero weight take a scaling fast path (codebook single-layer and
+ * non-coherent TPMIs, port selection).
+ * cs16: Q15 weights, products rounded per term (SQRDMLAH semantics, also
+ * in the scalar build), saturating. */
+void dsp_ofdm_precode_cf32(const dsp_cf32_t *const *x, unsigned n_layers, dsp_cf32_t *const *y,
+                           unsigned n_ports, const dsp_cf32_t *w, size_t n_re, size_t prg_re);
+void dsp_ofdm_precode_cs16(const dsp_cs16_t *const *x, unsigned n_layers, dsp_cs16_t *const *y,
+                           unsigned n_ports, const dsp_cs16_t *w, size_t n_re, size_t prg_re);
+/* PUSCH codebook matrix W (n_ports x n_layers, row-major), 38.211 Tables
+ * 6.3.1.5-1, -3..-7 (transform precoding disabled; 2 or 4 ports). Returns
+ * 0 or -1 for an unsupported combination. */
+int dsp_ofdm_pusch_codebook(unsigned n_ports, unsigned n_layers, unsigned tpmi, dsp_cf32_t *w);
+
 #if defined(__GNUC__)
 #pragma GCC visibility pop
 #endif

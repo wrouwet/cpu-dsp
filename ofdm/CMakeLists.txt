@@ -21,7 +21,7 @@ endif()
 
 set(OFDM_SOURCES
   src/gold.c src/seq_tables.c src/sequences.c src/tune.c
-  src/precode.c src/layer.c src/grid.c src/symbol.c)
+  src/precode.c src/precode_a55.c src/precode_a78.c src/codebook_tables.c src/layer.c src/grid.c src/symbol.c)
 
 add_library(dsp_ofdm_core OBJECT ${OFDM_SOURCES})
 target_include_directories(dsp_ofdm_core
@@ -33,6 +33,12 @@ if(BUILD_SHARED_LIBS)
 endif()
 if(CMAKE_SYSTEM_PROCESSOR MATCHES "aarch64|arm64")
   enable_language(ASM)
+  # Kernels with both a Cortex-A55 and a Cortex-A78 schedule (chosen at run
+  # time, src/tune.c): same ISA (Armv8.2-A), different scheduling model.
+  foreach(_k precode)
+    set_source_files_properties(src/${_k}_a55.c PROPERTIES COMPILE_OPTIONS "-mtune=cortex-a55")
+    set_source_files_properties(src/${_k}_a78.c PROPERTIES COMPILE_OPTIONS "-mtune=cortex-a78")
+  endforeach()
 endif()
 
 # Tests, benchmarks and tools reach into internals.

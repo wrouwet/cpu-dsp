@@ -26,6 +26,11 @@
 extern const uint64_t ofdm_gold_x1_1600[8] OFDM_HIDDEN;
 extern const uint64_t ofdm_gold_x2_1600[8][16][2] OFDM_HIDDEN;
 
+/* PUSCH codebook (codebook_tables.c): W = code / sqrt(inv_scale2). */
+struct ofdm_cb_entry { uint8_t inv_scale2; uint8_t code[16]; };
+struct ofdm_cb_table { uint8_t ports, layers, n; const struct ofdm_cb_entry *m; };
+extern const struct ofdm_cb_table ofdm_cb_tables[6] OFDM_HIDDEN;
+
 /* Tuning selection for kernels whose best A55 and A78 schedules differ. */
 enum ofdm_tune { OFDM_TUNE_A55 = 0, OFDM_TUNE_A78 = 1 };
 int ofdm_tune(void) OFDM_HIDDEN;
