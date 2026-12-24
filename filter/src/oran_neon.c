@@ -249,6 +249,20 @@ static inline __attribute__((always_inline)) void bfp_c_w(const int16_t *in, uin
         if (w == 9) {
             int16x8_t v[12] = { a[0], b[0], c[0], a[1], b[1], c[1], a[2], b[2], c[2], a[3], b[3], c[3] };
             pack9_12(out + pb * p + 1, v, pb);
+        } else if (w == 12 || w == 14) {
+            for (int i = 0; i < 4; i++) {      /* all lane merges first, then the TBLs */
+                a[i] = w == 12 ? lane12(a[i]) : lane14(a[i]);
+                b[i] = w == 12 ? lane12(b[i]) : lane14(b[i]);
+                c[i] = w == 12 ? lane12(c[i]) : lane14(c[i]);
+            }
+            int o2 = w == 12 ? 20 : 26;
+            for (int i = 0; i < 4; i++) {
+                uint8_t *o = out + pb * (p + i) + 1;
+                uint8x16x3_t x = u8x3(a[i], b[i], c[i]);
+                vst1q_u8(o, vqtbl3q_u8(x, t.p0));
+                vst1q_u8(o + 16, vqtbl3q_u8(x, t.p1));
+                vst1q_u8(o + o2, vqtbl3q_u8(x, t.p2));
+            }
         } else
             for (int i = 0; i < 4; i++)
                 pack_store(out + pb * (p + i) + 1, a[i], b[i], c[i], w, &t);
