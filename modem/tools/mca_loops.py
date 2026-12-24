@@ -52,23 +52,31 @@ def functions(asm):
 BR = re.compile(r'^\s+(b\.?\w*|cbnz|cbz|tbnz|tbz)\s+(?:\w+,\s*)*(?:#\d+,\s*)?(\.L\w+)')
 
 
+VEC = re.compile(r'\bv\d+\.(?:8h|4s|16b|8b|4h|2s|h\[|s\[)|\{v\d+')
+
+
 def outer_loop(lines):
+    """The kernel loop: among loops (conditional backward branches), the
+    smallest one holding at least 90% of the most vector instructions any
+    loop holds (larger spans are set-up code wrapped around it)."""
     labels = {}
     for i, l in enumerate(lines):
         m = re.match(r'^(\.L\w+):', l)
         if m:
             labels[m.group(1)] = i
-    best = None
+    spans = []
     for i, l in enumerate(lines):
         m = BR.match(l)
-        if m and m.group(2) in labels and labels[m.group(2)] < i:
-            span = (labels[m.group(2)], i)
-            if best is None or span[1] - span[0] > best[1] - best[0]:
-                best = span
-    if best is None:
+        if m and m.group(1) != 'b' and m.group(2) in labels and labels[m.group(2)] < i:
+            j = labels[m.group(2)]
+            spans.append((sum(1 for x in lines[j:i + 1] if VEC.search(x)), i - j, j, i))
+    if not spans:
         return None
+    top = max(sp[0] for sp in spans)
+    cand = [sp for sp in spans if sp[0] >= 0.9 * top]
+    _, _, j, i = min(cand, key=lambda sp: sp[1])
     body = []
-    for l in lines[best[0]:best[1] + 1]:
+    for l in lines[j:i + 1]:
         s = l.strip()
         if not s or s.startswith('.') or s.endswith(':') or s.startswith('//'):
             continue
@@ -102,7 +110,7 @@ def unroll_of(fn, default):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--cc', default='aarch64-linux-gnu-gcc')
-    ap.add_argument('--cpu', default='cortex-a55,cortex-a78')
+    ap.add_argument('--cpu', default='cortex-a55,cortex-a78,neoverse-n1')
     ap.add_argument('--cflags', default='')
     ap.add_argument('--unroll', type=int, default=1, help='blocks of 8 symbols per loop iteration')
     ap.add_argument('filter', nargs='?', default='')

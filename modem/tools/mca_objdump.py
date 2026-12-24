@@ -55,7 +55,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('lib')
     ap.add_argument('fn')
-    ap.add_argument('--cpu', default='cortex-a55,cortex-a78')
+    ap.add_argument('--cpu', default='cortex-a55,cortex-a78,neoverse-n1')
     ap.add_argument('--show', action='store_true')
     a = ap.parse_args()
     ins = disasm(a.lib, a.fn)

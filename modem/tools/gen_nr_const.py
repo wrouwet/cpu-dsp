@@ -48,6 +48,23 @@ def main():
     for m in range(1, 6):
         o.write(', %.9ff' % (1 / math.sqrt({1: 2, 2: 10, 3: 42, 4: 170, 5: 682}[m])))
     o.write('};\n')
+    # demapper parameters (as qam_par_init computed them)
+    o.write('\nconst struct qam_par dsp_qam_par[6] = {\n    {0},\n')
+    for m in range(1, 6):
+        d = 1 / math.sqrt({1: 2, 2: 10, 3: 42, 4: 170, 5: 682}[m])
+        sh = 0 if m == 1 else 1
+        one = 8192 >> sh
+        T = [(1 << (m - k - 1)) - 1 for k in range(m)] + [0] * (6 - m)
+        W = [32767 // (t + 1) for t in T]
+        C = [0] + [round((1 << (m - k)) * d * one) for k in range(1, m)] + [0] * (6 - m)
+        s = 0
+        while round((1 << (s + 1)) * 16384.0 / (d * one)) <= 32767:
+            s += 1
+        R = round((1 << s) * 16384.0 / (d * one))
+        o.write('    {%d, {%s}, {%s}, {%s}, %d, %d, %d, %d, %d, %.9ff, %.9ff, %.9ff},\n'
+                % (m, ', '.join(map(str, T)), ', '.join(map(str, W)), ', '.join(map(str, C)),
+                   round(2 * d * one), round(d * one), R, s, sh, d, 2 * d, 1 / (2 * d)))
+    o.write('};\n')
 
 
 if __name__ == '__main__':

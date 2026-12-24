@@ -103,3 +103,9 @@ if(TARGET nr5g_internal)
   target_compile_options(bler_modem PRIVATE ${_modem_opts})
   target_link_libraries(bler_modem dsp_modem_internal nr5g_internal m Threads::Threads)
 endif()
+
+# One call between two markers, for tools/trace_mca.py (AArch64 only).
+if(CMAKE_SYSTEM_PROCESSOR MATCHES "aarch64|arm64")
+  add_executable(trace_modem bench/trace_modem.c)
+  target_link_libraries(trace_modem dsp_modem_internal m)
+endif()

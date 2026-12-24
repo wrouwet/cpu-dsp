@@ -201,17 +201,17 @@ static inline void store_f(void *llr, size_t idx, float v, int o16)
     do {                                                                          \
         V lvl[128];                                                               \
         V *L = lvl;                                                               \
-        for (int i_ = 0; i_ < (K); i_++) L[i_] = (mt)[i_];                        \
-        for (int l_ = 0, n_ = (K); l_ < (nc); l_++, L += n_, n_ /= 2) {           \
+        _Pragma("GCC unroll 64") for (int i_ = 0; i_ < (K); i_++) L[i_] = (mt)[i_]; \
+        _Pragma("GCC unroll 8") for (int l_ = 0, n_ = (K); l_ < (nc); l_++, L += n_, n_ /= 2) { \
             V e_ = L[0], o_ = L[1];                                               \
-            for (int i_ = 2; i_ < n_; i_ += 2) {                                  \
+            _Pragma("GCC unroll 64") for (int i_ = 2; i_ < n_; i_ += 2) {       \
                 e_ = MIN(e_, L[i_]);                                              \
                 o_ = MIN(o_, L[i_ + 1]);                                          \
             }                                                                     \
             (lo)[(nc) - 1 - l_] = e_;                                             \
             (hi)[(nc) - 1 - l_] = o_;                                             \
             if (n_ > 2)                                                           \
-                for (int i_ = 0; i_ < n_ / 2; i_++) L[n_ + i_] = MIN(L[2 * i_], L[2 * i_ + 1]); \
+                _Pragma("GCC unroll 64") for (int i_ = 0; i_ < n_ / 2; i_++) L[n_ + i_] = MIN(L[2 * i_], L[2 * i_ + 1]); \
         }                                                                         \
         mu = MIN((lo)[0], (hi)[0]);   /* nc >= 1 for every shape */           \
     } while (0)
@@ -334,8 +334,7 @@ apsk_neon16(const struct dsp_mod *m, const dsp_cs16_t *restrict x, size_t n, str
         }
         int16x8_t u = fold ? vqabsq_s16(a) : a, v = fold ? vqabsq_s16(c) : c;
         int16x8_t mt[64], mp = vdupq_n_s16(32767), mq = mp;
-        _Pragma("GCC unroll 64")
-        for (int i = 0; i < K; i++) {
+        _Pragma("GCC unroll 64") for (int i = 0; i < K; i++) {
             int16x8_t cf = vld1q_s16(b + 8 * i);
             int16x8_t t = vqrdmlshq_laneq_s16(vld1q_dup_s16(b + 8 * i + 2), u, cf, 0);
             t = vqrdmlshq_laneq_s16(t, v, cf, 1);
@@ -410,8 +409,7 @@ apsk_neonf(const struct dsp_mod *m, const dsp_cf32_t *restrict x, size_t n, floa
             }
             float32x4_t u = fold ? vabsq_f32(a) : a, v = fold ? vabsq_f32(c) : c;
             float32x4_t mt[64], mp = vdupq_n_f32(INFINITY), mq = mp;
-            _Pragma("GCC unroll 64")
-            for (int i = 0; i < K; i++) {
+            _Pragma("GCC unroll 64") for (int i = 0; i < K; i++) {
                 float32x4_t cf = vld1q_f32(b + 8 * i + 3);   /* -2x, -2y, 4x, 4y */
                 float32x4_t t = vfmaq_laneq_f32(vld1q_dup_f32(b + 8 * i + 2), u, cf, 0);
                 t = vfmaq_laneq_f32(t, v, cf, 1);

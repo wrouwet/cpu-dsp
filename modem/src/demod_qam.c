@@ -82,37 +82,9 @@ static inline int16_t out16(int16_t g, struct qscale s)
     return v < -32767 ? -32767 : v;
 }
 
-struct qam_par {
-    int m;
-    int16_t T[6], W[6], C[6];   /* slope changes, w clamp, fold threshold (plane k >= 1) */
-    int16_t C2, D, R;           /* 2d, d, J = sqdmulh(|z|, R) >> s */
-    int s, sh;                  /* sh: input shift (0 QPSK, else 1) */
-    float fd, f2d, finv2d;
-};
 
-static void qam_par_init(struct qam_par *p, int m)
-{
-    const double d = dsp_qam_d[m];
-    /* QPSK has no 2z term: full scale */
-    p->sh = m != 1;
-    const double one = 8192 >> p->sh;
-    p->m = m;
-    for (int k = 0; k < m; k++) {
-        p->T[k] = (int16_t)((1 << (m - k - 1)) - 1);
-        p->W[k] = (int16_t)(32767 / (p->T[k] + 1));
-        p->C[k] = k ? (int16_t)lrint((1 << (m - k)) * d * one) : 0;
-    }
-    p->C2 = (int16_t)lrint(2 * d * one);
-    p->D = (int16_t)lrint(d * one);
-    int s = 0;
-    while (lrint((1 << (s + 1)) * 16384.0 / (d * one)) <= 32767)
-        s++;
-    p->s = s;
-    p->R = (int16_t)lrint((1 << s) * 16384.0 / (d * one));
-    p->fd = (float)d;
-    p->f2d = (float)(2 * d);
-    p->finv2d = (float)(1 / (2 * d));
-}
+
+static inline void qam_par_init(struct qam_par *p, int m) { *p = dsp_qam_par[m]; }
 
 /* G of plane k for one int16 lane; z is the plane input, returns G with
  * the LLR's sign (positive = bit 0). */

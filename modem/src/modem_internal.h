@@ -46,6 +46,17 @@ extern const int dsp_dvb_nmods;
 /* QAM per-dimension half-spacing d = 1/sqrt(norm) for m = 1..5 */
 extern const float dsp_qam_d[6];
 
+/* Square-QAM demapper parameters per m (bits per dimension), generated
+ * (nr_const.c); see demod_qam.c. */
+struct qam_par {
+    int m;
+    int16_t T[6], W[6], C[6];   /* slope changes, w clamp, fold threshold (plane k >= 1) */
+    int16_t C2, D, R;           /* 2d, d, J = sqdmulh(|z|, R) >> s */
+    int s, sh;                  /* sh: input shift (0 QPSK, else 1) */
+    float fd, f2d, finv2d;
+};
+extern const struct qam_par dsp_qam_par[6];
+
 /* ---- fixed-point scale: out = sat(G * f) with f = M * 2^e / 32768 ----
  * int8 output: sqrdmulh(sqshl(G, e), M); int16 output:
  * sqshl(sqrdmulh(G, M), e). See demod_qam.c. */
