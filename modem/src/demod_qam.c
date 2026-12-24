@@ -120,7 +120,7 @@ static inline int16_t plane_g16(const struct qam_par *p, int k, int16_t z)
 {
     const int T = p->T[k];
     if (T == 0)
-        return k ? (int16_t)-z : z;     /* |z| <= 32767 - C here, no overflow */
+        return z;                       /* planes k >= 1: negative scale, see qam_sym16 */
     if (T == 1) {
         int16_t c = smin16(smax16(z, (int16_t)-p->C2), p->C2);
         return k ? qsub(c, qadd(z, z)) : qsub(qadd(z, z), c);
@@ -142,13 +142,16 @@ static void qam_sym16(const struct qam_par *p, const dsp_cs16_t *x, struct qscal
     int16_t z[2] = {(int16_t)(x->re >> p->sh), (int16_t)(x->im >> p->sh)};
     const int m = p->m;
     for (int pl = 0; pl < m; pl++) {
+        struct qscale s = sc;
+        if (pl && p->T[pl] == 0)
+            s.M = (int16_t)-s.M;
         for (int c = 0; c < 2; c++) {
             int16_t g = plane_g16(p, pl, z[c]);
             size_t idx = k * 2 * m + 2 * pl + c;
             if (o16)
-                ((int16_t *)llr)[idx] = out16(g, sc);
+                ((int16_t *)llr)[idx] = out16(g, s);
             else
-                ((int8_t *)llr)[idx] = out8(g, sc);
+                ((int8_t *)llr)[idx] = out8(g, s);
         }
         if (pl + 1 < m)
             for (int c = 0; c < 2; c++)
@@ -248,13 +251,13 @@ static inline void scale_vec(const float *sinr, float c, int16x8_t *M, int16x8_t
 static inline int16x8_t plane_v16(const struct qam_par *p, int m, int k, int16x8_t z, int16x8_t *u_out)
 {
     const int T = (1 << (m - k - 1)) - 1;   /* compile-time in the kernels */
-    if (T == 0) {
-        *u_out = vqabsq_s16(z);
-        return k ? vnegq_s16(z) : z;
+    if (T == 0) {             /* planes k >= 1 use the negated scale */
+        *u_out = z;
+        return z;
     }
     if (T == 1) {
         int16x8_t c = vminq_s16(vmaxq_s16(z, vdupq_n_s16((int16_t)-p->C2)), vdupq_n_s16(p->C2));
-        *u_out = vqabsq_s16(z);
+        *u_out = z;
         int16x8_t z2 = vqaddq_s16(z, z);
         return k ? vqsubq_s16(c, z2) : vqsubq_s16(z2, c);
     }
@@ -358,17 +361,19 @@ qam_neon16(const struct qam_par *p, const dsp_cs16_t *restrict x, size_t n, stru
         int16x8_t P16[10];
         for (int pl = 0; pl < m; pl++) {
             int16x8_t r[2], u[2];
+            const int T = (1 << (m - pl - 1)) - 1;
             for (int h = 0; h < 2; h++) {
                 int16x8_t g = plane_v16(p, m, pl, z[h], &u[h]);
+                int16x8_t Mh = pl && T == 0 ? vnegq_s16(M2[h]) : M2[h];
                 if (o16) {
-                    g = vqrdmulhq_s16(g, M2[h]);
+                    g = vqrdmulhq_s16(g, Mh);
                     if (shl)
                         g = vqshlq_s16(g, E2[h]);
                     r[h] = vmaxq_s16(g, vdupq_n_s16(-32767));
                 } else {
                     if (shl)
                         g = vqshlq_s16(g, E2[h]);
-                    r[h] = vqrdmulhq_s16(g, M2[h]);
+                    r[h] = vqrdmulhq_s16(g, Mh);
                 }
             }
             if (o16) {
@@ -377,9 +382,11 @@ qam_neon16(const struct qam_par *p, const dsp_cs16_t *restrict x, size_t n, stru
             } else {
                 P8[pl] = vmaxq_s8(vqmovn_high_s16(vqmovn_s16(r[0]), r[1]), vdupq_n_s8(-127));
             }
+            /* fold: z' = |z| - C (no saturation: |z| < 2^14 at half scale) */
             if (pl + 1 < m)
                 for (int h = 0; h < 2; h++)
-                    z[h] = vqsubq_s16(u[h], vdupq_n_s16(p->C[pl + 1]));
+                    z[h] = T >= 3 ? vsubq_s16(u[h], vdupq_n_s16(p->C[pl + 1]))
+                                  : vabaq_s16(vdupq_n_s16((int16_t)-p->C[pl + 1]), z[h], vdupq_n_s16(0));
         }
         if (o16)
             store_planes16((int16_t *)llr + k * 2 * m, m, P16);
@@ -388,19 +395,18 @@ qam_neon16(const struct qam_par *p, const dsp_cs16_t *restrict x, size_t n, stru
         );
 }
 
-/* blocks of 8 symbols per loop iteration (see KLOOP8) */
-#ifndef QU16_1
+/* Blocks of 8 symbols per loop iteration (see KLOOP8), the best of
+ * U = 1, 2, 4 in llvm-mca for Cortex-A55; the A78 prefers the same. */
 #define QU16_1 4
-#define QU16_2 2
+#define QU16_2 4
 #define QU16_3 2
-#define QU16_4 1
+#define QU16_4 2
 #define QU16_5 1
 #define QUF_1 2
-#define QUF_2 1
-#define QUF_3 1
-#define QUF_4 1
+#define QUF_2 2
+#define QUF_3 2
+#define QUF_4 2
 #define QUF_5 1
-#endif
 #define QAM16_CASES(O16, PS)                                                     \
     switch (p.m) {                                                               \
     case 1: qam_neon16(&p, x, n, sc, sinr, fq, llr, O16, 1, PS, QU16_1); break;          \

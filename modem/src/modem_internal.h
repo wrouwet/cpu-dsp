@@ -34,8 +34,8 @@ struct dsp_mod {
     float rot_c, rot_s;
     const float *pts;       /* 2*2^bits, label order */
     const int16_t *pts16;   /* same in Q2.13 */
-    const float *base;      /* 3*nbase: x, y, x^2+y^2 */
-    const int16_t *base16;  /* 3*nbase: x, y in Q2.13, x^2+y^2 in Q5.10 */
+    const float *base;      /* 8*nbase: x, y, E = x^2+y^2, -2x, -2y, 4x, 4y, 0 */
+    const int16_t *base16;  /* 8*nbase: x, y (Q2.13), E (Q5.10), 2x, 2y, 0, 0, 0 */
 };
 
 /* generated tables */

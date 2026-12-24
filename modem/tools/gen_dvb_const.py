@@ -360,16 +360,18 @@ def emit_mod(o, cname, name, kind, nb, m, frames, pts, rot=0.0, r=None, pb=-1, q
     base = 'NULL'
     base16 = 'NULL'
     if kind == 'MODK_APSK':
-        o.write('static const float %s_b[%d] = {\n' % (cname, 3 * len(order)))
+        # 8 values per point (one q register): see modem_internal.h
+        o.write('static const float %s_b[%d] = {\n' % (cname, 8 * len(order)))
         for l in order:
             x, y = r[l]
-            o.write('    %.9ff, %.9ff, %.9ff,\n' % (x, y, x * x + y * y))
-        o.write('};\nstatic const int16_t %s_b16[%d] = {\n' % (cname, 3 * len(order)))
+            o.write('    %.9ff, %.9ff, %.9ff, %.9ff, %.9ff, %.9ff, %.9ff, 0.0f,\n'
+                    % (x, y, x * x + y * y, -2 * x, -2 * y, 4 * x, 4 * y))
+        o.write('};\nstatic const int16_t %s_b16[%d] = {\n' % (cname, 8 * len(order)))
         for l in order:
             x, y = r[l]
             v = (int(round(x * 8192)), int(round(y * 8192)), int(round((x * x + y * y) * 1024)))
             assert max(abs(t) for t in v) < 16384  # 2x must fit int16 too
-            o.write('    %d, %d, %d,\n' % v)
+            o.write('    %d, %d, %d, %d, %d, 0, 0, 0,\n' % (v + (2 * v[0], 2 * v[1])))
         o.write('};\n')
         base, base16 = cname + '_b', cname + '_b16'
     return ('{"%s", %s, %d, %d, %d, %d, %d, %d, %d, %d, %.9ff, %.9ff, %s_p, %s_p16, %s, %s}'
