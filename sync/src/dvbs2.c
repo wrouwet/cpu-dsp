@@ -146,6 +146,44 @@ static void keep_best(struct dsp_sync_dvbs2_sof *best, int nbest, int *nb, long 
 
 #define DV_CHUNK 4096
 
+/* d(i) = -j x(i+1) conj(x(i)) quantised to int8 (planar), for i < nd;
+ * zero beyond avail. */
+static void diff_q8(const float *x, long nd, long avail, float g, int8_t *dr, int8_t *di)
+{
+    long i = 0;
+#ifdef SYNC_NEON
+    float32x4_t vg = vdupq_n_f32(g), vn = vdupq_n_f32(-g);
+    for (; i + 16 <= nd && i + 16 <= avail; i += 16) {
+        int16x8_t r16[2], i16[2];
+        for (int h = 0; h < 2; h++) {
+            int32x4_t rq[2], iq[2];
+            for (int q = 0; q < 2; q++) {
+                long k = i + 8 * h + 4 * q;
+                float32x4x2_t a = vld2q_f32(x + 2 * k), b = vld2q_f32(x + 2 * k + 2);
+                /* re = b.i a.r - b.r a.i ; im = -(b.r a.r + b.i a.i) */
+                float32x4_t re = vfmsq_f32(vmulq_f32(b.val[1], a.val[0]), b.val[0], a.val[1]);
+                float32x4_t im = vfmaq_f32(vmulq_f32(b.val[0], a.val[0]), b.val[1], a.val[1]);
+                rq[q] = vcvtnq_s32_f32(vmulq_f32(re, vg));
+                iq[q] = vcvtnq_s32_f32(vmulq_f32(im, vn));
+            }
+            r16[h] = vcombine_s16(vqmovn_s32(rq[0]), vqmovn_s32(rq[1]));
+            i16[h] = vcombine_s16(vqmovn_s32(iq[0]), vqmovn_s32(iq[1]));
+        }
+        int8x16_t m127 = vdupq_n_s8(-127);
+        vst1q_s8(dr + i, vmaxq_s8(vcombine_s8(vqmovn_s16(r16[0]), vqmovn_s16(r16[1])), m127));
+        vst1q_s8(di + i, vmaxq_s8(vcombine_s8(vqmovn_s16(i16[0]), vqmovn_s16(i16[1])), m127));
+    }
+#endif
+    for (; i < nd; i++) {
+        if (i < avail) {
+            const float *a = x + 2 * i, *b = a + 2;
+            float r = b[0] * a[0] + b[1] * a[1], q = b[1] * a[0] - b[0] * a[1];
+            dr[i] = q8f(q * g);
+            di[i] = q8f(-r * g);
+        } else dr[i] = di[i] = 0;
+    }
+}
+
 long dsp_sync_dvbs2_frame_sync(const float *x, long n, float *metric,
                                struct dsp_sync_dvbs2_sof *best, int nbest)
 {
@@ -154,42 +192,40 @@ long dsp_sync_dvbs2_frame_sync(const float *x, long n, float *metric,
     int8_t ks[32] = {0}, kp[32] = {0};
     sof_coefs(ks);
     plsc_coefs(kp);
-    /* gain from the mean power: |d| ~ P */
-    float P = dsp_sync_power_cf32(x, n);
+    float P = dsp_sync_power_cf32(x, n);   /* |d| ~ P */
     float g = P > 0 ? 28.f / P : 1.f;
     long cap = DV_CHUNK + 96 + 32;
     int8_t *buf = malloc(4 * cap + 4 * (cap / 2 + 32));
-    int32_t *acc = malloc(sizeof(int32_t) * 8 * (DV_CHUNK + 32));
-    float *e2 = malloc(sizeof(float) * (cap + 1));
-    if (!buf || !acc || !e2) { free(buf); free(acc); free(e2); return -1; }
+    int32_t *acc = malloc(sizeof(int32_t) * 6 * (DV_CHUNK + 32));
+    int32_t *E1 = malloc(sizeof(int32_t) * 2 * (cap + 4));
+    float *mm = malloc(sizeof(float) * (DV_CHUNK + 16));
+    if (!buf || !acc || !E1 || !mm) { free(buf); free(acc); free(E1); free(mm); return -1; }
+    int32_t *E2 = E1 + cap + 4;
     int8_t *dr = buf, *di = buf + cap, *pr[2], *pi[2];
     pr[0] = buf + 2 * cap;
     pi[0] = pr[0] + cap / 2 + 32;
     pr[1] = pi[0] + cap / 2 + 32;
     pi[1] = pr[1] + cap / 2 + 32;
-    int32_t *SR = acc, *SI = acc + (DV_CHUNK + 32), *PR = SI + (DV_CHUNK + 32), *PI = PR + (DV_CHUNK + 32);
+    long st = DV_CHUNK + 32;
+    int32_t *SR = acc, *SI = acc + st, *PR = acc + 2 * st, *PI = acc + 3 * st, *QR = acc + 4 * st,
+            *QI = acc + 5 * st;
     int nb = 0;
     for (long c0 = 0; c0 < nl; c0 += DV_CHUNK) {
         long cl = nl - c0 < DV_CHUNK ? nl - c0 : DV_CHUNK;
         long cl16 = (cl + 15) & ~15L;
         long nd = cl16 + 96;                 /* differential samples needed */
-        long avail = n - 1 - c0;             /* d(i) needs x(c0+i+1) */
-        for (long i = 0; i < nd; i++) {
-            if (i < avail) {
-                const float *a = x + 2 * (c0 + i), *b = a + 2;
-                float r = b[0] * a[0] + b[1] * a[1], q = b[1] * a[0] - b[0] * a[1];
-                /* rotate by -j so the expected d is real: (-j)(r + jq) = q - jr */
-                dr[i] = q8f(q * g);
-                di[i] = q8f(-r * g);
-                e2[i] = (float)dr[i] * dr[i] + (float)di[i] * di[i];
-            } else {
-                dr[i] = di[i] = 0;
-                e2[i] = 0;
-            }
-        }
+        diff_q8(x + 2 * c0, nd, n - 1 - c0, g, dr, di);
         memset(dr + nd, 0, 32);
         memset(di + nd, 0, 32);
-        for (long i = 0; i < nd / 2; i++) {
+        long i = 0;
+#ifdef SYNC_NEON
+        for (; i + 16 <= nd / 2; i += 16) {
+            int8x16x2_t r = vld2q_s8(dr + 2 * i), q = vld2q_s8(di + 2 * i);
+            vst1q_s8(pr[0] + i, r.val[0]); vst1q_s8(pr[1] + i, r.val[1]);
+            vst1q_s8(pi[0] + i, q.val[0]); vst1q_s8(pi[1] + i, q.val[1]);
+        }
+#endif
+        for (; i < nd / 2; i++) {
             pr[0][i] = dr[2 * i]; pi[0][i] = di[2 * i];
             pr[1][i] = dr[2 * i + 1]; pi[1][i] = di[2 * i + 1];
         }
@@ -202,32 +238,72 @@ long dsp_sync_dvbs2_frame_sync(const float *x, long n, float *metric,
         long half = cl16 / 2;
         corr4(pr[0] + 13, pi[0] + 13, kp, 8, half, PR, PI);
         corr4(pr[1] + 13, pi[1] + 13, kp, 8, half, PR + half + 16, PI + half + 16);
-        /* energies over the taps: SOF d(l..l+24), PLSC d(l+26+2i) */
-        float es = 0, ep = 0;
-        for (int t = 0; t < 25; t++) es += e2[t];
-        for (int i = 0; i < 32; i++) ep += e2[26 + 2 * i];
-        float epo = 0;   /* for odd lags */
-        for (int i = 0; i < 32; i++) epo += e2[27 + 2 * i];
-        for (long l = 0; l < cl; l++) {
-            long t = l >> 1;
-            const int32_t *R = l & 1 ? PR + half + 16 : PR, *I = l & 1 ? PI + half + 16 : PI;
-            float sr = (float)SR[l], si = (float)SI[l], qr = (float)R[t], qi = (float)I[t];
+        /* back to lag order: Q[2t] = even plane, Q[2t+1] = odd plane */
+        for (i = 0; i < half; i++) {
+            QR[2 * i] = PR[i]; QR[2 * i + 1] = PR[half + 16 + i];
+            QI[2 * i] = PI[i]; QI[2 * i + 1] = PI[half + 16 + i];
+        }
+        /* energies: E1 prefix over all samples (SOF taps l..l+24),
+         * E2[i] = sum of e at i, i-2, ... (PLSC taps l+26..l+88 step 2) */
+        int32_t a1 = 0;
+        E1[0] = 0;
+        E2[0] = E2[1] = 0;
+        for (i = 0; i < nd; i++) {
+            int32_t e = dr[i] * dr[i] + di[i] * di[i];
+            a1 += e;
+            E1[i + 1] = a1;
+            E2[i + 2] = E2[i] + e;   /* E2[k+2] = sum_{j <= k, j = k mod 2} e_j */
+        }
+        i = 0;
+#ifdef SYNC_NEON
+        for (; i + 4 <= cl; i += 4) {
+            float32x4_t sr = vcvtq_f32_s32(vld1q_s32(SR + i)), si = vcvtq_f32_s32(vld1q_s32(SI + i));
+            float32x4_t qr = vcvtq_f32_s32(vld1q_s32(QR + i)), qi = vcvtq_f32_s32(vld1q_s32(QI + i));
+            float32x4_t m = vfmaq_f32(vfmaq_f32(vfmaq_f32(vmulq_f32(sr, sr), si, si), qr, qr), qi, qi);
+            float32x4_t c = vabsq_f32(vfmaq_f32(vmulq_f32(sr, qr), si, qi));
+            m = vfmaq_n_f32(m, c, 2.f);
+            int32x4_t es = vsubq_s32(vld1q_s32(E1 + i + 25), vld1q_s32(E1 + i));
+            int32x4_t ep = vsubq_s32(vld1q_s32(E2 + i + 90), vld1q_s32(E2 + i + 26));
+            float32x4_t e = vmulq_n_f32(vcvtq_f32_s32(vaddq_s32(es, ep)), 57.f);
+            e = vmaxq_f32(e, vdupq_n_f32(1e-30f));
+            float32x4_t r = vrecpeq_f32(e);
+            r = vmulq_f32(r, vrecpsq_f32(e, r));
+            r = vmulq_f32(r, vrecpsq_f32(e, r));
+            vst1q_f32(mm + i, vmulq_f32(m, r));
+        }
+#endif
+        for (; i < cl; i++) {
+            float sr = (float)SR[i], si = (float)SI[i], qr = (float)QR[i], qi = (float)QI[i];
             float m = sr * sr + si * si + qr * qr + qi * qi + 2.f * fabsf(sr * qr + si * qi);
-            float e = (l & 1 ? epo : ep) + es;
-            float mm = e > 0 ? m / (57.f * e) : 0.f;
-            if (metric) metric[c0 + l] = mm;
-            if (best && nbest > 0) {
-                if (nb < nbest || mm > best[nb - 1].metric) keep_best(best, nbest, &nb, c0 + l, mm);
+            float e = 57.f * (float)((E1[i + 25] - E1[i]) + (E2[i + 90] - E2[i + 26]));
+            mm[i] = e > 0 ? m / e : 0.f;
+        }
+        if (metric) memcpy(metric + c0, mm, sizeof(float) * cl);
+        if (best && nbest > 0) {
+            float thr = nb < nbest ? -1.f : best[nb - 1].metric;
+            i = 0;
+#ifdef SYNC_NEON
+            for (; i + 4 <= cl; i += 4) {
+                if (!vmaxvq_u32(vcgtq_f32(vld1q_f32(mm + i), vdupq_n_f32(thr)))) continue;
+                for (long j = i; j < i + 4; j++)
+                    if (mm[j] > thr) {
+                        keep_best(best, nbest, &nb, c0 + j, mm[j]);
+                        thr = nb < nbest ? -1.f : best[nb - 1].metric;
+                    }
             }
-            /* slide */
-            es += e2[l + 25] - e2[l];
-            if (l & 1) epo += e2[l + 90] - e2[l + 26]; else ep += e2[l + 90] - e2[l + 26];
+#endif
+            for (; i < cl; i++)
+                if (mm[i] > thr) {
+                    keep_best(best, nbest, &nb, c0 + i, mm[i]);
+                    thr = nb < nbest ? -1.f : best[nb - 1].metric;
+                }
         }
     }
     free(buf);
     free(acc);
-    free(e2);
-    for (int i = nb; i < nbest && best; i++) { best[i].pos = -1; best[i].metric = 0; }
+    free(E1);
+    free(mm);
+    for (int k = nb; k < nbest && best; k++) { best[k].pos = -1; best[k].metric = 0; }
     return nl;
 }
 

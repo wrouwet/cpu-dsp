@@ -94,16 +94,22 @@ void dsp_sync_lte_sss_seq(int nid1, int nid2, int subframe, int8_t d[62])
 
 void sync_lte_m31(int kind, int8_t out[31]) { lte_m31(kind, out); }
 
+/* 28 bits per step: with w = x(n..n+30) in bits 0..30, the recurrence
+ * x(k+31) = x(k+3) + x(k) gives x(n+31..n+58) = ((w >> 3) ^ w) & (2^28-1). */
 void dsp_sync_gold(uint32_t c_init, int len, uint8_t *c)
 {
+    const uint32_t M28 = (1u << 28) - 1;
     uint32_t x1 = 1, x2 = c_init & 0x7fffffffu;
-    /* advance 1600 steps; registers hold x(n)..x(n+30) in bits 0..30 */
-    for (int n = 0; n < 1600 + len; n++) {
-        if (n >= 1600) c[n - 1600] = (uint8_t)((x1 ^ x2) & 1);
-        uint32_t f1 = ((x1 >> 3) ^ x1) & 1;
-        uint32_t f2 = ((x2 >> 3) ^ (x2 >> 2) ^ (x2 >> 1) ^ x2) & 1;
-        x1 = (x1 >> 1) | (f1 << 30);
-        x2 = (x2 >> 1) | (f2 << 30);
+    for (int n = 0; n < 1600 + len; n += 28) {
+        uint32_t o = (x1 ^ x2) & M28;   /* c bits at n..n+27 */
+        for (int b = 0; b < 28; b++) {
+            int m = n + b - 1600;
+            if (m >= 0 && m < len) c[m] = (uint8_t)((o >> b) & 1);
+        }
+        uint32_t n1 = ((x1 >> 3) ^ x1) & M28;
+        uint32_t n2 = ((x2 >> 3) ^ (x2 >> 2) ^ (x2 >> 1) ^ x2) & M28;
+        x1 = (x1 >> 28) | (n1 << 3);
+        x2 = (x2 >> 28) | (n2 << 3);
     }
 }
 
