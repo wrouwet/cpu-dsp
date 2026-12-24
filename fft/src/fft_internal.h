@@ -6,7 +6,7 @@
 #include <stdint.h>
 #include "dsp/fft.h"
 
-#if defined(__aarch64__) && !defined(DSP_FFT_NO_SIMD)
+#if defined(__aarch64__) && !defined(DSP_FFT_NO_SIMD) && !defined(NR5G_NO_SIMD)
 #define DSP_FFT_NEON 1
 #endif
 
