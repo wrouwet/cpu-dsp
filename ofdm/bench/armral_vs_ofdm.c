@@ -121,6 +121,9 @@ static int check(void)
         memset(a, 0, sizeof a); memset(b, 0, sizeof b);
         dsp_seq_gold_packed(ci, 0, a, n);
         armral_seq_generator(n, ci, b);
+        /* ArmRAL leaves the bits after n in the last byte as generated; ours
+         * are zero: compare the first n bits */
+        if (n % 8) b[n / 8] &= (uint8_t)(0xff00u >> (n % 8));
         if (memcmp(a, b, (n + 7) / 8)) { bad++; if (bad < 4) printf("gold differs c_init=%u n=%u\n", ci, n); }
     }
     printf("gold: 200 seeds bit-exact against armral_seq_generator: %s\n", bad ? "NO" : "yes");

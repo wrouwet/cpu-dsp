@@ -79,15 +79,21 @@ static void cmul_cf32(const dsp_cf32_t *x, dsp_cf32_t w, dsp_cf32_t *y, size_t n
     if (w.re == 1.0f && w.im == 0.0f) { memmove(y, x, n * sizeof *y); return; }
     size_t i = 0;
 #if OFDM_NEON
-    static const uint32_t sg_[4] = {0x80000000u, 0, 0x80000000u, 0};
-    const uint32x4_t sg = vld1q_u32(sg_);
-    const float32x4_t a = vdupq_n_f32(w.re), b = vdupq_n_f32(w.im);
-    for (; i + 4 <= n; i += 4) {
+    /* w x = a x + B rev64(x), B = (-b, b, -b, b): the sign sits in the
+     * weight vector, two FP ops per vector; 8 samples per step so that the
+     * in-order A55 has independent work behind each 4-cycle FMUL. */
+    const float32x4_t a = vdupq_n_f32(w.re);
+    const float bb_[4] = {-w.im, w.im, -w.im, w.im};
+    const float32x4_t bv = vld1q_f32(bb_);
+    for (; i + 8 <= n; i += 8) {
         float32x4_t x0 = vld1q_f32((const float *)(x + i)), x1 = vld1q_f32((const float *)(x + i + 2));
-        float32x4_t s0 = vreinterpretq_f32_u32(veorq_u32(vreinterpretq_u32_f32(vrev64q_f32(x0)), sg));
-        float32x4_t s1 = vreinterpretq_f32_u32(veorq_u32(vreinterpretq_u32_f32(vrev64q_f32(x1)), sg));
-        vst1q_f32((float *)(y + i), vfmaq_f32(vmulq_f32(x0, a), s0, b));
-        vst1q_f32((float *)(y + i + 2), vfmaq_f32(vmulq_f32(x1, a), s1, b));
+        float32x4_t x2 = vld1q_f32((const float *)(x + i + 4)), x3 = vld1q_f32((const float *)(x + i + 6));
+        float32x4_t r0 = vrev64q_f32(x0), r1 = vrev64q_f32(x1), r2 = vrev64q_f32(x2), r3 = vrev64q_f32(x3);
+        float32x4_t y0 = vmulq_f32(x0, a), y1 = vmulq_f32(x1, a), y2 = vmulq_f32(x2, a), y3 = vmulq_f32(x3, a);
+        y0 = vfmaq_f32(y0, r0, bv); y1 = vfmaq_f32(y1, r1, bv);
+        y2 = vfmaq_f32(y2, r2, bv); y3 = vfmaq_f32(y3, r3, bv);
+        vst1q_f32((float *)(y + i), y0); vst1q_f32((float *)(y + i + 2), y1);
+        vst1q_f32((float *)(y + i + 4), y2); vst1q_f32((float *)(y + i + 6), y3);
     }
 #endif
     for (; i < n; i++) {
