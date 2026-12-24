@@ -36,12 +36,17 @@ int dsp_fft_supported(int n, dsp_fft_type type)
 
 /* Radices: a radix-4 first pass, then 4s, 3s, 5s and the largest radix
  * last (the last pass has no twiddles). */
-static int factor(int n, int *r)
+static int factor(int n, int *r, int prefer8)
 {
     int e3 = 0, e5 = 0, e2 = smooth(n, &e3, &e5), k = 0;
     r[k++] = 4;
     e2 -= 2;
     int last = 0;
+    if (prefer8) {          /* fewer passes: radix 8 wherever possible */
+        for (; e2 >= 3; e2 -= 3) r[k++] = 8;
+        if (e2) r[k++] = e2 == 2 ? 4 : 2;
+        e2 = 0;
+    }
     if (e2 & 1) { last = e2 >= 3 ? 8 : 2; e2 -= last == 8 ? 3 : 1; }
     for (; e2 > 0; e2 -= 2) r[k++] = 4;
     for (; e3 > 0; e3--) r[k++] = 3;
@@ -222,7 +227,7 @@ dsp_fft_plan *dsp_fft_plan_create(int n, dsp_fft_type type, dsp_fft_dir dir,
     }
     p->scale = ldexpf(1.0f, -p->shift);
     int r[FFT_MAXST];
-    p->ns = factor(p->nc, r);
+    p->ns = factor(p->nc, r, p->core == DSP_FFT_CORE_A78);
     p->engine = ENG_SCALAR;
 #ifdef DSP_FFT_NEON
     p->engine = ENG_F32;

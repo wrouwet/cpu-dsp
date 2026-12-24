@@ -55,9 +55,12 @@ typedef enum {
 
 typedef enum { DSP_FFT_FORWARD = -1, DSP_FFT_INVERSE = 1 } dsp_fft_dir;
 
-/* Which kernels a plan uses on AArch64 (ignored elsewhere). AUTO picks the
- * kernels that are fastest across Cortex-A55 and Cortex-A78; see
- * docs/api.md for what differs. All choices give identical results. */
+/* Which kernels a plan uses on AArch64 (ignored elsewhere), fixed per plan.
+ * AUTO = A55: assembly scheduled for the in-order Cortex-A55, also the
+ * best choice on big cores; use it for threads that migrate between A55
+ * and A78 cores. A78: radix-8 passes, a few percent faster on Cortex-A78
+ * class cores, slower on the A55; float results differ from AUTO in the
+ * last bits (Q15 power-of-two results do not). docs/api.md has numbers. */
 typedef enum {
     DSP_FFT_CORE_AUTO = 0,
     DSP_FFT_CORE_A55 = 1,   /* in-order, one 128-bit NEON pipe */

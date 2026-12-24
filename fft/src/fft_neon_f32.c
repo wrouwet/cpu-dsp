@@ -180,68 +180,77 @@ static void first4_small(const void *in, int itype, int inv, float *yr, float *y
 
 /* ---- middle passes: over q, twiddles by element ---- */
 
-static inline __attribute__((always_inline)) void twid(int R, V *r, V *i, V t0, V t1)
+static inline __attribute__((always_inline)) void twid(int R, V *r, V *i, const V *t)
 {
-    CMULL(r[1], i[1], t0, 0);
-    if (R >= 3) CMULL(r[2], i[2], t0, 2);
-    if (R >= 4) CMULL(r[3], i[3], t1, 0);
-    if (R >= 5) CMULL(r[4], i[4], t1, 2);
+    CMULL(r[1], i[1], t[0], 0);
+    if (R >= 3) CMULL(r[2], i[2], t[0], 2);
+    if (R >= 4) CMULL(r[3], i[3], t[1], 0);
+    if (R >= 5) CMULL(r[4], i[4], t[1], 2);
+    if (R >= 8) {
+        CMULL(r[5], i[5], t[2], 0);
+        CMULL(r[6], i[6], t[2], 2);
+        CMULL(r[7], i[7], t[3], 0);
+    }
 }
 
 /* one group of four q at offset o (elements) */
 static inline __attribute__((always_inline)) void mid_group(int R, const float *ar, const float *ai,
                                                             float *br, float *bi, size_t sm,
-                                                            size_t s, V t0, V t1)
+                                                            size_t s, const V *t)
 {
-    V r[5], i[5];
+    V r[8], i[8];
     for (int k = 0; k < R; k++) {
         r[k] = vld1q_f32(ar + sm * k);
         i[k] = vld1q_f32(ai + sm * k);
     }
     dft(R, r, i);
-    twid(R, r, i, t0, t1);
+    twid(R, r, i, t);
     for (int j = 0; j < R; j++) {
         vst1q_f32(br + s * j, r[j]);
         vst1q_f32(bi + s * j, i[j]);
     }
 }
 
+static inline __attribute__((always_inline)) void ldtw(int R, const float *t, V *v)
+{
+    int nv = R <= 3 ? 1 : R <= 5 ? 2 : 4;
+    for (int k = 0; k < nv; k++) v[k] = vld1q_f32(t + 4 * k);
+}
+
 static inline __attribute__((always_inline)) void mid_t(int R, const float *xr, const float *xi,
                                                         float *yr, float *yi, int m, int s,
                                                         const float *T)
 {
-    const int ts = R == 2 || R == 3 ? 4 : 8;
+    const int ts = R <= 3 ? 4 : R <= 5 ? 8 : 16;
     size_t sm = (size_t)s * m;
+    V t[4], u[4];
     if (s == 4) {
         /* one group per p: walk p two at a time */
         int p = 0;
         for (; p + 2 <= m; p += 2) {
-            const float *t = T + ts * p;
-            V t0 = vld1q_f32(t), t1 = R >= 4 ? vld1q_f32(t + 4) : t0;
-            V u0 = vld1q_f32(t + ts), u1 = R >= 4 ? vld1q_f32(t + ts + 4) : u0;
-            mid_group(R, xr + 4 * p, xi + 4 * p, yr + 4 * R * p, yi + 4 * R * p, sm, 4, t0, t1);
+            ldtw(R, T + ts * p, t);
+            ldtw(R, T + ts * (p + 1), u);
+            mid_group(R, xr + 4 * p, xi + 4 * p, yr + 4 * R * p, yi + 4 * R * p, sm, 4, t);
             mid_group(R, xr + 4 * p + 4, xi + 4 * p + 4, yr + 4 * R * p + 4 * R,
-                      yi + 4 * R * p + 4 * R, sm, 4, u0, u1);
+                      yi + 4 * R * p + 4 * R, sm, 4, u);
         }
         if (p < m) {
-            const float *t = T + ts * p;
-            V t0 = vld1q_f32(t), t1 = R >= 4 ? vld1q_f32(t + 4) : t0;
-            mid_group(R, xr + 4 * p, xi + 4 * p, yr + 4 * R * p, yi + 4 * R * p, sm, 4, t0, t1);
+            ldtw(R, T + ts * p, t);
+            mid_group(R, xr + 4 * p, xi + 4 * p, yr + 4 * R * p, yi + 4 * R * p, sm, 4, t);
         }
         return;
     }
     for (int p = 0; p < m; p++) {
-        const float *t = T + ts * p;
-        V t0 = vld1q_f32(t), t1 = R >= 4 ? vld1q_f32(t + 4) : t0;
+        ldtw(R, T + ts * p, t);
         const float *ar = xr + (size_t)s * p, *ai = xi + (size_t)s * p;
         float *br = yr + (size_t)s * R * p, *bi = yi + (size_t)s * R * p;
         int q = 0;
         for (; q + 8 <= s; q += 8) {
-            mid_group(R, ar + q, ai + q, br + q, bi + q, sm, s, t0, t1);
-            mid_group(R, ar + q + 4, ai + q + 4, br + q + 4, bi + q + 4, sm, s, t0, t1);
+            mid_group(R, ar + q, ai + q, br + q, bi + q, sm, s, t);
+            mid_group(R, ar + q + 4, ai + q + 4, br + q + 4, bi + q + 4, sm, s, t);
         }
         if (q < s)
-            mid_group(R, ar + q, ai + q, br + q, bi + q, sm, s, t0, t1);
+            mid_group(R, ar + q, ai + q, br + q, bi + q, sm, s, t);
     }
 }
 
@@ -289,7 +298,7 @@ FIRST(0, 0) FIRST(0, 1) FIRST(1, 0) FIRST(1, 1)
 #define MID(R) \
     static void mid##R(const float *xr, const float *xi, float *yr, float *yi, int m, int s, \
                        const float *T) { mid_t(R, xr, xi, yr, yi, m, s, T); }
-MID(2) MID(3) MID(4) MID(5)
+MID(2) MID(3) MID(4) MID(5) MID(8)
 
 #define LAST(R, ot, inv) \
     static void last##R##_##ot##inv(const float *xr, const float *xi, void *out, int s, float sc) \
@@ -387,6 +396,7 @@ void fft_f32_run(const dsp_fft_plan *p, const void *in, int itype, void *out, in
         case 3: mid3(x, x + nc, y, y + nc, st[k].m, st[k].s, st[k].tw); break;
         case 4: mid4(x, x + nc, y, y + nc, st[k].m, st[k].s, st[k].tw); break;
         case 5: mid5(x, x + nc, y, y + nc, st[k].m, st[k].s, st[k].tw); break;
+        case 8: mid8(x, x + nc, y, y + nc, st[k].m, st[k].s, st[k].tw); break;
         }
         cur ^= 1;
     }
