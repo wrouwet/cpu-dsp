@@ -88,6 +88,17 @@ def mca(body, cpu):
     return int(m.group(1)) / 200.0, int(n.group(1)) // 200
 
 
+def unroll_of(fn, default):
+    """Blocks of 8 symbols per loop iteration, from the kernels' macros."""
+    src = open(os.path.join(ROOT, 'src', 'demod_qam.c')).read()
+    m = re.match(r'q(16|f)_(\d)_', fn)
+    if m:
+        d = re.search(r'#define QU%s_%s (\d+)' % ('16' if m.group(1) == '16' else 'F', m.group(2)), src)
+        if d:
+            return int(d.group(1))
+    return default
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--cc', default='aarch64-linux-gnu-gcc')
@@ -113,7 +124,7 @@ def main():
         row = '%-22s' % f
         for cpu in cpus:
             c, n = res[f].get(cpu, (None, None))
-            row += '%14s' % ('%.2f (%d)' % (c / (8 * a.unroll), n) if c else '-')
+            row += '%14s' % ('%.2f (%d)' % (c / (8 * unroll_of(f, a.unroll)), n) if c else '-')
         print(row)
 
 

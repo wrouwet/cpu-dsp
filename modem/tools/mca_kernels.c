@@ -9,26 +9,20 @@
 
 #define NOI __attribute__((noinline))
 
-#ifndef U16
-#define U16 1
-#endif
-#ifndef UF
-#define UF 1
-#endif
 #define QW(M)                                                                                       \
     NOI void q16_##M##_i8(const dsp_cs16_t *x, size_t n, void *l)                                    \
     { struct qam_par p; qam_par_init(&p, M); struct qscale sc = {1000, 0};                           \
-      qam_neon16(&p, x, n, sc, NULL, 0, l, 0, M, 0, U16); }                                              \
+      qam_neon16(&p, x, n, sc, NULL, 0, l, 0, M, 0, QU16_##M); }                                              \
     NOI void q16_##M##_i16(const dsp_cs16_t *x, size_t n, void *l)                                   \
     { struct qam_par p; qam_par_init(&p, M); struct qscale sc = {1000, 0};                           \
-      qam_neon16(&p, x, n, sc, NULL, 0, l, 1, M, 0, U16); }                                              \
+      qam_neon16(&p, x, n, sc, NULL, 0, l, 1, M, 0, QU16_##M); }                                              \
     NOI void q16_##M##_i8_sinr(const dsp_cs16_t *x, size_t n, const float *s, void *l)               \
     { struct qam_par p; qam_par_init(&p, M); struct qscale sc = {1000, 0};                           \
-      qam_neon16(&p, x, n, sc, s, 0.01f, l, 0, M, 1, U16); }                                             \
+      qam_neon16(&p, x, n, sc, s, 0.01f, l, 0, M, 1, QU16_##M); }                                             \
     NOI void qf_##M##_i8(const dsp_cf32_t *x, size_t n, void *l)                                     \
-    { struct qam_par p; qam_par_init(&p, M); qam_neonf(&p, x, n, 10.0f, NULL, 0, l, 0, M, 0, UF); }      \
+    { struct qam_par p; qam_par_init(&p, M); qam_neonf(&p, x, n, 10.0f, NULL, 0, l, 0, M, 0, QUF_##M); }      \
     NOI void qf_##M##_i16(const dsp_cf32_t *x, size_t n, void *l)                                    \
-    { struct qam_par p; qam_par_init(&p, M); qam_neonf(&p, x, n, 10.0f, NULL, 0, l, 1, M, 0, UF); }
+    { struct qam_par p; qam_par_init(&p, M); qam_neonf(&p, x, n, 10.0f, NULL, 0, l, 1, M, 0, QUF_##M); }
 
 #ifndef MCA_APSK
 QW(1) QW(2) QW(3) QW(4) QW(5)

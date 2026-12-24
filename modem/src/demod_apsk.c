@@ -221,6 +221,7 @@ static inline void store_f(void *llr, size_t idx, float v, int o16)
 static void kernel_order(const struct dsp_mod *m, int nb, int fold, int *ord)
 {
     int pos = 0;
+    _Pragma("GCC unroll 64")
     for (int i = 0; i < nb; i++)
         ord[i] = fold && i == m->pbit ? nb - 2 : fold && i == m->qbit ? nb - 1 : pos++;
 }
@@ -231,12 +232,23 @@ static void store8_index(int nb, const int *ord, uint8_t *ix /* 64 */)
 {
     memset(ix, 255, 64);
     for (int s = 0; s < 8; s++)
+        _Pragma("GCC unroll 64")
         for (int i = 0; i < nb; i++)
             ix[s * nb + i] = (uint8_t)((ord[i] / 2) * 16 + (ord[i] % 2) * 8 + s);
 }
 
-static inline void store_bits8(int8_t *o, int nb, const int8x8_t *L, const uint8x16_t *ix)
+static inline void store_bits8(int8_t *o, int nb, const int8x8_t *L, const uint8x16_t *ix, const int *ord)
 {
+    if (nb <= 4) {   /* permute through the stack (load/store ports), then ST2..ST4 */
+        int8x8_t P[4];
+        for (int i = 0; i < nb; i++)
+            P[i] = L[ord[i]];
+        switch (nb) {
+        case 2: { int8x8x2_t t = {{P[0], P[1]}}; vst2_s8(o, t); return; }
+        case 3: { int8x8x3_t t = {{P[0], P[1], P[2]}}; vst3_s8(o, t); return; }
+        default: { int8x8x4_t t = {{P[0], P[1], P[2], P[3]}}; vst4_s8(o, t); return; }
+        }
+    }
     int8x8_t z = vdup_n_s8(0);
     uint8x16x4_t t;
     t.val[0] = vreinterpretq_u8_s8(vcombine_s8(L[0], L[1]));
@@ -262,6 +274,7 @@ static inline void store_bits8(int8_t *o, int nb, const int8x8_t *L, const uint8
 static inline void store_bits16(int16_t *o, int nb, const int16x8_t *Dk, const int *ord)
 {
     int16x8_t L[8];
+    _Pragma("GCC unroll 64")
     for (int i = 0; i < nb; i++)
         L[i] = Dk[ord[i]];
     switch (nb) {
@@ -271,9 +284,11 @@ static inline void store_bits16(int16_t *o, int nb, const int16x8_t *Dk, const i
     default: break;
     }
     int16_t tmp[8][8];
+    _Pragma("GCC unroll 64")
     for (int i = 0; i < nb; i++)
         vst1q_s16(tmp[i], L[i]);
     for (int s = 0; s < 8; s++)
+        _Pragma("GCC unroll 64")
         for (int i = 0; i < nb; i++)
             o[s * nb + i] = tmp[i][s];
 }
@@ -281,6 +296,7 @@ static inline void store_bits16(int16_t *o, int nb, const int16x8_t *Dk, const i
 static inline void scale_vec8(const float *sinr, float c, int16x8_t *M, int16x8_t *E)
 {
     int16x4_t m4[2], e4[2];
+    _Pragma("GCC unroll 64")
     for (int h = 0; h < 2; h++) {
         float32x4_t f = vmaxq_f32(vmulq_n_f32(vld1q_f32(sinr + 4 * h), c), vdupq_n_f32(0));
         int32x4_t ex = vsubq_s32(vshrq_n_s32(vreinterpretq_s32_f32(f), 23), vdupq_n_s32(126));
@@ -318,6 +334,7 @@ apsk_neon16(const struct dsp_mod *m, const dsp_cs16_t *restrict x, size_t n, str
         }
         int16x8_t u = fold ? vqabsq_s16(a) : a, v = fold ? vqabsq_s16(c) : c;
         int16x8_t mt[64], mp = vdupq_n_s16(32767), mq = mp;
+        _Pragma("GCC unroll 64")
         for (int i = 0; i < K; i++) {
             int16x8_t cf = vld1q_s16(b + 8 * i);
             int16x8_t t = vqrdmlshq_laneq_s16(vld1q_dup_s16(b + 8 * i + 2), u, cf, 0);
@@ -331,6 +348,7 @@ apsk_neon16(const struct dsp_mod *m, const dsp_cs16_t *restrict x, size_t n, str
         int16x8_t lo[8], hi[8], mu;
         MIN_TREE(int16x8_t, vminq_s16, K, nc, mt, lo, hi, mu);
         int16x8_t D[8];   /* kernel order */
+        _Pragma("GCC unroll 64")
         for (int j = 0; j < nc; j++)
             D[j] = vqsubq_s16(hi[j], lo[j]);
         if (fold) {
@@ -343,6 +361,7 @@ apsk_neon16(const struct dsp_mod *m, const dsp_cs16_t *restrict x, size_t n, str
         if (sinr)
             scale_vec8(sinr + k, FQ_APSK, &Mv, &Ev);
         if (o16) {
+            _Pragma("GCC unroll 64")
             for (int i = 0; i < nb; i++) {
                 int16x8_t g = vqrdmulhq_s16(D[i], Mv);
                 if (shl)
@@ -352,13 +371,14 @@ apsk_neon16(const struct dsp_mod *m, const dsp_cs16_t *restrict x, size_t n, str
             store_bits16((int16_t *)llr + k * nb, nb, D, ord);
         } else {
             int8x8_t L[8];
+            _Pragma("GCC unroll 64")
             for (int i = 0; i < nb; i++) {
                 int16x8_t g = D[i];
                 if (shl)
                     g = vqshlq_s16(g, Ev);
                 L[i] = vmax_s8(vqmovn_s16(vqrdmulhq_s16(g, Mv)), vdup_n_s8(-127));
             }
-            store_bits8((int8_t *)llr + k * nb, nb, L, ix);
+            store_bits8((int8_t *)llr + k * nb, nb, L, ix, ord);
         }
         );
 }
@@ -379,6 +399,7 @@ apsk_neonf(const struct dsp_mod *m, const dsp_cf32_t *restrict x, size_t n, floa
     const uint32x4_t p0 = vdupq_n_u32(m->p0 ? 0x80000000u : 0), q0 = vdupq_n_u32(m->q0 ? 0x80000000u : 0);
     KLOOP8(U, 
         int32x4_t R[8][2];
+        _Pragma("GCC unroll 64")
         for (int h = 0; h < 2; h++) {
             float32x4x2_t in = vld2q_f32((const float *)(x + k + 4 * h));
             float32x4_t a = in.val[0], c = in.val[1];
@@ -389,6 +410,7 @@ apsk_neonf(const struct dsp_mod *m, const dsp_cf32_t *restrict x, size_t n, floa
             }
             float32x4_t u = fold ? vabsq_f32(a) : a, v = fold ? vabsq_f32(c) : c;
             float32x4_t mt[64], mp = vdupq_n_f32(INFINITY), mq = mp;
+            _Pragma("GCC unroll 64")
             for (int i = 0; i < K; i++) {
                 float32x4_t cf = vld1q_f32(b + 8 * i + 3);   /* -2x, -2y, 4x, 4y */
                 float32x4_t t = vfmaq_laneq_f32(vld1q_dup_f32(b + 8 * i + 2), u, cf, 0);
@@ -404,6 +426,7 @@ apsk_neonf(const struct dsp_mod *m, const dsp_cf32_t *restrict x, size_t n, floa
             float32x4_t F = vdupq_n_f32(f);
             if (sinr)
                 F = vmulq_n_f32(vld1q_f32(sinr + k + 4 * h), 4.0f);
+            _Pragma("GCC unroll 64")
             for (int j = 0; j < nb; j++) {   /* kernel order */
                 float32x4_t d;
                 if (j == nc) {
@@ -422,14 +445,16 @@ apsk_neonf(const struct dsp_mod *m, const dsp_cf32_t *restrict x, size_t n, floa
         }
         if (o16) {
             int16x8_t D[8];
+            _Pragma("GCC unroll 64")
             for (int i = 0; i < nb; i++)
                 D[i] = vmaxq_s16(vqmovn_high_s32(vqmovn_s32(R[i][0]), R[i][1]), vdupq_n_s16(-32767));
             store_bits16((int16_t *)llr + k * nb, nb, D, ord);
         } else {
             int8x8_t L[8];
+            _Pragma("GCC unroll 64")
             for (int i = 0; i < nb; i++)
                 L[i] = vmax_s8(vqmovn_s16(vqmovn_high_s32(vqmovn_s32(R[i][0]), R[i][1])), vdup_n_s8(-127));
-            store_bits8((int8_t *)llr + k * nb, nb, L, ix);
+            store_bits8((int8_t *)llr + k * nb, nb, L, ix, ord);
         }
         );
 }
@@ -437,7 +462,7 @@ apsk_neonf(const struct dsp_mod *m, const dsp_cf32_t *restrict x, size_t n, floa
 /* shapes: (base points, bits, folded, rotated) */
 #define APSK_SHAPES(F, ...)                                                               \
     if (fold && rot && K == 2 && nb == 3) F(__VA_ARGS__, 2, 3, 1, 1, 2);                     \
-    else if (fold && !rot && K == 4 && nb == 4) F(__VA_ARGS__, 4, 4, 1, 0, 2);               \
+    else if (fold && !rot && K == 4 && nb == 4) F(__VA_ARGS__, 4, 4, 1, 0, 1);               \
     else if (fold && !rot && K == 8 && nb == 5) F(__VA_ARGS__, 8, 5, 1, 0, 1);               \
     else if (fold && !rot && K == 16 && nb == 6) F(__VA_ARGS__, 16, 6, 1, 0, 1);             \
     else if (fold && !rot && K == 32 && nb == 7) F(__VA_ARGS__, 32, 7, 1, 0, 1);             \
@@ -469,6 +494,7 @@ void dsp_apsk_llr_cs16(const struct dsp_mod *m, const dsp_cs16_t *x, size_t n, f
         apsk_sym16(m, x[k].re, x[k].im, D);
         if (sinr)
             sc = dsp_qscale(FQ_APSK * sinr[k]);
+        _Pragma("GCC unroll 64")
         for (int i = 0; i < nb; i++) {
             if (o16)
                 ((int16_t *)llr)[k * nb + i] = out16(D[i], sc);
@@ -506,6 +532,7 @@ void dsp_apsk_llr_cf32(const struct dsp_mod *m, const dsp_cf32_t *x, size_t n, f
         float D[8];
         apsk_symf(m, x[k].re, x[k].im, D);
         float fk = sinr ? 4.0f * sinr[k] : f;
+        _Pragma("GCC unroll 64")
         for (int i = 0; i < nb; i++)
             store_f(llr, k * nb + i, D[i] * fk, o16);
     }

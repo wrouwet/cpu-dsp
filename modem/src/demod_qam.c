@@ -84,7 +84,7 @@ static inline int16_t out16(int16_t g, struct qscale s)
 
 struct qam_par {
     int m;
-    int16_t T[5], W[5], C[5];   /* slope changes, w clamp, fold threshold (plane k >= 1) */
+    int16_t T[6], W[6], C[6];   /* slope changes, w clamp, fold threshold (plane k >= 1) */
     int16_t C2, D, R;           /* 2d, d, J = sqdmulh(|z|, R) >> s */
     int s, sh;                  /* sh: input shift (0 QPSK, else 1) */
     float fd, f2d, finv2d;
@@ -120,7 +120,7 @@ static inline int16_t plane_g16(const struct qam_par *p, int k, int16_t z)
 {
     const int T = p->T[k];
     if (T == 0)
-        return z;                       /* planes k >= 1: negative scale, see qam_sym16 */
+        return z;                       /* k >= 1: already C - |z|, see qam_sym16 */
     if (T == 1) {
         int16_t c = smin16(smax16(z, (int16_t)-p->C2), p->C2);
         return k ? qsub(c, qadd(z, z)) : qsub(qadd(z, z), c);
@@ -141,10 +141,9 @@ static void qam_sym16(const struct qam_par *p, const dsp_cs16_t *x, struct qscal
 {
     int16_t z[2] = {(int16_t)(x->re >> p->sh), (int16_t)(x->im >> p->sh)};
     const int m = p->m;
+    _Pragma("GCC unroll 64")
     for (int pl = 0; pl < m; pl++) {
         struct qscale s = sc;
-        if (pl && p->T[pl] == 0)
-            s.M = (int16_t)-s.M;
         for (int c = 0; c < 2; c++) {
             int16_t g = plane_g16(p, pl, z[c]);
             size_t idx = k * 2 * m + 2 * pl + c;
@@ -153,9 +152,10 @@ static void qam_sym16(const struct qam_par *p, const dsp_cs16_t *x, struct qscal
             else
                 ((int8_t *)llr)[idx] = out8(g, s);
         }
-        if (pl + 1 < m)
+        /* fold; the last plane (T = 0) takes C - |z|, its LLR directly */
+        if (pl + 1 < m && pl < 5)
             for (int c = 0; c < 2; c++)
-                z[c] = qsub(qabs(z[c]), p->C[pl + 1]);
+                z[c] = pl + 2 == m ? qsub(p->C[pl + 1], qabs(z[c])) : qsub(qabs(z[c]), p->C[pl + 1]);
     }
 }
 
@@ -221,6 +221,7 @@ static void qam_symf(const struct qam_par *p, const dsp_cf32_t *x, float f, void
 {
     float z[2] = {x->re, x->im};
     const int m = p->m;
+    _Pragma("GCC unroll 64")
     for (int pl = 0; pl < m; pl++) {
         float fs = f * plane_sign(p, pl);
         for (int c = 0; c < 2; c++)
@@ -251,7 +252,7 @@ static inline void scale_vec(const float *sinr, float c, int16x8_t *M, int16x8_t
 static inline int16x8_t plane_v16(const struct qam_par *p, int m, int k, int16x8_t z, int16x8_t *u_out)
 {
     const int T = (1 << (m - k - 1)) - 1;   /* compile-time in the kernels */
-    if (T == 0) {             /* planes k >= 1 use the negated scale */
+    if (T == 0) {             /* k >= 1: the fold delivered C - |z| */
         *u_out = z;
         return z;
     }
@@ -293,6 +294,7 @@ static inline void st5(uint8_t *o, const uint8x16_t v[5], int unit)
 {
     const int u = unit == 4;
     uint8x16x4_t t4 = {{v[0], v[1], v[2], v[3]}};
+    _Pragma("GCC unroll 64")
     for (int j = 0; j < 5; j++) {
         uint8x16_t a = vqtbl4q_u8(t4, vld1q_u8(st5_a[u][j]));
         vst1q_u8(o + 16 * j, vqtbx1q_u8(a, v[4], vld1q_u8(st5_b[u][j])));
@@ -314,6 +316,7 @@ static inline void store_planes8(int8_t *o, int m, const int8x16_t *P)
                                  vreinterpretq_u16_s8(P[2]), vreinterpretq_u16_s8(P[3])}};
               vst4q_u16((uint16_t *)o, t); break; }
     default: { uint8x16_t v[5];
+               _Pragma("GCC unroll 64")
                for (int i = 0; i < 5; i++) v[i] = vreinterpretq_u8_s8(P[i]);
                st5((uint8_t *)o, v, 2); }
     }
@@ -321,6 +324,7 @@ static inline void store_planes8(int8_t *o, int m, const int8x16_t *P)
 
 static inline void store_planes16(int16_t *o, int m, const int16x8_t *P /* [m][2] */)
 {
+    _Pragma("GCC unroll 64")
     for (int h = 0; h < 2; h++, o += 8 * m) {
         switch (m) {
         case 1: vst1q_s16(o, P[h]); break;
@@ -333,6 +337,7 @@ static inline void store_planes16(int16_t *o, int m, const int16x8_t *P /* [m][2
                                      vreinterpretq_u32_s16(P[4 + h]), vreinterpretq_u32_s16(P[6 + h])}};
                   vst4q_u32((uint32_t *)o, t); break; }
         default: { uint8x16_t v[5];
+                   _Pragma("GCC unroll 64")
                    for (int i = 0; i < 5; i++) v[i] = vreinterpretq_u8_s16(P[2 * i + h]);
                    st5((uint8_t *)o, v, 4); }
         }
@@ -359,12 +364,14 @@ qam_neon16(const struct qam_par *p, const dsp_cs16_t *restrict x, size_t n, stru
         }
         int8x16_t P8[5];
         int16x8_t P16[10];
+        _Pragma("GCC unroll 64")
         for (int pl = 0; pl < m; pl++) {
             int16x8_t r[2], u[2];
             const int T = (1 << (m - pl - 1)) - 1;
+            _Pragma("GCC unroll 64")
             for (int h = 0; h < 2; h++) {
                 int16x8_t g = plane_v16(p, m, pl, z[h], &u[h]);
-                int16x8_t Mh = pl && T == 0 ? vnegq_s16(M2[h]) : M2[h];
+                int16x8_t Mh = M2[h];
                 if (o16) {
                     g = vqrdmulhq_s16(g, Mh);
                     if (shl)
@@ -384,6 +391,7 @@ qam_neon16(const struct qam_par *p, const dsp_cs16_t *restrict x, size_t n, stru
             }
             /* fold: z' = |z| - C (no saturation: |z| < 2^14 at half scale) */
             if (pl + 1 < m)
+                _Pragma("GCC unroll 64")
                 for (int h = 0; h < 2; h++)
                     z[h] = T >= 3 ? vsubq_s16(u[h], vdupq_n_s16(p->C[pl + 1]))
                                   : vabaq_s16(vdupq_n_s16((int16_t)-p->C[pl + 1]), z[h], vdupq_n_s16(0));
@@ -447,15 +455,19 @@ qam_neonf(const struct qam_par *p, const dsp_cf32_t *restrict x, size_t n, float
             F[0] = F[1] = F[2] = F[3] = vdupq_n_f32(f);
         }
         float32x4_t Fn[4];
+        _Pragma("GCC unroll 64")
         for (int h = 0; h < 4; h++)
             Fn[h] = vnegq_f32(F[h]);
         float32x4_t z[4];
+        _Pragma("GCC unroll 64")
         for (int h = 0; h < 4; h++)
             z[h] = vld1q_f32((const float *)(x + k + 2 * h));
         int8x16_t P8[5];
         int16x8_t P16[10];
+        _Pragma("GCC unroll 64")
         for (int pl = 0; pl < m; pl++) {
             int32x4_t r[4];
+            _Pragma("GCC unroll 64")
             for (int h = 0; h < 4; h++) {
                 float32x4_t g = plane_vf(p, m, pl, z[h]);
                 /* plane_sign(): negative on planes k >= 1, flipped where T = 1 */
@@ -472,6 +484,7 @@ qam_neonf(const struct qam_par *p, const dsp_cf32_t *restrict x, size_t n, float
                 P8[pl] = vmaxq_s8(vqmovn_high_s16(vqmovn_s16(a), b), vdupq_n_s8(-127));
             }
             if (pl + 1 < m)
+                _Pragma("GCC unroll 64")
                 for (int h = 0; h < 4; h++)
                     z[h] = vsubq_f32(vabsq_f32(z[h]), vdupq_n_f32((float)(1 << (m - pl - 1)) * p->fd));
         }
