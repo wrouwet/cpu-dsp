@@ -2,7 +2,7 @@
  * AArch64 only.
  *
  *   armral_fft acc                       SNR of both against a double DFT
- *   armral_fft trace <dsp|armral|armralq> <cf32|cs16> <n>
+ *   armral_fft trace <dsp|armral|armralq> <cf32|cs16|rf32> <n>
  *                                        one transform between marker()
  *                                        calls, for tools/fft_mca.py
  *   armral_fft speed [n ...]             ns per transform, both libraries
@@ -43,6 +43,7 @@ static double now(void)
 }
 
 enum { DSP, ARM, ARMQ };
+/* fixed: 0 cf32, 1 cs16, 2 rf32 (real forward) */
 struct lib { int which, fixed, n; dsp_fft_plan *d; armral_fft_plan_t *a; };
 
 static int lib_open2(struct lib *l, int which, int fixed, int n, int shift)
@@ -50,11 +51,15 @@ static int lib_open2(struct lib *l, int which, int fixed, int n, int shift)
     l->which = which; l->fixed = fixed; l->n = n; l->d = NULL; l->a = NULL;
     if (which == DSP) {
         dsp_fft_opts o = {shift, DSP_FFT_CORE_AUTO};
-        l->d = dsp_fft_plan_create(n, fixed ? DSP_FFT_CS16 : DSP_FFT_CF32, DSP_FFT_FORWARD, &o);
+        l->d = dsp_fft_plan_create(n, fixed == 2 ? DSP_FFT_RF32 : fixed ? DSP_FFT_CS16 : DSP_FFT_CF32,
+                                   DSP_FFT_FORWARD, &o);
         return l->d != NULL;
     }
     armral_status s;
-    if (which == ARMQ)
+    if (fixed == 2)
+        s = armral_fft_create_plan(&l->a, n, ARMRAL_FFT_FORWARDS, ARMRAL_FFT_IO_R_F32,
+                                   ARMRAL_FFT_COMPUTE_F32, ARMRAL_FFT_IO_C_F32);
+    else if (which == ARMQ)
         s = armral_fft_create_plan(&l->a, n, ARMRAL_FFT_FORWARDS, ARMRAL_FFT_IO_C_S16,
                                    ARMRAL_FFT_COMPUTE_Q0_15, ARMRAL_FFT_IO_C_S16);
     else if (fixed)
@@ -68,7 +73,7 @@ static int lib_open(struct lib *l, int which, int fixed, int n) { return lib_ope
 static void lib_run(struct lib *l, const void *in, void *out)
 {
     if (l->which == DSP) dsp_fft_execute(l->d, in, out);
-    else if (l->which == ARMQ) armral_fft_execute(l->a, in, out);
+    else if (l->which == ARMQ || l->fixed == 2) armral_fft_execute(l->a, in, out);
     else if (l->fixed) armral_fft_execute_cs16(l->a, in, out);
     else armral_fft_execute_cf32(l->a, in, out);
 }
@@ -77,7 +82,7 @@ static void lib_close(struct lib *l)
 {
     if (l->d) dsp_fft_plan_destroy(l->d);
     if (l->a) {
-        if (l->which == ARMQ) armral_fft_destroy_plan(&l->a);
+        if (l->which == ARMQ || l->fixed == 2) armral_fft_destroy_plan(&l->a);
         else if (l->fixed) armral_fft_destroy_plan_cs16(&l->a);
         else armral_fft_destroy_plan_cf32(&l->a);
     }
@@ -152,7 +157,7 @@ int main(int argc, char **argv)
     if (argc > 1 && !strcmp(argv[1], "acc")) { acc(); return 0; }
     if (argc > 4 && !strcmp(argv[1], "trace")) {
         int w = !strcmp(argv[2], "armral") ? ARM : !strcmp(argv[2], "armralq") ? ARMQ : DSP;
-        int fixed = !strcmp(argv[3], "cs16"), n = atoi(argv[4]);
+        int fixed = !strcmp(argv[3], "cs16") ? 1 : !strcmp(argv[3], "rf32") ? 2 : 0, n = atoi(argv[4]);
         struct lib l;
         if (!lib_open(&l, w, fixed, n)) { printf("unsupported\n"); return 1; }
         float *in = calloc(2 * (size_t)n, 4), *out = calloc(2 * (size_t)n, 4);

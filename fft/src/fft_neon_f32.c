@@ -300,10 +300,57 @@ LASTS(2) LASTS(3) LASTS(4) LASTS(5) LASTS(8)
 typedef void (*last_fn)(const float *, const float *, void *, int, float);
 #define LROW(R) {last##R##_00, last##R##_01, last##R##_10, last##R##_11}
 
+/* n = 12 (one PRB of DFT-s-OFDM) in registers: radix 4 over p = 0..2 in
+ * lanes, a 4x4 transpose (TRN/ZIP), radix 3 over q = 0..3. */
+static inline __attribute__((always_inline)) void fft12_t(const void *in, int itype, void *out,
+                                                          int otype, int inv, float scale)
+{
+    static const float W[3][2][4] = {      /* W12^(p j), p = lane (lane 3 unused) */
+        {{1, 0.86602540378443865f, 0.5f, 0}, {0, -0.5f, -0.86602540378443865f, 0}},
+        {{1, 0.5f, -0.5f, 0}, {0, -0.86602540378443865f, -0.86602540378443865f, 0}},
+        {{1, 0, -1, 0}, {0, -1, 0, 0}}};
+    V r[4], i[4];
+    load4(in, itype, 0, inv, &r[0], &i[0]);
+    load4(in, itype, 3, inv, &r[1], &i[1]);
+    load4(in, itype, 6, inv, &r[2], &i[2]);
+    load4(in, itype, 8, inv, &r[3], &i[3]);            /* x8..x11 -> lanes x9 x10 x11 x8 */
+    r[3] = vextq_f32(r[3], r[3], 1);
+    i[3] = vextq_f32(i[3], i[3], 1);
+    dft4(r, i);
+    for (int j = 1; j < 4; j++)
+        CMULV(r[j], i[j], vld1q_f32(W[j - 1][0]), vld1q_f32(W[j - 1][1]));
+    V z[3][2];
+    for (int c = 0; c < 2; c++) {
+        V *y = c ? i : r;
+        V t0 = vtrn1q_f32(y[0], y[1]), t1 = vtrn2q_f32(y[0], y[1]);
+        V t2 = vtrn1q_f32(y[2], y[3]), t3 = vtrn2q_f32(y[2], y[3]);
+        z[0][c] = vreinterpretq_f32_f64(vzip1q_f64(vreinterpretq_f64_f32(t0), vreinterpretq_f64_f32(t2)));
+        z[1][c] = vreinterpretq_f32_f64(vzip1q_f64(vreinterpretq_f64_f32(t1), vreinterpretq_f64_f32(t3)));
+        z[2][c] = vreinterpretq_f32_f64(vzip2q_f64(vreinterpretq_f64_f32(t0), vreinterpretq_f64_f32(t2)));
+    }
+    V qr[3] = {z[0][0], z[1][0], z[2][0]}, qi[3] = {z[0][1], z[1][1], z[2][1]};
+    dft3(qr, qi);
+    for (int j = 0; j < 3; j++)
+        store4(out, otype, 4 * j, inv, qr[j], qi[j], scale);
+}
+
+static void fft12(const void *in, int itype, void *out, int otype, int inv, float scale)
+{
+    if (itype == 0 && otype == 0) {
+        if (inv) fft12_t(in, 0, out, 0, 1, scale);
+        else fft12_t(in, 0, out, 0, 0, scale);
+    } else if (inv) fft12_t(in, itype, out, otype, 1, scale);
+    else fft12_t(in, itype, out, otype, 0, scale);
+}
+
 void fft_f32_run(const dsp_fft_plan *p, const void *in, int itype, void *out, int otype,
                  int inverse, float scale, void *work)
 {
     int nc = p->nc, ns = p->ns;
+    if (nc == 12) {
+        fft12(in, itype, out, otype, inverse, scale);
+        return;
+    }
     float *w[2] = {(float *)work, (float *)((char *)work + 8 * (size_t)nc + 64)};
     const struct fft_stage *st = p->st;
     int a55 = p->core != DSP_FFT_CORE_A78;
