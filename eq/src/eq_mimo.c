@@ -89,7 +89,7 @@ AI void ldl(const int NL, vf ad[MAXL], vf ar[MAXL][MAXL], vf ai[MAXL][MAXL],
             dj = vf_fms(dj, lr[j][k], tr[j][k]);
             dj = vf_fms(dj, li[j][k], ti[j][k]);
         }
-        dj = vf_max(dj, vf_fma(dabs, ad[j], drel));
+        dj = vf_max(dj, vf_max(vf_mul(ad[j], drel), dabs));
         rd[j] = vf_recip2(dj);
         UNR for (int i = j + 1; i < NL; i++) {
             vf t_r = ar[i][j], t_i = ai[i][j];
@@ -148,11 +148,16 @@ AI void ldl_diag(const int NL, vf lr[MAXL][MAXL], vf li[MAXL][MAXL], const vf rd
             ni[i][j] = mi;
         }
     UNR for (int i = 0; i < NL; i++) {
-        q[i] = rd[i];
+        if (i == NL - 1) {
+            q[i] = rd[i];
+            break;
+        }
+        vf acc = vf_dup(0);
         UNR for (int k = i + 1; k < NL; k++) {
             vf m2 = vf_fma(vf_mul(nr[k][i], nr[k][i]), ni[k][i], ni[k][i]);
-            q[i] = vf_fma(q[i], m2, rd[k]);
+            acc = k == i + 1 ? vf_mul(m2, rd[k]) : vf_fma(acc, m2, rd[k]);
         }
+        q[i] = vf_add(acc, rd[i]);
     }
 }
 
@@ -210,7 +215,7 @@ AI void matched(const int NR, const int NL, const vf *hr, const vf *hi, const vf
 AI void finish(const int MMSE, vf s2, vf q, vf *xr, vf *xi, vf *nv)
 {
     if (MMSE) {
-        vf mu = vf_max(vf_fms(vf_dup(1.0f), s2, q), vf_dup(MU_FLOOR));
+        vf mu = vf_max(vf_sub(vf_dup(1.0f), vf_mul(s2, q)), vf_dup(MU_FLOOR));
         vf inv = vf_recip(mu);
         *xr = vf_mul(*xr, inv);
         *xi = vf_mul(*xi, inv);
@@ -289,8 +294,6 @@ AI void kern_re(const int NR, const int NL, const int MMSE, const int IRC, const
                 UNR for (int l = 0; l < NL; l++)
                     vf_ld2(hp[r * NL + l] + o, &hr[u][r * NL + l], &hi[u][r * NL + l]);
             }
-        }
-        UNR for (int u = 0; u < U; u++) {
             if (IRC) {
                 if (rem == 0) {
                     lw += NR * NR;
