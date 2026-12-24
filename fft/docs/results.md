@@ -155,39 +155,39 @@ FFT, which is unscaled and computes in float). The non-power-of-two cs16
 sizes always compute in float in cpu-dsp.
 
 ```
-type       n  cpu-dsp        cpu-dsp sh=0   ArmRAL        
-cf32      12   143.4 dB                      142.6 dB     
-cf32      36   141.0 dB                      140.6 dB     
-cf32     144   140.1 dB                      138.4 dB     
-cf32     300   139.8 dB                      136.4 dB     
-cf32    1200   138.5 dB                      138.0 dB     
-cf32    1536   138.5 dB                      137.7 dB     
-cf32    3240   138.1 dB                      136.7 dB     
-cf32      16   143.4 dB                      142.6 dB     
-cf32      64   141.5 dB                      141.9 dB     
-cf32     128   140.3 dB                      139.8 dB     
-cf32     256   140.0 dB                      139.1 dB     
-cf32     512   139.9 dB                      139.2 dB     
-cf32    1024   139.0 dB                      138.5 dB     
-cf32    2048   138.7 dB                      138.0 dB     
-cf32    4096   138.3 dB                      137.5 dB     
-cf32    8192   137.9 dB                      137.4 dB     
-cs16      12    77.9 dB        80.6 dB        77.9 dB     
-cs16      36    73.9 dB        80.5 dB        74.2 dB     
-cs16     144    66.6 dB        79.9 dB        73.4 dB     
-cs16     300    64.0 dB        80.3 dB        73.8 dB     
-cs16    1200    57.8 dB        79.8 dB        73.6 dB     
-cs16    1536    58.8 dB        80.0 dB        73.8 dB     
-cs16    3240    56.1 dB        79.8 dB        73.8 dB     
-cs16      16    82.2 dB        80.7 dB        74.9 dB     
-cs16      64    68.1 dB        65.9 dB        74.1 dB     
-cs16     128    66.3 dB        61.5 dB        73.5 dB     
-cs16     256    63.5 dB        59.6 dB        74.0 dB     
-cs16     512    59.9 dB        56.1 dB        74.1 dB     
-cs16    1024    57.6 dB        52.9 dB        73.9 dB     
-cs16    2048    53.9 dB        50.0 dB        73.7 dB     
-cs16    4096    51.2 dB        46.8 dB        73.8 dB     
-cs16    8192    47.8 dB        44.0 dB        73.8 dB     
+type       n  cpu-dsp        cpu-dsp sh=0   sh=0 float-int ArmRAL        
+cf32      12   143.4 dB                                     142.6 dB     
+cf32      36   141.0 dB                                     140.6 dB     
+cf32     144   140.1 dB                                     138.4 dB     
+cf32     300   139.8 dB                                     136.4 dB     
+cf32    1200   138.5 dB                                     138.0 dB     
+cf32    1536   138.5 dB                                     137.7 dB     
+cf32    3240   138.1 dB                                     136.7 dB     
+cf32      16   143.4 dB                                     142.6 dB     
+cf32      64   141.5 dB                                     141.9 dB     
+cf32     128   140.3 dB                                     139.8 dB     
+cf32     256   140.0 dB                                     139.1 dB     
+cf32     512   139.9 dB                                     139.2 dB     
+cf32    1024   139.0 dB                                     138.5 dB     
+cf32    2048   138.7 dB                                     138.0 dB     
+cf32    4096   138.3 dB                                     137.5 dB     
+cf32    8192   137.9 dB                                     137.4 dB     
+cs16      12    77.9 dB        80.6 dB        79.5 dB        76.8 dB     
+cs16      36    73.7 dB        80.3 dB        81.2 dB        73.6 dB     
+cs16     144    67.1 dB        79.7 dB        80.3 dB        74.2 dB     
+cs16     300    64.1 dB        80.4 dB        79.5 dB        73.8 dB     
+cs16    1200    57.8 dB        79.8 dB        79.9 dB        73.9 dB     
+cs16    1536    59.0 dB        79.9 dB        79.8 dB        73.9 dB     
+cs16    3240    56.0 dB        79.8 dB        79.9 dB        73.9 dB     
+cs16      16    81.8 dB        82.3 dB        81.4 dB        74.2 dB     
+cs16      64    69.1 dB        65.0 dB        80.8 dB        75.0 dB     
+cs16     128    66.6 dB        62.1 dB        80.0 dB        73.6 dB     
+cs16     256    63.2 dB        58.9 dB        79.7 dB        73.6 dB     
+cs16     512    59.7 dB        56.0 dB        80.1 dB        73.9 dB     
+cs16    1024    57.1 dB        53.0 dB        79.9 dB        73.6 dB     
+cs16    2048    53.8 dB        49.8 dB        79.8 dB        73.8 dB     
+cs16    4096    51.2 dB        47.0 dB        79.8 dB        73.8 dB     
+cs16    8192    47.8 dB        44.0 dB        79.8 dB        73.9 dB     
 ```
 
 The Q15 engine trades SQNR for speed: per-level rounding costs 1.5 dB per
