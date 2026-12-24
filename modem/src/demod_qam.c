@@ -88,8 +88,9 @@ static inline void qam_par_init(struct qam_par *p, int m) { *p = dsp_qam_par[m];
 
 /* G of plane k for one int16 lane; z is the plane input, returns G with
  * the LLR's sign (positive = bit 0). */
-static inline int16_t plane_g16(const struct qam_par *p, int k, int16_t z)
+static inline int16_t plane_g16(const struct qam_par *p, int k, int16_t z, int *neg)
 {
+    *neg = 0;
     const int T = p->T[k];
     if (T == 0)
         return z;                       /* k >= 1: already C - |z|, see qam_sym16 */
@@ -103,8 +104,8 @@ static inline int16_t plane_g16(const struct qam_par *p, int k, int16_t z)
     int16_t w = (int16_t)(u - J * p->D);
     w = smin16(w, p->W[k]);
     int16_t g = (int16_t)(w + w * J);
-    int neg = k ? z > 0 : z < 0;
-    return neg ? (int16_t)-g : g;
+    *neg = k ? z > 0 : z < 0;   /* applied as a negated scale (BSL in the kernel) */
+    return g;
 }
 
 /* One symbol (both dimensions), scalar model. */
@@ -115,9 +116,12 @@ static void qam_sym16(const struct qam_par *p, const dsp_cs16_t *x, struct qscal
     const int m = p->m;
     _Pragma("GCC unroll 64")
     for (int pl = 0; pl < m; pl++) {
-        struct qscale s = sc;
         for (int c = 0; c < 2; c++) {
-            int16_t g = plane_g16(p, pl, z[c]);
+            int neg;
+            int16_t g = plane_g16(p, pl, z[c], &neg);
+            struct qscale s = sc;
+            if (neg)
+                s.M = (int16_t)-s.M;
             size_t idx = k * 2 * m + 2 * pl + c;
             if (o16)
                 ((int16_t *)llr)[idx] = out16(g, s);
@@ -221,7 +225,8 @@ static inline void scale_vec(const float *sinr, float c, int16x8_t *M, int16x8_t
     *E = vcombine_s16(vzip1_s16(e4, e4), vzip2_s16(e4, e4));
 }
 
-static inline int16x8_t plane_v16(const struct qam_par *p, int m, int k, int16x8_t z, int16x8_t *u_out)
+static inline int16x8_t plane_v16(const struct qam_par *p, int m, int k, int16x8_t z, int16x8_t *u_out,
+                                  uint16x8_t *neg)
 {
     const int T = (1 << (m - k - 1)) - 1;   /* compile-time in the kernels */
     if (T == 0) {             /* k >= 1: the fold delivered C - |z| */
@@ -241,8 +246,8 @@ static inline int16x8_t plane_v16(const struct qam_par *p, int m, int k, int16x8
     int16x8_t w = vmlsq_n_s16(u, J, p->D);
     w = vminq_s16(w, vdupq_n_s16((int16_t)(32767 / (T + 1))));
     int16x8_t g = vmlaq_s16(w, w, J);
-    int16x8_t msk = k ? vreinterpretq_s16_u16(vcgtzq_s16(z)) : vreinterpretq_s16_u16(vcltzq_s16(z));
-    return vsubq_s16(veorq_s16(g, msk), msk);
+    *neg = k ? vcgtzq_s16(z) : vcltzq_s16(z);
+    return g;
 }
 
 /* 5-way interleave of 16-byte vectors in units of 2 or 4 bytes (tbl
@@ -342,8 +347,9 @@ qam_neon16(const struct qam_par *p, const dsp_cs16_t *restrict x, size_t n, stru
             const int T = (1 << (m - pl - 1)) - 1;
             _Pragma("GCC unroll 64")
             for (int h = 0; h < 2; h++) {
-                int16x8_t g = plane_v16(p, m, pl, z[h], &u[h]);
-                int16x8_t Mh = M2[h];
+                uint16x8_t ng;
+                int16x8_t g = plane_v16(p, m, pl, z[h], &u[h], &ng);
+                int16x8_t Mh = T >= 3 ? vbslq_s16(ng, vnegq_s16(M2[h]), M2[h]) : M2[h];
                 if (o16) {
                     g = vqrdmulhq_s16(g, Mh);
                     if (shl)
