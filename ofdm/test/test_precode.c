@@ -153,7 +153,8 @@ static void test_precode_cs16(void)
                     double dr = 0, di = 0;
                     for (unsigned l = 0; l < L; l++) {
                         dsp_cs16_t a = x[l][i], c = w[p * L + l];
-                        yr = rdmlah(yr, a.re, c.re, 0); yr = rdmlah(yr, a.im, c.im, 1);
+                        int16_t ni = a.im == INT16_MIN ? INT16_MAX : (int16_t)-a.im;
+                        yr = rdmlah(yr, a.re, c.re, 0); yr = rdmlah(yr, ni, c.im, 0);
                         yi = rdmlah(yi, a.im, c.re, 0); yi = rdmlah(yi, a.re, c.im, 0);
                         dr += (a.re * (double)c.re - a.im * (double)c.im) / 32768.0;
                         di += (a.im * (double)c.re + a.re * (double)c.im) / 32768.0;
