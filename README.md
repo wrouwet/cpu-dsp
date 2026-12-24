@@ -17,7 +17,7 @@ SNR.
 | Standard | Code | Encode | Decode | Status |
 |---|---|---|---|---|
 | 5G NR (TS 38.212) | LDPC BG1/BG2, all 51 Z | yes | int8 layered offset min-sum | **working, verified** |
-| 5G NR | CRC, segmentation, rate matching, HARQ combining | yes | yes | **working, verified** |
+| 5G NR / LTE | CRC, segmentation, rate matching, HARQ soft combining (IR and chase, limited buffer) | yes | yes | **working, verified** |
 | 5G NR | Polar (PBCH, DCI, UCI incl. PC bits, segmentation) | yes | fast-SSCL (CA-SCL), int16 | **working, verified** |
 | 5G NR | Small block codes (UCI 1-11 bits) | yes | ML | **working** |
 | LTE (TS 36.212) | Turbo: segmentation, QPP, rate matching | yes | windowed max-log-MAP, int16 or int8 | **working, verified** |
@@ -42,18 +42,51 @@ SSE4.1 16-lane path otherwise), GCC 15, `-O3 -march=native` (`-DCPUFEC_NATIVE=ON
 `taskset -c 3 ./build/bench_ldpc`, median of three runs, idle machine on AC
 power.
 
-| Code | 10 fixed iterations | Early termination (avg iterations) |
-|---|---|---|
-| BG1 Z=384, rate 1/3 (K'=8448) | 81.2 Mbps | 99.5 Mbps (7.4) |
-| BG1 Z=384, rate 1/2 | 121.8 Mbps | 128.0 Mbps (8.8) |
-| BG1 Z=384, rate 8/9 | 309.8 Mbps | 736.5 Mbps (3.4) |
-| BG2 Z=384, rate 1/5 (K'=3840) | 61.1 Mbps | 59.7 Mbps (9.94) |
-| BG2 Z=384, rate 2/3 | 234.5 Mbps | 396.4 Mbps (4.8) |
-| BG2 Z=52, rate 1/3 (K'=500) | 49.3 Mbps | 91.3 Mbps (4.5) |
+| Code | 10 fixed iterations | LLRs/s, 10 fixed iterations | Early termination (avg iterations) |
+|---|---|---|---|
+| BG1 Z=384, rate 1/3 (K'=8448) | 81.2 Mbps | 244 M | 99.5 Mbps (7.4) |
+| BG1 Z=384, rate 1/2 | 121.8 Mbps | 244 M | 128.0 Mbps (8.8) |
+| BG1 Z=384, rate 8/9 | 309.8 Mbps | 349 M | 736.5 Mbps (3.4) |
+| BG2 Z=384, rate 1/5 (K'=3840) | 61.1 Mbps | 306 M | 59.7 Mbps (9.94) |
+| BG2 Z=384, rate 2/3 | 234.5 Mbps | 352 M | 396.4 Mbps (4.8) |
+| BG2 Z=52, rate 1/3 (K'=500) | 49.3 Mbps | 148 M | 91.3 Mbps (4.5) |
+
+Mbps counts information bits; LLRs/s counts received coded bits (Mbps x
+E/K'). For a given carrier the decoder's input rate is fixed by the
+resource elements and the modulation (coded bits/s = RE/s x Qm x layers),
+not by the code rate, so LLRs/s is the figure to compare against a
+carrier. Per LLR, low code rates cost only about 1.4x more than high ones.
 
 The early-termination runs use SNRs close to the waterfall, so the
 average iteration count is high. At typical operating SNR it is lower and
 throughput is higher.
+
+### LDPC core budget per carrier
+
+Fraction of one core for LDPC decoding, **one layer**, from the measured
+x86 rates above and the Cortex-A55 model estimates (see "Cortex-A55
+(model)"; 1.8 GHz). Data resource elements after DMRS/control overhead:
+about 14 M/s for a 20 MHz NR carrier (106 PRB at 15 kHz, or 51 PRB at
+30 kHz) and 78 M/s for 100 MHz (273 PRB at 30 kHz). "Worst case" is every
+block at 10 iterations; "typical" uses the early-termination iteration
+counts at a 10% BLER operating point (3.4 at rate 8/9, 7.4 at 1/3).
+
+| Carrier, MCS | Info rate | LLRs/s | x86 core: worst / typical | A55 core (model): worst / typical |
+|---|---|---|---|---|
+| 20 MHz, QPSK R=0.3 (cell edge) | 8.4 Mbps | 28 M | 0.11 / 0.09 | 0.72 / 0.52 |
+| 20 MHz, 64QAM R=0.93 (MCS 28) | 78 Mbps | 84 M | 0.24 / 0.10 | 1.5 / 0.50 |
+| 20 MHz, 256QAM R=0.93 | 104 Mbps | 112 M | 0.32 / 0.14 | 2.0 / 0.66 |
+| 100 MHz, QPSK R=0.3 | 47 Mbps | 156 M | 0.64 / 0.52 | 4.0 / 2.9 |
+| 100 MHz, 64QAM R=0.93 | 435 Mbps | 468 M | 1.3 / 0.56 | 8.4 / 2.8 |
+| 100 MHz, 256QAM R=0.93 | 580 Mbps | 624 M | 1.8 / 0.75 | 11 / 3.7 |
+
+Multiply by the number of layers; for TDD multiply by the share of slots
+in that direction. The MCS tables never use high-order
+modulation at low code rates (TS 38.214 Table 5.1.3.1-1/-2: 64QAM from
+R = 0.43, 256QAM from 0.67), so the heavy cases are the high-MCS rows.
+The A55 figures are model estimates, likely optimistic at low rates where
+the check-node messages spill out of L1; Cortex-A78 figures follow the
+A78 tuning pass.
 
 LDPC encoder, same core (information bits K per second): BG1 Z=384 4.3 µs
 per code block one bit per byte (1973 Mbps) and 1.84 µs packed (4584

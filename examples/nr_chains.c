@@ -49,6 +49,7 @@ static int ldpc_chain(void)
     struct nr5g_ldpc_dec *dec = nr5g_ldpc_dec_new();   /* one per worker thread */
     struct nr5g_ldpc_dec_cfg cfg = {.max_iter = 10, .offset = 2};
     memset(w, 0, sizeof w);                  /* new HARQ process */
+    uint32_t n_rx = 0;
     const int rvs[] = {0, 2, 3, 1};
     int ok = 0;
     for (int t = 0; t < 4 && !ok; t++) {
@@ -57,9 +58,10 @@ static int ldpc_chain(void)
         nr5g_ldpc_rate_match(&s, &rm, d, e);
         channel(e, E, -1.0, llr);            /* low SNR: needs retransmissions */
         nr5g_ldpc_rate_recover(&s, &rm, llr, w);      /* soft-combine into w */
-        cfg.n_rx = t == 0 && rm.k0 + E < rm.Ncb ? rm.k0 + E : 0;  /* first tx: skip empty rows */
+        n_rx = nr5g_ldpc_rx_extent(&s, &rm, n_rx);   /* rows with energy so far */
+        cfg.n_rx = n_rx;
         int it = nr5g_ldpc_decode(dec, &s, &cfg, w, cdec);
-        ok = it > 0 && nr5g_crc(NR5G_CRC24A, cdec, A + 24) == 0
+        ok = nr5g_crc(NR5G_CRC24A, cdec, A + 24) == 0     /* ACK on the CRC */
              && !memcmp(cdec, tb, A);
         printf("LDPC BG%d Z=%d, rv%d: %s after %d iterations\n", s.bg, s.Z, rvs[t],
                ok ? "TB CRC ok" : "failed", it < 0 ? -it : it);

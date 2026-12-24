@@ -150,7 +150,49 @@ int it = nr5g_ldpc_decode(dec, &s, &cfg, w[r], c);
 ```
 
 `n_rx` lets the decoder skip parity rows that carry no energy yet (high
-code rate, first transmission); 0 means "all N".
+code rate, first transmission); 0 means "all N". Track it with
+`nr5g_ldpc_rx_extent` (below).
+
+## HARQ and soft combining
+
+Both channel decoders combine retransmissions in a soft buffer that the
+caller owns, one per code block per HARQ process:
+
+| | 5G NR LDPC | LTE turbo |
+|---|---|---|
+| Soft buffer | `int8_t w[s.N]` | `int8_t w[3 * (K + 4)]` |
+| Combine a transmission | `nr5g_ldpc_rate_recover(&s, &rm, llr, w)` | `lte_turbo_rate_recover(&rm, llr, w)` |
+| Redundancy version | `rv` in `nr5g_ldpc_rm_params` | `rv` in `lte_turbo_rm_params` |
+| Limited soft buffer | `N_ref = nr5g_ldpc_lbrm_nref(TBS_LBRM, C)` | `Ncb = lte_turbo_ncb(N_soft, K_C, K_MIMO, M, C, Kw)` (downlink) |
+| Decoder input | `nr5g_ldpc_decode(dec, &s, &cfg, w, c)` | `lte_turbo_decode(td, K, w, iters, crc, ctx, c)` |
+
+Per transmission:
+
+```c
+if (new_data)                                   /* NDI toggled */
+    memset(w, 0, s.N), n_rx = 0;
+nr5g_ldpc_rm_params(&s, rv, E, Qm, N_ref, &rm);
+nr5g_ldpc_rate_recover(&s, &rm, llr, w);        /* adds into w, saturating */
+n_rx = nr5g_ldpc_rx_extent(&s, &rm, n_rx);      /* keep per HARQ process */
+cfg.n_rx = n_rx;
+nr5g_ldpc_decode(dec, &s, &cfg, w, c);
+ack = nr5g_crc(s.C > 1 ? NR5G_CRC24B : tb_crc, c, s.K_prime) == 0;
+```
+
+- Incremental redundancy (different rv) and chase combining (same rv)
+  both work this way; `test/test_harq.c` checks both, including the
+  combining gain.
+- **LLRs must be on an absolute scale**, proportional to the true LLR (the
+  recommended 4 x 2y/sigma^2 with per-RE noise variance), so that adding
+  them weights each transmission by its SNR. A demapper that normalises
+  LLRs per block or per transmission breaks combining.
+- Decide ACK/NACK on the CRC, not on the decoder's return value: the
+  return value says whether the decoder's own parity check converged.
+- The buffer is int8 and saturates at +-127 (about 32 in natural LLR
+  units); combining beyond that adds no information.
+- Memory per HARQ process and code block: N bytes (LDPC, up to 25344 for
+  BG1 Z=384, or N_ref with limited buffer rate matching) or 3(K+4) bytes
+  (turbo).
 
 ## 5G NR polar: control channels
 

@@ -45,6 +45,14 @@ void lte_turbo_rate_match(const struct lte_rm *rm, const uint8_t *d, uint8_t *e)
  * w[3][K+4] (zero it before the first transmission). Filler positions are
  * set to +127. */
 void lte_turbo_rate_recover(const struct lte_rm *rm, const int8_t *e, int8_t *w);
+/* HARQ: w holds one HARQ process's soft buffer for the code block; zero it on
+ * new data and call lte_turbo_rate_recover once per (re)transmission (any
+ * rv; incremental redundancy and chase combining). LLRs on an absolute scale,
+ * not normalised per transmission. Soft-buffer limit for the downlink
+ * (36.212 5.1.4.1.2): N_cb = min(floor(N_soft / (K_C K_MIMO M) / C), K_w) with
+ * M = min(M_DL_HARQ, M_limit); pass it as Ncb to lte_turbo_rm_params (the
+ * uplink uses Ncb = 0, i.e. K_w). Kw = 3 * 32 * ceil((K + 4) / 32). */
+uint32_t lte_turbo_ncb(uint32_t N_soft, int K_C, int K_MIMO, int M_harq, int C, uint32_t Kw);
 
 /* Max-log-MAP turbo decoder. */
 struct lte_turbo_dec;

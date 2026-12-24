@@ -24,7 +24,7 @@ add_compile_options(-Wall -Wextra -Wno-unused-parameter)
 # All library code, compiled once with hidden visibility: only the declarations
 # in include/ (wrapped in visibility push(default)) are exported.
 add_library(nr5g_core OBJECT
-  src/bits.c src/crc.c src/crc_tables.c src/tables.c
+  src/bits.c src/crc.c src/crc_tables.c src/tables.c src/harq.c
   src/ldpc_graph.c src/ldpc_rm.c src/ldpc_enc.c src/ldpc_dec.c
   src/polar.c src/polar_dec.c src/polar_ctrl.c src/uci_small.c
   src/lte_tables.c src/lte_turbo.c src/lte_turbo_dec.c
@@ -127,7 +127,7 @@ add_executable(bler_polar test/bler_polar.c)
 target_link_libraries(bler_polar nr5g_internal m)
 
 enable_testing()
-foreach(t test_ldpc test_vectors test_polar test_turbo test_dvb)
+foreach(t test_ldpc test_vectors test_polar test_turbo test_dvb test_harq)
   add_executable(${t} test/${t}.c)
   target_link_libraries(${t} nr5g_internal m)
   target_include_directories(${t} PRIVATE src)
