@@ -391,6 +391,23 @@ void fft_f32_run(const dsp_fft_plan *p, const void *in, int itype, void *out, in
             cur ^= 1;
             continue;
         }
+        if (a55 && (st[k].r == 3 || st[k].r == 5)) {
+            int R = st[k].r;
+            long s_ = st[k].s, sm = 4L * s_ * st[k].m;
+            if (s_ == 4 && st[k].m >= FFT_A55_F32_MID5S4_MIN && st[k].m >= FFT_A55_F32_MID3S4_MIN) {
+                (R == 3 ? fft_a55_f32_mid3s4 : fft_a55_f32_mid5s4)(x, y, st[k].m, st[k].tw, sm, 4L * nc);
+                cur ^= 1;
+                continue;
+            }
+            if (s_ >= 8 && s_ / 4 >= FFT_A55_F32_MID3Q_MIN && s_ / 4 >= FFT_A55_F32_MID5Q_MIN) {
+                int ts = R == 3 ? 4 : 8;
+                for (int pp = 0; pp < st[k].m; pp++)
+                    (R == 3 ? fft_a55_f32_mid3q : fft_a55_f32_mid5q)(x + s_ * pp, y + R * s_ * pp, s_ / 4,
+                                                                     st[k].tw + ts * pp, sm, 4L * nc, 4L * s_);
+                cur ^= 1;
+                continue;
+            }
+        }
         switch (st[k].r) {
         case 2: mid2(x, x + nc, y, y + nc, st[k].m, st[k].s, st[k].tw); break;
         case 3: mid3(x, x + nc, y, y + nc, st[k].m, st[k].s, st[k].tw); break;
@@ -409,6 +426,12 @@ void fft_f32_run(const dsp_fft_plan *p, const void *in, int itype, void *out, in
     }
     if (a55 && otype == 0 && l->r == 8 && l->s / 4 >= FFT_A55_F32_LAST8_MIN) {
         (inverse ? fft_a55_f32_last8i : fft_a55_f32_last8)(w[cur], out, l->s / 4, 4L * l->s, 4L * nc);
+        return;
+    }
+    if (a55 && otype == 0 && (l->r == 3 || l->r == 5) && l->s / 4 >= FFT_A55_F32_LAST3_MIN &&
+        l->s / 4 >= FFT_A55_F32_LAST5_MIN) {
+        if (l->r == 3) (inverse ? fft_a55_f32_last3i : fft_a55_f32_last3)(w[cur], out, l->s / 4, 4L * l->s, 4L * nc);
+        else (inverse ? fft_a55_f32_last5i : fft_a55_f32_last5)(w[cur], out, l->s / 4, 4L * l->s, 4L * nc);
         return;
     }
     tab[l->r][2 * otype + inverse](w[cur], w[cur] + nc, out, l->s, scale);

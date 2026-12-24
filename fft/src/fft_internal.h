@@ -66,6 +66,18 @@ void fft_a55_f32_last4(const float *xr, void *out, long ngroups, long s_bytes, l
 void fft_a55_f32_last4i(const float *xr, void *out, long ngroups, long s_bytes, long nc_bytes);
 void fft_a55_f32_last8(const float *xr, void *out, long ngroups, long s_bytes, long nc_bytes);
 void fft_a55_f32_last8i(const float *xr, void *out, long ngroups, long s_bytes, long nc_bytes);
+void fft_a55_f32_mid3s4(const float *x, float *y, long m, const float *T, long sm_bytes,
+                        long nc_bytes);
+void fft_a55_f32_mid5s4(const float *x, float *y, long m, const float *T, long sm_bytes,
+                        long nc_bytes);
+void fft_a55_f32_mid3q(const float *x, float *y, long ngroups, const float *tw, long sm_bytes,
+                       long nc_bytes, long s_bytes);
+void fft_a55_f32_mid5q(const float *x, float *y, long ngroups, const float *tw, long sm_bytes,
+                       long nc_bytes, long s_bytes);
+void fft_a55_f32_last3(const float *xr, void *out, long ngroups, long s_bytes, long nc_bytes);
+void fft_a55_f32_last3i(const float *xr, void *out, long ngroups, long s_bytes, long nc_bytes);
+void fft_a55_f32_last5(const float *xr, void *out, long ngroups, long s_bytes, long nc_bytes);
+void fft_a55_f32_last5i(const float *xr, void *out, long ngroups, long s_bytes, long nc_bytes);
 #define A55_S16(h) \
     void fft_a55_s16_first4_##h(const int16_t *in, int16_t *yr, int16_t *yi, long ngroups, \
                                 const int16_t *T, long m); \

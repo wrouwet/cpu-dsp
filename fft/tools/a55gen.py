@@ -88,6 +88,10 @@ class Kernel:
     def stq(s, v, ptr, off):
         s.ops.append(Op('str\tq{s0n}, [%s, #{off}]' % ptr, [], [v], 'st', 1, st=1, ptr=ptr, off=off))
 
+    def stq_reg(s, v, ptr, regoff):
+        s.ops.append(Op('str\tq{s0n}, [%s, %s]' % (ptr, regoff), [], [v], 'st', 1, st=1, ptr=ptr,
+                        regoff=True))
+
     def stp(s, a, b, ptr, off):
         s.ops.append(Op('stp\tq{s0n}, q{s1n}, [%s, #{off}]' % ptr, [], [a, b], 'st', 1, st=1,
                         ptr=ptr, off=off))
@@ -423,8 +427,14 @@ def allocate(k, vpool, max_unroll=3):
             x = parent[x]
         return x
 
+    readers = {}
+    for o in ops:
+        for v in o.src:
+            readers[v] = readers.get(v, 0) + 1
     for o in ops:
         if o.tied:
+            if readers.get(o.src[0], 0) != 1:
+                raise ValueError('tied accumulator %s has other readers' % o.src[0])
             parent[find(o.dst[0])] = find(o.src[0])
     prod_t, use_t = {}, {}
     for o in ops:
