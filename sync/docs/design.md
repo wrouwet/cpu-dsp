@@ -17,6 +17,25 @@ that core). GCC 15.2, `-O3 -mcpu=cortex-a55`.
 
 ## Headline numbers
 
+LLVM 21's `-mcpu=cortex-a78` scheduling model is inherited from an older
+big core (Cortex-A57 class), so every end-to-end number below was also run
+with `-mcpu=neoverse-n1` (an A76 derivative, A78-class) as a cross-check:
+
+| Workload (A78 variant) | cortex-a78 model | neoverse-n1 model |
+|---|---|---|
+| PSS 20 ms, 1.92 Msps | 2.75 M | 2.45 M (A55 variant: 2.42 M) |
+| PSS 20 ms, 3.84 Msps | 9.10 M | 8.46 M |
+| PSS 20 ms, 7.68 Msps, SDOT / FFT | 33.7 M / 23.0 M | 31.8 M / 14.2 M |
+| NR SSS 336 | 33 k | 17 k |
+| PRACH L = 839 per antenna | 81 k | 33 k |
+| DVB-S2 frame sync + PLSC | 1.16 M | 0.79 M |
+| NCO cs16, 30720 samples | 100 k | 74 k |
+
+On the N1 model the PSS kernel's two schedules are equal (24 cycles per
+group, the 2-SDOT/cycle bound, for both); the A78-model difference (25 vs
+28) is the only evidence for keeping GCC's code on big cores, so the
+selection costs nothing either way while the A55 gain (1.7x) is large.
+
 | Workload | A55 cycles | A78 cycles |
 |---|---|---|
 | NR PSS search, 20 ms at 1.92 Msps (nfft 128, 38400 lags x 3 N_ID2) | 5.70 M (148 / lag) | 2.75 M (72 / lag) |

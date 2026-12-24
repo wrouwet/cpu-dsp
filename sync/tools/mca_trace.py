@@ -5,8 +5,10 @@ Runs a static AArch64 binary under qemu-aarch64 with exec logging streamed
 through a pipe (nothing is written to disk), counts how often each
 translation block (basic block) runs between the first two calls of
 `sync_mark`, and charges each block its llvm-mca steady-state cycles
-(the block repeated 100 times) times its count, for -mcpu=cortex-a55 and
--mcpu=cortex-a78. Hot loops are single blocks, so their cost is exactly
+(the block repeated 100 times) times its count, for -mcpu=cortex-a55,
+-mcpu=cortex-a78 and -mcpu=neoverse-n1 (LLVM 21's cortex-a78 uses an older
+big-core model; Neoverse N1, an A76 derivative, is the A78-class
+cross-check). Hot loops are single blocks, so their cost is exactly
 llvm-mca's loop throughput; cold code is estimated in isolation (no
 inter-block overlap, which makes the estimate slightly pessimistic for the
 out-of-order A78). Caches and branch prediction are not modelled.
@@ -117,7 +119,8 @@ def main():
     p.kill()
     p.wait()
     cache = {}
-    tot = {'cortex-a55': 0.0, 'cortex-a78': 0.0}
+    cpus = ['cortex-a55', 'cortex-a78', 'neoverse-n1']
+    tot = dict((c, 0.0) for c in cpus)
     ninsn = 0
     rows = []
     for pc, n in counts.items():
@@ -125,11 +128,13 @@ def main():
         if not b:
             continue
         ninsn += n * len(b)
-        c55, c78 = mca(b, 'cortex-a55', cache), mca(b, 'cortex-a78', cache)
+        c55, c78, cn1 = (mca(b, c, cache) for c in cpus)
         tot['cortex-a55'] += n * c55
         tot['cortex-a78'] += n * c78
+        tot['neoverse-n1'] += n * cn1
         rows.append((n * c55, n * c78, n, len(b), owner.get(pc, '?'), pc))
-    print('instructions %d  A55 cycles %.0f  A78 cycles %.0f' % (ninsn, tot['cortex-a55'], tot['cortex-a78']))
+    print('instructions %d  A55 cycles %.0f  A78 cycles %.0f  N1 cycles %.0f' %
+          (ninsn, tot['cortex-a55'], tot['cortex-a78'], tot['neoverse-n1']))
     rows.sort(key=lambda r: -(r[0] if r[0] == r[0] else 0))
     for r in rows[:top]:
         print('  %-28s %#x  x%-8d %3d insn  A55 %10.0f  A78 %10.0f' % (r[4], r[5], r[2], r[3], r[0], r[1]))
