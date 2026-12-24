@@ -157,6 +157,17 @@ timed on the same core with a local harness:
 | UCI A=20, E=100 | 0.63 µs | 4.7 µs | 4.0 µs |
 | UCI A=100, E=300 | 1.57 µs | 14.7 µs | 12.5 µs |
 
+### Cortex-A78 (model)
+
+Out-of-order cores (Cortex-A7x/X, Neoverse) run their own LDPC row
+kernels, chosen per call from the core the thread runs on (big.LITTLE
+aware, `nr5g_set_core()` to pin the choice; docs/api.md). llvm-mca
+`-mcpu=cortex-a78` (LLVM 21 uses its Cortex-A57 model for it; Neoverse N1
+as a cross-check): one BG1 Z=384 R=1/3 iteration about 83k cycles against
+153k on the A55 model, rows 2-13% faster than with the A55 kernels; turbo
+int16 K=6144 110k cycles per iteration. Details and the per-kernel
+numbers in docs/design.md.
+
 ### Cortex-A55 (model)
 
 Until the hardware arrives, llvm-mca's Cortex-A55 model gives per-step costs
