@@ -23,19 +23,30 @@ caller must not let one call cover chunks whose windows overlap (Z < 32)
 or the last chunk of a row with two chunks.
 
 Usage: tools/gen_ldpc_a55.py > src/ldpc_dec_a55.S
+       GEN_TARGET=a78 tools/gen_ldpc_a55.py > src/ldpc_dec_a78.S
+
+GEN_TARGET=a78 emits the out-of-order variant ldpc_a78_<D>_<G> (same
+interface and arithmetic): column stores are ST1 through an address
+register (one ASIMD store-data op on Neoverse-N1-class pipelines against
+two for STR Q at a register offset), adjacent c2v stores are paired (STP Q,
+as in the A55 kernels), and of the list schedules tried the one with the
+fewest llvm-mca -mcpu=cortex-a78 cycles is kept (no annealing: issue order
+matters little to an out-of-order core).
 """
 import os
 import random
 import sys
 
 import a55sched
-from a55sched import Block, Op, finalize, fmt, improve, schedule, sim_cost, vop
+from a55sched import Block, Op, finalize, fmt, improve, pair_stores, schedule, sim_cost, vop
 
 # The kernels to generate: (D, G). 5G NR needs D <= 19 without and D <= 10
 # with a degree-1 edge (DVB rows beyond that use the C kernel).
 KERNELS = [(d, 0) for d in range(2, 20)] + [(d, 1) for d in range(1, 11)]
 MAXD0, MAXD1 = 19, 10
 SEARCH = int(os.environ.get("GEN_SEARCH", 300))   # annealing steps per instruction
+TARGET = os.environ.get("GEN_TARGET", "a55")
+ST1 = TARGET == 'a78'   # a78: column stores as ST1 (off when GPRs run out)
 ROUNDS = 2
 
 
@@ -95,10 +106,17 @@ def build_chunk_ops(b, D, G, do_p2, do_p1, keep_mag, W=99, K=0, live_off=0,
             vop(b, 'eor', 'x%d' % e, 'sel%d' % e, 'sm%d' % e)
             vop(b, 'sub', 'cvn%d' % e, 'x%d' % e, 'sm%d' % e)
             an = vop(b, 'sqadd', 'an%d' % e, ve, 'cvn%d' % e); use(an, ve)
-            if e < D:
-                s1 = b.add(Op('str', 'str\tq{s0n}, [{s1}, {s2}]', [], ['an%d' % e, sptr(e), 'xs'],
+            if e < D and ST1:
+                ad = b.add(Op('add', 'add\t{d0}, {s0}, {s1}', ['ta%d' % e], [sptr(e), 'xs'],
+                              lat=1, alu=1))
+                use(ad, sptr(e), 'xs')
+                s1 = b.add(Op('st1', 'st1\t{{{s0}.16b}}, [{s1}]', [], ['an%d' % e, 'ta%d' % e],
                               lat=1, st=1, ooo=True))
-                use(s1, sptr(e), 'xs')
+            if e < D:
+                if not ST1:
+                    s1 = b.add(Op('str', 'str\tq{s0n}, [{s1}, {s2}]', [], ['an%d' % e, sptr(e), 'xs'],
+                                  lat=1, st=1, ooo=True))
+                    use(s1, sptr(e), 'xs')
                 s2 = b.add(Op('str', 'str\tq{s0n}, [{s1}, #%d]' % (16 * e), [], ['cvn%d' % e, 'cv'],
                               lat=1, st=1, ooo=True))
                 use(s2, 'cv')
@@ -116,7 +134,9 @@ def build_chunk_ops(b, D, G, do_p2, do_p1, keep_mag, W=99, K=0, live_off=0,
         w = b.add(Op('add', 'add\t{d0}, {s0}, #4', ['st'], ['st'], lat=3, alu=1))
         w.redef = 'st'
         for e in range(D):
-            b.add(Op('ubfx', 'ubfx\t{d0}, {s0}, #%d, #1' % e, ['t%d' % e], ['wst'], lat=3, alu=1))
+            u = b.add(Op('ubfx', 'ubfx\t{d0}, {s0}, #%d, #1' % e, ['t%d' % e], ['wst'], lat=3, alu=1))
+            if ST1:     # not before the edge's store: frees GPR temporaries
+                u.after.add(last[e])
             dst = (np if (e < K and (do_p1 or sp != 'p')) else 'p') + str(e)
             m = b.add(Op('madd', 'madd\t{d0}, {s0}, {s1}, {s2}', [dst], ['t%d' % e, 'negz', sptr(e)],
                          lat=4, mac=1))
@@ -188,7 +208,31 @@ def build_chunk_ops(b, D, G, do_p2, do_p1, keep_mag, W=99, K=0, live_off=0,
     return uses_old
 
 
+def mca_cost(lines, loop):
+    """llvm-mca -mcpu=cortex-a78 cycles of a body (per iteration when loop;
+    the loop branch is in the body) or of straight-line code."""
+    import re
+    import subprocess
+    body = pair_stores(lines) if loop else lines
+    txt = 'Lloop:\n' + '\n'.join(x.replace('\t1b', '\tLloop') for x in body) + '\n'
+    it = 100 if loop else 1
+    r = subprocess.run(['llvm-mca', '-mtriple=aarch64', '-mcpu=cortex-a78', '-iterations=%d' % it],
+                       input=txt, capture_output=True, text=True)
+    m = re.search(r'Total Cycles:\s+(\d+)', r.stdout)
+    return int(m.group(1)) / it if m else 1e9
+
+
 def gen_kernel(D, G, tries):
+    global ST1
+    if TARGET == 'a78':
+        try:
+            return gen_kernel_a(D, G, tries)
+        except RuntimeError:
+            ST1 = False
+    return gen_kernel_a(D, G, tries)
+
+
+def gen_kernel_a(D, G, tries):
     best = None
     for keep_mag in (True, False):
         try:
@@ -199,7 +243,7 @@ def gen_kernel(D, G, tries):
             best = r + (keep_mag,)
     if best is None:
         raise RuntimeError('schedule failed D=%d G=%d' % (D, G))
-    return gen_kernel_1(D, G, tries, best[2], SEARCH > 0)
+    return gen_kernel_1(D, G, tries, best[2], SEARCH > 0 and TARGET != 'a78')
 
 
 def gen_kernel_1(D, G, tries, keep_mag, anneal):
@@ -233,7 +277,7 @@ def gen_kernel_1(D, G, tries, keep_mag, anneal):
     fixed['wst'] = free.pop(0)
     for e in range(D):
         fixed['p%d' % e] = free.pop(0)
-    K = max(0, min(D, len(free) - 3))
+    K = 0 if TARGET == 'a78' else max(0, min(D, len(free) - 3))
     for e in range(K):
         fixed['q%d' % e] = free.pop(0)
     xpool = free[:4]
@@ -278,7 +322,10 @@ def gen_kernel_1(D, G, tries, keep_mag, anneal):
             if r is None:
                 continue
             out, m = r
-            cost = steady_cost(out) if steady else m.t
+            if TARGET == 'a78':
+                cost = mca_cost([fmt(o, reg) for o, reg, _ in out], kind == 'body')
+            else:
+                cost = steady_cost(out) if steady else m.t
             if best is None or cost < best[0]:
                 best = (cost, out)
         if best is None:
@@ -299,13 +346,13 @@ def gen_kernel_1(D, G, tries, keep_mag, anneal):
         pro = improve(pro[1], 1, rng, SEARCH * len(pro[1]) // 4)
         epi = improve(epi[1], 1, rng, SEARCH * len(epi[1]) // 4)
     bc = body[0]
-    name = 'ldpc_a55_%d_%d' % (D, G)
+    name = 'ldpc_%s_%d_%d' % (TARGET, D, G)
     L = []
     L.append('\t.p2align\t4')
     L.append('\t.globl\t%s' % name)
     L.append('\t.hidden\t%s' % name)
     L.append('\t.type\t%s, %%function' % name)
-    L.append('%s:\t// %.1f cycles per chunk (model)' % (name, bc))
+    L.append('%s:\t// %.1f cycles per chunk (model%s)' % (name, bc, ', llvm-mca cortex-a78' if TARGET == 'a78' else ''))
     L.append('\tsub\tsp, sp, #%d' % frame)
     L.append('\tstp\td8, d9, [sp]')
     L.append('\tstp\td10, d11, [sp, #16]')
@@ -330,7 +377,7 @@ def gen_kernel_1(D, G, tries, keep_mag, anneal):
     L.append('\tsubs\tx5, x5, #1')
     L.append('\tb.eq\t2f')
     L.append('1:')
-    emit(body[1])
+    L.extend(pair_stores([fmt(o, reg) for o, reg, _ in body[1]]))
     L.append('2:')
     emit(epi[1])
     for e in range(D):
@@ -360,13 +407,13 @@ def main():
     tries = int(sys.argv[1]) if len(sys.argv) > 1 else 200
     if len(sys.argv) > 2:
         KERNELS = [tuple(map(int, k.split(','))) for k in sys.argv[2:]]
-    out = ['// Generated by tools/gen_ldpc_a55.py; do not edit.',
+    out = ['// Generated by tools/gen_ldpc_a55.py%s; do not edit.' % (' (GEN_TARGET=a78)' if TARGET == 'a78' else ''),
            '// LDPC row kernels (16 lanes, rows without repeated columns) for AArch64,',
-           '// scheduled for the Cortex-A55. See the generator for the interface.',
+           '// scheduled for the Cortex-%s. See the generator for the interface.' % TARGET.upper(),
            '#if defined(__aarch64__) && !defined(NR5G_NO_SIMD)',
            '\t.text']
     import multiprocessing
-    with multiprocessing.Pool() as pool:
+    with multiprocessing.Pool(int(os.environ.get('GEN_JOBS', 0)) or None) as pool:
         res = pool.starmap(gen_kernel, [(D, G, tries) for D, G in KERNELS])
     for (D, G), (L, bc) in zip(KERNELS, res):
         print('D=%d G=%d %.1f cycles per chunk' % (D, G, bc), file=sys.stderr)

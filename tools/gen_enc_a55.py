@@ -40,7 +40,7 @@ Usage: tools/gen_enc_a55.py > src/enc_a55.S
 import random
 import sys
 
-from a55sched import Block, Op, finalize, fmt, improve, schedule, sim_cost
+from a55sched import Block, Op, finalize, fmt, improve, pair_stores, schedule, sim_cost
 
 SEARCH = 400
 
@@ -155,7 +155,7 @@ def gen_loop(name, build, fixed, vpool, xpool, pre, comment, seed, nreg='x2'):
     L += pre
     L += [fmt(o, reg) for o, reg, _ in pro[1]]
     L += ['\tsubs\t%s, %s, #1' % (nreg, nreg), '\tb.eq\t2f', '1:']
-    L += [fmt(o, reg) for o, reg, _ in body[1]]
+    L += pair_stores([fmt(o, reg) for o, reg, _ in body[1]])
     L.append('2:')
     L += [fmt(o, reg) for o, reg, _ in epi[1]]
     L += ['\tret', '\t.size\t%s, .-%s' % (name, name)]

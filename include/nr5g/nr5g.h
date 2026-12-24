@@ -21,6 +21,19 @@ extern "C" {
 #pragma GCC visibility push(default)   /* the library builds with -fvisibility=hidden */
 #endif
 
+/* ---- Kernel family (optional; AArch64) ---------------------------------- */
+
+/* The library picks per call between kernels scheduled for in-order cores
+ * (Cortex-A55 class) and for out-of-order cores (Cortex-A78 class) from the
+ * core the calling thread runs on. A thread that knows where it runs (e.g.
+ * pinned to the big cluster) can fix the choice for its own calls, which
+ * also skips the per-call lookup on big.LITTLE systems. Results are
+ * identical whichever kernels run; this affects speed only. Applies to all
+ * nr5g_, lte_ and dvb_ calls made by the calling thread. Returns the
+ * previous setting; ignored off AArch64. */
+enum nr5g_core { NR5G_CORE_AUTO = 0, NR5G_CORE_LITTLE = 1, NR5G_CORE_BIG = 2 };
+int nr5g_set_core(enum nr5g_core c);
+
 /* ---- CRC (TS 38.212 5.1) ------------------------------------------------ */
 
 enum nr5g_crc_type {

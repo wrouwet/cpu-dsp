@@ -14,6 +14,9 @@ struct KN(row_ctx) {
     uint32_t dup;                    /* bit per edge: delta update (weight-2 circulant) */
     int Z, nchunks;
     vec off, cmax, last_mask;
+#ifdef LAYER_ASM_SELECT
+    asm_tab_t *asm_tab;              /* row kernels for this core type */
+#endif
 };
 
 /* One chunk of VW checks; p[] advanced to the next chunk.
@@ -251,6 +254,9 @@ static int KN(decode)(struct nr5g_ldpc_dec *d, const struct ldpc_graph *g,
     for (int i = 0; i < VW; i++)
         lm[i] = (nchunks - 1) * VW + i < Z ? -1 : 0;
     x.last_mask = v_ld(lm);
+#ifdef LAYER_ASM_SELECT
+    LAYER_ASM_SELECT(x);
+#endif
 
     int it;
     for (it = 1; it <= cfg->max_iter; it++) {

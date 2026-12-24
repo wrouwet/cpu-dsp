@@ -63,10 +63,9 @@ ldpc_a55_2_0:	// 32.0 cycles per chunk (model)
 	ldr	q22, [x11, x4]
 	ldr	q21, [x10, x4]
 	sqadd	v31.16b, v7.16b, v29.16b
-	str	q29, [x2, #16]
 	sqadd	v30.16b, v5.16b, v28.16b
 	sqsub	v7.16b, v22.16b, v17.16b
-	str	q28, [x2, #0]
+	stp	q28, q29, [x2]
 	sqsub	v5.16b, v21.16b, v15.16b
 	add	x2, x2, #32
 	str	q30, [x8, x3]
@@ -215,11 +214,10 @@ ldpc_a55_3_0:	// 43.0 cycles per chunk (model)
 	sqsub	v7.16b, v23.16b, v24.16b
 	str	q25, [x10, x3]
 	sqabs	v6.16b, v5.16b
-	str	q21, [x2, #16]
 	mov	x8, x11
 	str	q13, [x9, x3]
 	sqabs	v8.16b, v7.16b
-	str	q14, [x2, #0]
+	stp	q14, q21, [x2]
 	mov	x10, x13
 	mov	x9, x12
 	sqabs	v10.16b, v9.16b
@@ -383,13 +381,12 @@ ldpc_a55_4_0:	// 53.0 cycles per chunk (model)
 	sqadd	v15.16b, v5.16b, v27.16b
 	ldr	q17, [x2, #112]
 	sub	v28.16b, v19.16b, v14.16b
-	str	q27, [x2, #0]
 	eor	v13.16b, v16.16b, v29.16b
 	madd	x14, x19, x6, x10
 	madd	x15, x20, x6, x11
 	ldr	q24, [x12, x4]
 	sqadd	v21.16b, v9.16b, v28.16b
-	str	q18, [x2, #16]
+	stp	q27, q18, [x2]
 	sub	v27.16b, v13.16b, v29.16b
 	ldr	q25, [x13, x4]
 	sqadd	v22.16b, v7.16b, v18.16b
@@ -406,11 +403,10 @@ ldpc_a55_4_0:	// 53.0 cycles per chunk (model)
 	mov	x10, x14
 	sqabs	v8.16b, v7.16b
 	sqabs	v10.16b, v9.16b
-	str	q28, [x2, #32]
 	sqabs	v12.16b, v11.16b
 	str	q22, [x9, x3]
 	smax	v19.16b, v6.16b, v8.16b
-	str	q27, [x2, #48]
+	stp	q28, q27, [x2, #32]
 	eor	v29.16b, v5.16b, v7.16b
 	str	q15, [x8, x3]
 	smin	v14.16b, v6.16b, v8.16b
@@ -644,11 +640,10 @@ ldpc_a55_5_0:	// 65.0 cycles per chunk (model)
 	eor	v21.16b, v5.16b, v7.16b
 	smin	v29.16b, v6.16b, v8.16b
 	eor	v31.16b, v21.16b, v9.16b
-	str	q23, [x2, #48]
 	smin	v22.16b, v29.16b, v10.16b
 	str	q17, [x12, x3]
 	eor	v20.16b, v31.16b, v11.16b
-	str	q26, [x2, #64]
+	stp	q23, q26, [x2, #48]
 	smax	v15.16b, v22.16b, v12.16b
 	mov	x10, x15
 	smax	v28.16b, v29.16b, v10.16b
@@ -887,7 +882,6 @@ ldpc_a55_6_0:	// 76.0 cycles per chunk (model)
 	sqadd	v25.16b, v11.16b, v18.16b
 	str	q31, [x9, x3]
 	sqabs	v8.16b, v7.16b
-	str	q18, [x2, #48]
 	sqadd	v20.16b, v13.16b, v29.16b
 	str	q26, [x10, x3]
 	sqsub	v9.16b, v24.16b, v30.16b
@@ -908,7 +902,7 @@ ldpc_a55_6_0:	// 76.0 cycles per chunk (model)
 	sqabs	v10.16b, v9.16b
 	ldr	q28, [x20, x4]
 	sqabs	v12.16b, v11.16b
-	str	q29, [x2, #64]
+	stp	q18, q29, [x2, #48]
 	sqadd	v17.16b, v15.16b, v25.16b
 	sqabs	v14.16b, v13.16b
 	sqsub	v15.16b, v28.16b, v30.16b
@@ -1146,10 +1140,9 @@ ldpc_a55_7_0:	// 90.0 cycles per chunk (model)
 	sub	v20.16b, v25.16b, v20.16b
 	eor	v24.16b, v24.16b, v27.16b
 	sub	v24.16b, v24.16b, v27.16b
-	str	q20, [x2, #16]
 	eor	v25.16b, v26.16b, v21.16b
 	cmeq	v27.16b, v14.16b, v2.16b
-	str	q24, [x2, #0]
+	stp	q24, q20, [x2]
 	sub	v21.16b, v25.16b, v21.16b
 	ubfx	x24, x7, #5, #1
 	sqadd	v24.16b, v5.16b, v24.16b
@@ -1207,13 +1200,12 @@ ldpc_a55_7_0:	// 90.0 cycles per chunk (model)
 	eor	v23.16b, v25.16b, v27.16b
 	sub	v24.16b, v23.16b, v27.16b
 	smax	v28.16b, v31.16b, v10.16b
-	str	q30, [x2, #64]
 	eor	v25.16b, v21.16b, v26.16b
 	str	q29, [x11, x3]
 	sub	v23.16b, v25.16b, v26.16b
 	ldr	q29, [x2, #192]
 	sqabs	v12.16b, v11.16b
-	str	q24, [x2, #80]
+	stp	q30, q24, [x2, #64]
 	sqadd	v27.16b, v15.16b, v24.16b
 	str	q23, [x2, #96]
 	smin	v24.16b, v31.16b, v10.16b
@@ -1886,7 +1878,6 @@ ldpc_a55_9_0:	// 121.0 cycles per chunk (model)
 	cmeq	v24.16b, v24.16b, v2.16b
 	sshr	v19.16b, v8.16b, #7
 	eor	v17.16b, v21.16b, v20.16b
-	str	q27, [x2, #16]
 	cmeq	v21.16b, v25.16b, v2.16b
 	ubfx	x28, x7, #4, #1
 	sub	v25.16b, v17.16b, v20.16b
@@ -1895,7 +1886,7 @@ ldpc_a55_9_0:	// 121.0 cycles per chunk (model)
 	sqabs	v31.16b, v12.16b
 	str	q23, [x9, x3]
 	sqadd	v18.16b, v7.16b, v25.16b
-	str	q25, [x2, #32]
+	stp	q27, q25, [x2, #16]
 	sub	v25.16b, v17.16b, v19.16b
 	cmeq	v23.16b, v30.16b, v2.16b
 	ldr	q17, [x2, #176]
@@ -1948,12 +1939,11 @@ ldpc_a55_9_0:	// 121.0 cycles per chunk (model)
 	sqabs	v16.16b, v6.16b
 	str	q31, [x12, x3]
 	sqabs	v31.16b, v8.16b
-	str	q21, [x2, #80]
 	sqadd	v18.16b, v11.16b, v23.16b
 	sqadd	v27.16b, v10.16b, v21.16b
 	ldr	q28, [x24, x4]
 	sqsub	v10.16b, v17.16b, v15.16b
-	str	q23, [x2, #96]
+	stp	q21, q23, [x2, #80]
 	smin	v17.16b, v30.16b, v16.16b
 	eor	v15.16b, v19.16b, v25.16b
 	ldr	q22, [x2, #240]
@@ -2808,7 +2798,6 @@ ldpc_a55_11_0:	// 149.0 cycles per chunk (model)
 	sub	v22.16b, v29.16b, v19.16b
 	eor	v19.16b, v23.16b, v20.16b
 	sshr	v29.16b, v9.16b, #7
-	str	q22, [x2, #32]
 	sshr	v23.16b, v5.16b, #7
 	str	q28, [x9, x3]
 	sub	v28.16b, v19.16b, v20.16b
@@ -2816,7 +2805,7 @@ ldpc_a55_11_0:	// 149.0 cycles per chunk (model)
 	eor	v20.16b, v24.16b, v29.16b
 	mov	x9, x21
 	sqabs	v24.16b, v13.16b
-	str	q28, [x2, #48]
+	stp	q22, q28, [x2, #32]
 	sqadd	v22.16b, v7.16b, v22.16b
 	sub	v20.16b, v20.16b, v29.16b
 	eor	v29.16b, v26.16b, v23.16b
@@ -2902,9 +2891,8 @@ ldpc_a55_11_0:	// 149.0 cycles per chunk (model)
 	sub	v21.16b, v22.16b, v26.16b
 	ldr	q19, [x16, x4]
 	sqabs	v20.16b, v8.16b
-	str	q29, [x2, #144]
 	sqadd	v26.16b, v15.16b, v21.16b
-	str	q21, [x2, #160]
+	stp	q29, q21, [x2, #144]
 	smax	v22.16b, v23.16b, v24.16b
 	ldr	q29, [x2, #304]
 	smax	v21.16b, v30.16b, v16.16b
@@ -3320,11 +3308,10 @@ ldpc_a55_12_0:	// 161.0 cycles per chunk (model)
 	sqabs	v29.16b, v12.16b
 	str	q25, [x9, x3]
 	sqabs	v20.16b, v10.16b
-	str	q28, [x2, #16]
 	sqadd	v21.16b, v7.16b, v19.16b
 	ubfx	x30, x7, #5, #1
 	cmeq	v25.16b, v27.16b, v2.16b
-	str	q19, [x2, #32]
+	stp	q28, q19, [x2, #16]
 	cmeq	v28.16b, v26.16b, v2.16b
 	ldr	q19, [x2, #208]
 	cmeq	v26.16b, v20.16b, v2.16b
@@ -3358,13 +3345,12 @@ ldpc_a55_12_0:	// 161.0 cycles per chunk (model)
 	sqabs	v28.16b, v13.16b
 	str	q17, [x2, #64]
 	sqabs	v21.16b, v15.16b
-	str	q20, [x2, #96]
 	sqabs	v24.16b, v14.16b
 	ldr	q30, [x23, x4]
 	sqadd	v29.16b, v12.16b, v27.16b
 	sqabs	v19.16b, v16.16b
 	sqadd	v22.16b, v11.16b, v20.16b
-	str	q27, [x2, #112]
+	stp	q20, q27, [x2, #96]
 	cmeq	v20.16b, v28.16b, v2.16b
 	add	x1, x1, #4
 	sqsub	v7.16b, v30.16b, v31.16b
@@ -3880,12 +3866,11 @@ ldpc_a55_13_0:	// 175.0 cycles per chunk (model)
 	ldr	q19, [x22, x4]
 	sqabs	v18.16b, v12.16b
 	bsl	v31.16b, v30.16b, v24.16b
-	str	q22, [x2, #64]
 	sqabs	v26.16b, v11.16b
 	sqabs	v21.16b, v13.16b
 	madd	x25, x27, x6, x11
 	sqadd	v23.16b, v8.16b, v29.16b
-	str	q29, [x2, #48]
+	stp	q29, q22, [x2, #48]
 	sshr	v27.16b, v11.16b, #7
 	str	q25, [x10, x3]
 	cmeq	v29.16b, v18.16b, v2.16b
@@ -3918,9 +3903,8 @@ ldpc_a55_13_0:	// 175.0 cycles per chunk (model)
 	eor	v28.16b, v23.16b, v27.16b
 	subs	x5, x5, #1
 	sub	v28.16b, v28.16b, v27.16b
-	str	q29, [x2, #112]
 	sqabs	v23.16b, v16.16b
-	str	q21, [x2, #96]
+	stp	q21, q29, [x2, #96]
 	sqabs	v18.16b, v14.16b
 	ldr	q20, [x23, x4]
 	sqadd	v21.16b, v11.16b, v21.16b
@@ -3975,7 +3959,6 @@ ldpc_a55_13_0:	// 175.0 cycles per chunk (model)
 	sqabs	v20.16b, v6.16b
 	madd	x16, x30, x6, x16
 	sqsub	v11.16b, v26.16b, v23.16b
-	str	q30, [x2, #160]
 	sqadd	v22.16b, v15.16b, v30.16b
 	ldr	q31, [x15, x4]
 	sqsub	v10.16b, v28.16b, v29.16b
@@ -3994,7 +3977,7 @@ ldpc_a55_13_0:	// 175.0 cycles per chunk (model)
 	ubfx	x30, x7, #11, #1
 	sqadd	v27.16b, v16.16b, v31.16b
 	sub	v18.16b, v23.16b, v25.16b
-	str	q31, [x2, #176]
+	stp	q30, q31, [x2, #160]
 	smax	v25.16b, v21.16b, v20.16b
 	ldr	q23, [x2, #352]
 	sqsub	v13.16b, v19.16b, v28.16b
@@ -5839,9 +5822,8 @@ ldpc_a55_16_0:	// 216.0 cycles per chunk (model)
 	ubfx	x30, x7, #5, #1
 	sub	v30.16b, v28.16b, v22.16b
 	sqabs	v27.16b, v17.16b
-	str	q26, [x2, #144]
 	sqabs	v28.16b, v18.16b
-	str	q30, [x2, #160]
+	stp	q26, q30, [x2, #144]
 	bsl	v31.16b, v29.16b, v24.16b
 	sqadd	v26.16b, v14.16b, v26.16b
 	madd	x13, x30, x6, x13
@@ -5909,9 +5891,8 @@ ldpc_a55_16_0:	// 216.0 cycles per chunk (model)
 	str	q23, [x22, x3]
 	ldr	q23, [x14, x4]
 	sqsub	v10.16b, v21.16b, v22.16b
-	str	q26, [x2, #208]
 	smin	v31.16b, v30.16b, v27.16b
-	str	q25, [x2, #224]
+	stp	q26, q25, [x2, #208]
 	eor	v21.16b, v28.16b, v24.16b
 	ldr	q22, [x15, x4]
 	sqsub	v11.16b, v23.16b, v29.16b
@@ -7208,12 +7189,11 @@ ldpc_a55_18_0:	// 249.0 cycles per chunk (model)
 	sub	v27.16b, v29.16b, v30.16b
 	sshr	v31.16b, v7.16b, #7
 	eor	v29.16b, v23.16b, v25.16b
-	str	q27, [x2, #0]
 	sub	v30.16b, v29.16b, v25.16b
 	sshr	v23.16b, v8.16b, #7
 	eor	v25.16b, v24.16b, v31.16b
 	sqabs	v29.16b, v8.16b
-	str	q30, [x2, #16]
+	stp	q27, q30, [x2]
 	sqabs	v24.16b, v9.16b
 	sqadd	v27.16b, v5.16b, v27.16b
 	sub	v31.16b, v25.16b, v31.16b
@@ -7240,13 +7220,12 @@ ldpc_a55_18_0:	// 249.0 cycles per chunk (model)
 	str	q29, [x10, x3]
 	eor	v23.16b, v30.16b, v27.16b
 	madd	x10, x30, x6, x10
-	str	q31, [x2, #48]
 	ubfx	x30, x7, #5, #1
 	sub	v29.16b, v23.16b, v27.16b
 	sshr	v30.16b, v11.16b, #7
 	eor	v23.16b, v24.16b, v25.16b
 	sqabs	v27.16b, v11.16b
-	str	q29, [x2, #64]
+	stp	q31, q29, [x2, #48]
 	sqabs	v24.16b, v12.16b
 	sqadd	v31.16b, v8.16b, v31.16b
 	sub	v25.16b, v23.16b, v25.16b
@@ -7273,13 +7252,12 @@ ldpc_a55_18_0:	// 249.0 cycles per chunk (model)
 	str	q27, [x13, x3]
 	eor	v30.16b, v29.16b, v31.16b
 	madd	x13, x30, x6, x13
-	str	q25, [x2, #96]
 	ubfx	x30, x7, #8, #1
 	sub	v27.16b, v30.16b, v31.16b
 	sshr	v29.16b, v14.16b, #7
 	eor	v31.16b, v24.16b, v23.16b
 	sqabs	v30.16b, v14.16b
-	str	q27, [x2, #112]
+	stp	q25, q27, [x2, #96]
 	sqabs	v24.16b, v15.16b
 	sqadd	v25.16b, v11.16b, v25.16b
 	sub	v31.16b, v31.16b, v23.16b
@@ -7306,13 +7284,12 @@ ldpc_a55_18_0:	// 249.0 cycles per chunk (model)
 	str	q30, [x16, x3]
 	eor	v31.16b, v27.16b, v25.16b
 	madd	x16, x30, x6, x16
-	str	q29, [x2, #144]
 	ubfx	x30, x7, #11, #1
 	sub	v30.16b, v31.16b, v25.16b
 	sshr	v27.16b, v17.16b, #7
 	eor	v25.16b, v24.16b, v23.16b
 	sqabs	v31.16b, v17.16b
-	str	q30, [x2, #160]
+	stp	q29, q30, [x2, #144]
 	sqabs	v24.16b, v18.16b
 	sqadd	v29.16b, v14.16b, v29.16b
 	sub	v25.16b, v25.16b, v23.16b
@@ -7339,13 +7316,12 @@ ldpc_a55_18_0:	// 249.0 cycles per chunk (model)
 	str	q31, [x20, x3]
 	eor	v27.16b, v30.16b, v29.16b
 	madd	x20, x30, x6, x20
-	str	q25, [x2, #192]
 	ubfx	x30, x7, #14, #1
 	sub	v31.16b, v27.16b, v29.16b
 	sshr	v30.16b, v20.16b, #7
 	eor	v29.16b, v24.16b, v23.16b
 	sqabs	v27.16b, v20.16b
-	str	q31, [x2, #208]
+	stp	q25, q31, [x2, #192]
 	sqabs	v24.16b, v21.16b
 	sqadd	v25.16b, v17.16b, v25.16b
 	sub	v23.16b, v29.16b, v23.16b
@@ -7375,13 +7351,12 @@ ldpc_a55_18_0:	// 249.0 cycles per chunk (model)
 	sqadd	v30.16b, v20.16b, v23.16b
 	ubfx	x30, x7, #17, #1
 	sub	v28.16b, v29.16b, v25.16b
-	str	q23, [x2, #240]
 	eor	v27.16b, v24.16b, v26.16b
 	sqadd	v31.16b, v21.16b, v28.16b
 	str	q30, [x24, x3]
 	sub	v25.16b, v27.16b, v26.16b
 	madd	x24, x27, x6, x24
-	str	q28, [x2, #256]
+	stp	q23, q28, [x2, #240]
 	ldr	q29, [x8, x4]
 	sqadd	v23.16b, v22.16b, v25.16b
 	str	q31, [x25, x3]
@@ -8032,12 +8007,11 @@ ldpc_a55_19_0:	// 265.0 cycles per chunk (model)
 	sshr	v26.16b, v10.16b, #7
 	sshr	v27.16b, v11.16b, #7
 	eor	v24.16b, v30.16b, v26.16b
-	str	q28, [x2, #64]
 	sub	v26.16b, v24.16b, v26.16b
 	eor	v25.16b, v25.16b, v27.16b
 	ubfx	x30, x7, #3, #1
 	sub	v25.16b, v25.16b, v27.16b
-	str	q26, [x2, #80]
+	stp	q28, q26, [x2, #64]
 	sqadd	v26.16b, v10.16b, v26.16b
 	sqadd	v28.16b, v9.16b, v28.16b
 	str	q25, [x2, #96]
@@ -8129,11 +8103,10 @@ ldpc_a55_19_0:	// 265.0 cycles per chunk (model)
 	sub	v24.16b, v28.16b, v24.16b
 	eor	v28.16b, v25.16b, v27.16b
 	sub	v25.16b, v28.16b, v27.16b
-	str	q24, [x2, #208]
 	eor	v28.16b, v30.16b, v26.16b
 	ubfx	x30, x7, #9, #1
 	sqabs	v30.16b, v21.16b
-	str	q25, [x2, #224]
+	stp	q24, q25, [x2, #208]
 	sqadd	v25.16b, v19.16b, v25.16b
 	sqadd	v24.16b, v18.16b, v24.16b
 	sub	v26.16b, v28.16b, v26.16b
@@ -8805,11 +8778,10 @@ ldpc_a55_2_1:	// 42.0 cycles per chunk (model)
 	sqabs	v6.16b, v5.16b
 	sqabs	v8.16b, v7.16b
 	str	q27, [x11, x7]
-	str	q11, [x2, #0]
 	mov	x11, x13
 	eor	v18.16b, v5.16b, v7.16b
 	smin	v28.16b, v6.16b, v8.16b
-	str	q12, [x2, #16]
+	stp	q11, q12, [x2]
 	eor	v4.16b, v18.16b, v9.16b
 	add	x2, x2, #32
 	smax	v25.16b, v6.16b, v8.16b
@@ -8969,7 +8941,6 @@ ldpc_a55_3_1:	// 52.0 cycles per chunk (model)
 	mov	x10, x13
 	sqsub	v5.16b, v24.16b, v20.16b
 	sqadd	v21.16b, v11.16b, v28.16b
-	str	q17, [x2, #32]
 	sqadd	v29.16b, v9.16b, v17.16b
 	ldr	q11, [x3, x8]
 	sqsub	v9.16b, v30.16b, v31.16b
@@ -8977,7 +8948,7 @@ ldpc_a55_3_1:	// 52.0 cycles per chunk (model)
 	sqabs	v8.16b, v7.16b
 	str	q15, [x2, #0]
 	sqabs	v10.16b, v9.16b
-	str	q13, [x2, #16]
+	stp	q13, q17, [x2, #16]
 	sqabs	v12.16b, v11.16b
 	subs	x5, x5, #1
 	str	q19, [x11, x7]
@@ -9161,14 +9132,13 @@ ldpc_a55_4_1:	// 63.0 cycles per chunk (model)
 	ldr	q27, [x15, x8]
 	sqadd	v21.16b, v5.16b, v20.16b
 	madd	x16, x21, x6, x12
-	str	q24, [x2, #16]
 	ldr	q26, [x14, x8]
 	sqadd	v18.16b, v7.16b, v24.16b
 	ldr	q30, [x17, x8]
 	sqsub	v7.16b, v27.16b, v28.16b
 	str	q21, [x10, x7]
 	sshr	v25.16b, v9.16b, #7
-	str	q20, [x2, #0]
+	stp	q20, q24, [x2]
 	sshr	v29.16b, v13.16b, #7
 	sshr	v17.16b, v11.16b, #7
 	eor	v20.16b, v23.16b, v25.16b
@@ -10456,7 +10426,6 @@ ldpc_a55_8_1:	// 120.0 cycles per chunk (model)
 	eor	v26.16b, v23.16b, v18.16b
 	sshr	v25.16b, v12.16b, #7
 	sqsub	v10.16b, v20.16b, v16.16b
-	str	q28, [x2, #80]
 	sub	v23.16b, v26.16b, v18.16b
 	eor	v20.16b, v24.16b, v25.16b
 	sqabs	v17.16b, v6.16b
@@ -10464,7 +10433,7 @@ ldpc_a55_8_1:	// 120.0 cycles per chunk (model)
 	sqsub	v8.16b, v19.16b, v29.16b
 	mov	x13, x22
 	sub	v16.16b, v20.16b, v25.16b
-	str	q23, [x2, #96]
+	stp	q28, q23, [x2, #80]
 	eor	v27.16b, v21.16b, v14.16b
 	sqabs	v29.16b, v7.16b
 	ldr	q19, [x26, x8]
@@ -11290,13 +11259,12 @@ ldpc_a55_10_1:	// 148.0 cycles per chunk (model)
 	sub	v26.16b, v21.16b, v19.16b
 	eor	v19.16b, v23.16b, v20.16b
 	sshr	v21.16b, v8.16b, #7
-	str	q26, [x2, #16]
 	sub	v23.16b, v19.16b, v20.16b
 	sshr	v20.16b, v11.16b, #7
 	eor	v19.16b, v24.16b, v21.16b
 	str	q28, [x10, x7]
 	sqabs	v24.16b, v12.16b
-	str	q23, [x2, #32]
+	stp	q26, q23, [x2, #16]
 	sqabs	v28.16b, v13.16b
 	sqadd	v26.16b, v6.16b, v26.16b
 	mov	x10, x21

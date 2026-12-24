@@ -56,6 +56,39 @@ static const int zlist[] = {2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 
     160, 176, 192, 208, 224, 240, 256, 288, 320, 352, 384};
 #define NZ (int)(sizeof zlist / sizeof zlist[0])
 
+/* Rate matching / recovery straight from TS 38.212 5.4.2 (bit selection,
+ * then the row-column interleaver), recovery accumulating in e' order with
+ * saturation to +-127: the reference for every SIMD path. */
+static void ref_rm(const struct nr5g_ldpc_seg *s, const struct nr5g_ldpc_rm *rm, const uint8_t *d,
+                   uint8_t *e, const int8_t *el, int8_t *w)
+{
+    static uint8_t ep[300000];
+    static uint32_t pos[300000];
+    uint32_t flo = s->K_prime - 2 * s->Z, fhi = s->K - 2 * s->Z, k = 0, j = 0, R = rm->E / rm->Qm;
+    while (k < rm->E) {
+        uint32_t p = (rm->k0 + j++) % rm->Ncb;
+        if (p >= flo && p < fhi)
+            continue;
+        pos[k++] = p;
+    }
+    if (e) {
+        for (k = 0; k < rm->E; k++)
+            ep[k] = d[pos[k]];
+        for (uint32_t i = 0; i < rm->Qm; i++)
+            for (uint32_t jj = 0; jj < R; jj++)
+                e[jj * rm->Qm + i] = ep[i * R + jj];
+    } else {
+        for (uint32_t i = 0; i < rm->Qm; i++)
+            for (uint32_t jj = 0; jj < R; jj++) {
+                int8_t *q = &w[pos[i * R + jj]];
+                int v = *q + el[jj * rm->Qm + i];
+                *q = (int8_t)(v > 127 ? 127 : v < -127 ? -127 : v);
+            }
+        for (uint32_t i = flo; i < fhi; i++)
+            w[i] = 127;
+    }
+}
+
 int main(void)
 {
     static uint8_t c[8448], d[68 * 384], out[8448];
@@ -162,8 +195,39 @@ int main(void)
             }
     }
 
-    printf("encoder parity %d, packed %d, noiseless %d, simd==scalar %d (widest W=%d), rate-match %d: %s\n",
-           nenc, npk, ndec, nexact, ldpc_simd_width(384), nrm, fails ? "FAILED" : "all passed");
+
+    /* Rate matching and recovery against the reference: every Qm, RV,
+     * limited buffers, repetition (E > N), saturating HARQ combining. */
+    int nrmx = 0;
+    for (int t = 0; t < 120; t++) {
+        static const uint32_t Bs[] = {200, 1000, 3000, 8000, 24, 500};
+        struct nr5g_ldpc_seg s;
+        int bg = 1 + (t & 1);
+        nr5g_ldpc_segment(Bs[t / 2 % 6] > (bg == 1 ? 8424u : 3816u) ? 3000 : Bs[t / 2 % 6], bg, &s);
+        static const int qms[] = {1, 2, 4, 6, 8};
+        int qm = qms[t % 5], rv = t / 5 % 4;
+        uint32_t nref = t % 3 == 0 ? s.N * 2 / 3 : 0;
+        uint32_t E = (uint32_t)(s.N * (t % 4 == 3 ? 2.6 : 0.3 + 0.1 * (t % 7))) / qm * qm;
+        struct nr5g_ldpc_rm rm;
+        nr5g_ldpc_rm_params(&s, rv, E, qm, nref, &rm);
+        static uint8_t d2[68 * 384], e1[300000], e2[300000];
+        static int8_t el[300000], w1[68 * 384], w2[68 * 384];
+        for (uint32_t i = 0; i < s.N; i++) {
+            d2[i] = rnd() & 1;
+            w1[i] = w2[i] = (int8_t)(rnd() % 255 - 127);
+        }
+        for (uint32_t i = 0; i < E; i++)
+            el[i] = (int8_t)(rnd() % 3 ? (int)(rnd() % 255) - 127 : (rnd() & 1 ? 127 : -127));
+        ref_rm(&s, &rm, d2, e1, NULL, NULL);
+        nr5g_ldpc_rate_match(&s, &rm, d2, e2);
+        CHECK(!memcmp(e1, e2, E), "rate match ref bg%d Z=%d qm%d rv%d E%u", bg, s.Z, qm, rv, E);
+        ref_rm(&s, &rm, NULL, NULL, el, w1);
+        nr5g_ldpc_rate_recover(&s, &rm, el, w2);
+        CHECK(!memcmp(w1, w2, s.N), "rate recover ref bg%d Z=%d qm%d rv%d E%u", bg, s.Z, qm, rv, E);
+        nrmx++;
+    }
+    printf("encoder parity %d, packed %d, noiseless %d, simd==scalar %d (widest W=%d), rate-match %d, vs ref %d: %s\n",
+           nenc, npk, ndec, nexact, ldpc_simd_width(384), nrm, nrmx, fails ? "FAILED" : "all passed");
     nr5g_ldpc_dec_free(dec);
     return fails != 0;
 }

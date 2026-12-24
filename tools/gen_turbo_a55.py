@@ -25,7 +25,7 @@ import os
 import random
 import sys
 
-from a55sched import VEC, Block, Op, finalize, fmt, improve, schedule, sim_cost
+from a55sched import VEC, Block, Op, finalize, fmt, improve, pair_stores, schedule, sim_cost
 
 SEARCH = int(os.environ.get("GEN_SEARCH", 300))   # annealing steps per instruction
 
@@ -305,11 +305,11 @@ def gen(bits, kind):
               '\tadd\tx5, x5, x10, lsl #7']
     if U == 1:
         L += ['\tmov\tx9, x3', '1:']
-        L += [fmtx(o, reg, '1b') for o, reg, _ in out]
+        L += pair_stores([fmtx(o, reg, '1b') for o, reg, _ in out])
         L += ['\tb\t4f', '2:']
     else:
         L += ['\tlsr\tx9, x3, #%d' % {2: 1, 4: 2, 8: 3}[U], '\tcbz\tx9, 2f', '1:']
-        L += [fmtx(o, reg, '1b') for o, reg, _ in out]
+        L += pair_stores([fmtx(o, reg, '1b') for o, reg, _ in out])
         L += ['2:', '\tands\tx9, x3, #%d' % (U - 1), '\tb.eq\t4f']
     if kind == 'bw':
         # one-step blocks: the pointers move from row M - U - ... to the row
@@ -318,7 +318,7 @@ def gen(bits, kind):
               '\tadd\tx2, x2, #%d' % (16 * (U - 1)), '\tadd\tx6, x6, #%d' % (16 * (U - 1)),
               '\tadd\tx5, x5, #%d' % (128 * (U - 1))]
     L += ['3:']
-    L += [fmtx(o, reg, '3b') for o, reg, _ in tout]
+    L += pair_stores([fmtx(o, reg, '3b') for o, reg, _ in tout])
     L += ['4:', '\tstp\tq0, q1, [x4]', '\tstp\tq2, q3, [x4, #32]', '\tstp\tq4, q5, [x4, #64]',
           '\tstp\tq6, q7, [x4, #96]']
     L += ['\tldp\td10, d11, [sp, #16]', '\tldp\td12, d13, [sp, #32]', '\tldp\td14, d15, [sp, #48]',

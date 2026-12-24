@@ -41,6 +41,7 @@
 #if defined(__aarch64__) && defined(NR5G_SVE)
 #include <sys/auxv.h>
 #endif
+#include "core.h"
 #include "ldpc_dec_int.h"
 #include "vec16.h"
 
@@ -193,19 +194,34 @@ A0(16) A0(17) A0(18) A0(19)
 A1(1) A1(2) A1(3) A1(4) A1(5) A1(6) A1(7) A1(8) A1(9) A1(10)
 #undef A0
 #undef A1
-#define A0(D) [D] = ldpc_a55_##D##_0
-#define A1(D) [D] = ldpc_a55_##D##_1
-static a55_layer *const a55_tab[2][20] = {
-    {A0(2), A0(3), A0(4), A0(5), A0(6), A0(7), A0(8), A0(9), A0(10), A0(11), A0(12), A0(13),
-     A0(14), A0(15), A0(16), A0(17), A0(18), A0(19)},
-    {A1(1), A1(2), A1(3), A1(4), A1(5), A1(6), A1(7), A1(8), A1(9), A1(10)},
-};
+/* The same kernels scheduled for out-of-order cores (ldpc_dec_a78.S,
+ * GEN_TARGET=a78), chosen per decode by fec_core_big(). */
+#define A0(D) extern a55_layer ldpc_a78_##D##_0;
+#define A1(D) extern a55_layer ldpc_a78_##D##_1;
+A0(2) A0(3) A0(4) A0(5) A0(6) A0(7) A0(8) A0(9) A0(10) A0(11) A0(12) A0(13) A0(14) A0(15)
+A0(16) A0(17) A0(18) A0(19)
+A1(1) A1(2) A1(3) A1(4) A1(5) A1(6) A1(7) A1(8) A1(9) A1(10)
+#undef A0
+#undef A1
+#define A0(C, D) [D] = ldpc_##C##_##D##_0
+#define A1(C, D) [D] = ldpc_##C##_##D##_1
+#define ATAB(C) \
+    {{A0(C, 2), A0(C, 3), A0(C, 4), A0(C, 5), A0(C, 6), A0(C, 7), A0(C, 8), A0(C, 9), A0(C, 10), \
+      A0(C, 11), A0(C, 12), A0(C, 13), A0(C, 14), A0(C, 15), A0(C, 16), A0(C, 17), A0(C, 18), \
+      A0(C, 19)}, \
+     {[1] = ldpc_a55_1_1 /* better on both */, A1(C, 2), A1(C, 3), A1(C, 4), A1(C, 5), A1(C, 6), A1(C, 7), A1(C, 8), A1(C, 9), \
+      A1(C, 10)}}
+typedef a55_layer *const asm_tab_t[2][20];
+static asm_tab_t asm_tabs[2] = {ATAB(a55), ATAB(a78)};
+#undef ATAB
 #undef A0
 #undef A1
 #define LAYER_ASM_OK(D, G) ((G) ? (D) <= 10 : (D) >= 2 && (D) <= 19)
-#define LAYER_ASM(D, G) a55_tab[G][(D) < 20 ? (D) : 0]
+#define LAYER_ASM(D, G) (*x->asm_tab)[G][(D) < 20 ? (D) : 0]
+#define LAYER_ASM_SELECT(x) ((x).asm_tab = &asm_tabs[fec_core_big()])
 #endif
 #include "ldpc_kernel.inc"
+#undef LAYER_ASM_SELECT
 int ldpc_decode_v16(struct nr5g_ldpc_dec *d, const struct ldpc_graph *g,
                     const struct nr5g_ldpc_dec_cfg *cfg, uint32_t n_rx,
                     const int8_t *w, uint8_t *c)
