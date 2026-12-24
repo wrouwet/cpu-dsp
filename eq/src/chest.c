@@ -12,13 +12,28 @@ void dsp_eq_ls(int n, const float *y, const float *ref, float scale, float *out)
 {
     int i = 0;
     const vf s = vf_dup(scale);
+    for (; i + 8 <= n; i += 8) {   /* two independent vectors per step */
+        vf yr[2], yi[2], rr[2], ri[2], o_r[2], o_i[2];
+        for (int u = 0; u < 2; u++) {
+            vf_ld2(y + 2 * (i + 4 * u), &yr[u], &yi[u]);
+            vf_ld2(ref + 2 * (i + 4 * u), &rr[u], &ri[u]);
+        }
+        for (int u = 0; u < 2; u++) {
+            rr[u] = vf_mul(rr[u], s);
+            ri[u] = vf_mul(ri[u], s);
+            /* y * conj(r) */
+            o_r[u] = vf_fma(vf_mul(yr[u], rr[u]), yi[u], ri[u]);
+            o_i[u] = vf_fms(vf_mul(yi[u], rr[u]), yr[u], ri[u]);
+        }
+        for (int u = 0; u < 2; u++)
+            vf_st2(out + 2 * (i + 4 * u), o_r[u], o_i[u]);
+    }
     for (; i + 4 <= n; i += 4) {
         vf yr, yi, rr, ri;
         vf_ld2(y + 2 * i, &yr, &yi);
         vf_ld2(ref + 2 * i, &rr, &ri);
         rr = vf_mul(rr, s);
         ri = vf_mul(ri, s);
-        /* y * conj(r) */
         vf o_r = vf_fma(vf_mul(yr, rr), yi, ri);
         vf o_i = vf_fms(vf_mul(yi, rr), yr, ri);
         vf_st2(out + 2 * i, o_r, o_i);
@@ -65,6 +80,26 @@ int dsp_eq_dmrs_ls(int n_pilot, const float *y0, const float *y1, const float *r
     return m;
 }
 
+/* one output of the linear interpolator (edges included) */
+static inline void interp_one(int n_est, const float *est, int p0_half, int step_half, float inv,
+                              int k, float *out)
+{
+    int d = 2 * k - p0_half;
+    int i = d >= 0 ? d / step_half : -1;
+    if (i < 0)
+        i = 0;
+    if (i > n_est - 2)
+        i = n_est - 2;
+    float t = (d - i * step_half) * inv;
+    if (t < -0.5f)
+        t = -0.5f;
+    if (t > 1.5f)
+        t = 1.5f;
+    const float *e = est + 2 * i;
+    out[2 * k] = e[0] + t * (e[2] - e[0]);
+    out[2 * k + 1] = e[1] + t * (e[3] - e[1]);
+}
+
 void dsp_eq_interp_freq(int n_est, const float *est, int p0_half, int step_half,
                         int n_sc, float *out)
 {
@@ -76,22 +111,39 @@ void dsp_eq_interp_freq(int n_est, const float *est, int p0_half, int step_half,
         return;
     }
     const float inv = 1.0f / step_half;
-    for (int k = 0; k < n_sc; k++) {
-        int d = 2 * k - p0_half;
-        int i = d >= 0 ? d / step_half : -1;
-        if (i < 0)
-            i = 0;
-        if (i > n_est - 2)
-            i = n_est - 2;
-        float t = (d - i * step_half) * inv;
-        if (t < -0.5f)
-            t = -0.5f;
-        if (t > 1.5f)
-            t = 1.5f;
-        const float *e = est + 2 * i;
-        out[2 * k] = e[0] + t * (e[2] - e[0]);
-        out[2 * k + 1] = e[1] + t * (e[3] - e[1]);
+    int k = 0;
+#if EQ_NEON
+    /* Interior: with an even step the P = step/2 outputs of every pilot
+     * interval i share the weights w_j; out = e_i + w_j (e_{i+1} - e_i),
+     * two outputs (one q register) per FMA. */
+    if (step_half % 2 == 0 && step_half <= 32 && p0_half >= 0) {
+        const int P = step_half / 2, kb0 = (p0_half + 1) / 2;
+        float32x4_t W[8];
+        for (int j = 0; j < P; j += 2) {
+            float w0 = (2 * (kb0 + j) - p0_half) * inv, w1 = (2 * (kb0 + j + 1) - p0_half) * inv;
+            float t[4] = {w0, w0, w1, w1};
+            W[j / 2] = vld1q_f32(t);
+        }
+        for (; k < kb0 && k < n_sc; k++)
+            interp_one(n_est, est, p0_half, step_half, inv, k, out);
+        int i = 0;
+        for (; i < n_est - 1 && kb0 + (i + 1) * P <= n_sc; i++) {
+            float32x2_t a = vld1_f32(est + 2 * i), b = vld1_f32(est + 2 * i + 2);
+            float32x4_t E = vcombine_f32(a, a), D = vcombine_f32(vsub_f32(b, a), vsub_f32(b, a));
+            float *o = out + 2 * (kb0 + i * P);
+            int j = 0;
+            for (; j + 2 <= P; j += 2)
+                vst1q_f32(o + 2 * j, vfmaq_f32(E, D, W[j / 2]));
+            if (j < P)   /* odd P: last output */
+                vst1_f32(o + 2 * j, vget_low_f32(vfmaq_f32(E, D, W[j / 2])));
+        }
+        k = kb0 + i * P;
+        if (k < 0)
+            k = 0;
     }
+#endif
+    for (; k < n_sc; k++)
+        interp_one(n_est, est, p0_half, step_half, inv, k, out);
 }
 
 /* ---- Wiener interpolation ----------------------------------------------- */
@@ -281,8 +333,20 @@ float dsp_eq_noise_est(int n, const float *ls, float *pwr)
     /* e_i = ls_{i-1} - 3 ls_i + 3 ls_{i+1} - ls_{i+2}: zero for any channel
      * quadratic over four pilots; E|e|^2 = 20 s2 for white noise */
     double p2 = 0, e2;
-    for (int i = 0; i < n; i++)
-        p2 += (double)ls[2 * i] * ls[2 * i] + (double)ls[2 * i + 1] * ls[2 * i + 1];
+    {
+        vf pa = vf_dup(0), pb = vf_dup(0);
+        int j = 0;
+        for (; j + 4 <= n; j += 4) {
+            vf a = vf_ld(ls + 2 * j), b = vf_ld(ls + 2 * j + 4);
+            pa = vf_fma(pa, a, a);
+            pb = vf_fma(pb, b, b);
+        }
+        float t[4];
+        vf_st(t, vf_add(pa, pb));
+        p2 = (double)t[0] + t[1] + t[2] + t[3];
+        for (; j < n; j++)
+            p2 += (double)ls[2 * j] * ls[2 * j] + (double)ls[2 * j + 1] * ls[2 * j + 1];
+    }
     int i = 1;
     vf acc = vf_dup(0), three = vf_dup(3.0f);
     for (; i + 4 <= n - 2; i += 4) {

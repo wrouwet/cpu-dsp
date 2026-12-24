@@ -7,6 +7,7 @@
  *   eq_bench chest N                 channel estimation helpers, same
  *
  * ALGO: 0 ZF, 1 MMSE. IRC: 0/1 (one covariance per 12 REs). S: sc_per_h.
+ * Environment EQ_NOASM=1: C/NEON kernels only (no generated assembly).
  */
 #include <math.h>
 #include <stdint.h>
@@ -15,6 +16,7 @@
 #include <string.h>
 #include <time.h>
 #include "dsp/eq.h"
+#include "eq_internal.h"
 
 __attribute__((noinline)) void marker(void) { __asm__ volatile("" ::: "memory"); }
 
@@ -91,6 +93,8 @@ static double now(void)
 
 int main(int argc, char **argv)
 {
+    if (getenv("EQ_NOASM"))
+        eq_use_asm = 0;   /* C/NEON kernels only, for comparison */
     if (argc >= 8 && !strcmp(argv[1], "one")) {
         struct setup s = {.nr = atoi(argv[2]), .nl = atoi(argv[3]), .algo = atoi(argv[4]), .irc = atoi(argv[5]),
                           .S = atoi(argv[6]), .n = atoi(argv[7])};

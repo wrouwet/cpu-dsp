@@ -16,7 +16,7 @@ import sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 CFGS = [(1, 1), (2, 1), (4, 1), (8, 1), (2, 2), (4, 2), (8, 2), (4, 3), (4, 4), (8, 4)]
 # (label, algo, irc, sc_per_h)
-MODES = [('ZF', 0, 0, 1), ('MMSE', 1, 0, 1), ('MMSE-IRC', 1, 1, 1), ('MMSE /12', 1, 0, 12)]
+MODES = [('ZF', 0, 0, 1), ('MMSE', 1, 0, 1), ('MMSE-IRC', 1, 1, 1), ('MMSE /4', 1, 0, 4), ('MMSE /12', 1, 0, 12)]
 
 
 def trace(bench, args):
