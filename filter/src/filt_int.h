@@ -23,13 +23,24 @@ static inline void filt_copy(float *d, const float *s, size_t n)
 {
 #if FILT_NEON
     size_t i = 0;
-    for (; i + 16 <= n; i += 16) {
-        float32x4_t a = vld1q_f32(s + i), b = vld1q_f32(s + i + 4);
-        float32x4_t c = vld1q_f32(s + i + 8), e = vld1q_f32(s + i + 12);
-        vst1q_f32(d + i, a);
-        vst1q_f32(d + i + 4, b);
-        vst1q_f32(d + i + 8, c);
-        vst1q_f32(d + i + 12, e);
+    if (n >= 16) {            /* software pipelined: stores never wait on their loads */
+        float32x4_t a = vld1q_f32(s), b = vld1q_f32(s + 4), c = vld1q_f32(s + 8), e = vld1q_f32(s + 12);
+        for (i = 16; i + 16 <= n; i += 16) {
+            float32x4_t na = vld1q_f32(s + i), nb = vld1q_f32(s + i + 4);
+            float32x4_t nc = vld1q_f32(s + i + 8), ne = vld1q_f32(s + i + 12);
+            vst1q_f32(d + i - 16, a);
+            vst1q_f32(d + i - 12, b);
+            vst1q_f32(d + i - 8, c);
+            vst1q_f32(d + i - 4, e);
+            a = na;
+            b = nb;
+            c = nc;
+            e = ne;
+        }
+        vst1q_f32(d + i - 16, a);
+        vst1q_f32(d + i - 12, b);
+        vst1q_f32(d + i - 8, c);
+        vst1q_f32(d + i - 4, e);
     }
     for (; i < n; i++)
         d[i] = s[i];

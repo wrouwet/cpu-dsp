@@ -75,7 +75,7 @@ static inline void fir16(const float *xs, const float *r, int T, float *o, const
         ACC_LOAD(acc0);
     }
     int T8 = T & ~7;
-    if (T8) {
+    if (T >= 16) {             /* below that the call overhead outweighs the schedule */
         float acc[32];
         const float *xb = xs + 2 * T8;
         for (int u = T8; u < T; u++, xb += 2) {

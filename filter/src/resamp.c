@@ -4,12 +4,12 @@
 #include "filt_int.h"
 
 #define MAX_STAGES 6
-#define CHUNK 256             /* input samples per pass through the cascade */
+#define CHUNK 1024            /* input samples per pass through the cascade */
 
 struct dsp_filt_resamp {
     int fmt, ns, cpu, up, down;
     struct filt_stage st[MAX_STAGES];
-    float *buf[MAX_STAGES];   /* output buffer of stage i (the last one: cs16 only) */
+    float *buf[MAX_STAGES];   /* cs16: the last stage's cf32 output (stages feed the next one in place) */
     size_t bufn[MAX_STAGES];  /* its capacity, complex samples */
     float *cin;               /* cs16 input converted to cf32, CHUNK samples */
     double delay;             /* in input samples */
@@ -92,16 +92,40 @@ static void stage_run(const struct filt_stage *st, const float *x, float *y, siz
  * pos + j*M of hist ++ in and needs S samples. */
 static size_t stage_process(struct filt_stage *st, const float *in, size_t n, float *out, int cpu)
 {
-    /* hist is the front of a work buffer: hist ++ in is made contiguous, so
-     * one kernel call covers the chunk (copying is cheaper than splitting) */
-    size_t H = (size_t)st->H, M = (size_t)st->M, pos = (size_t)st->pos;
+    /* hist is the front of a work buffer (H history samples, then room for
+     * a chunk). Later stages write their input there in place, so one kernel
+     * call covers the chunk. The first stage reads the caller's buffer: only
+     * the periods whose window starts in the history (rounded up to whole
+     * kernel blocks) run from the work buffer, the rest straight from `in`;
+     * copying all input costs about 2 A55 cycles per sample. */
+    size_t H = (size_t)st->H, M = (size_t)st->M, pos = (size_t)st->pos, S = (size_t)st->S;
     size_t J = n > pos ? (n - 1 - pos) / M + 1 : 0;
-    filt_copy(st->hist + 2 * H, in, 2 * n);
-    stage_run(st, st->hist + 2 * pos, out, J, cpu);
-    if (n >= H)
-        filt_copy(st->hist, st->hist + 2 * n, 2 * H);
-    else
-        memmove(st->hist, st->hist + 2 * n, H * 8);
+    float *w = st->hist;
+    if (in == w + 2 * H) {
+        stage_run(st, w + 2 * pos, out, J, cpu);
+        if (n >= H)
+            filt_copy(w, w + 2 * n, 2 * H);
+        else
+            memmove(w, w + 2 * n, H * 8);
+    } else {
+        size_t Js = H > pos ? (H - pos + M - 1) / M : 0;
+        Js = (Js + 15) & ~(size_t)15;
+        if (Js > J)
+            Js = J;
+        size_t need = Js ? pos + (Js - 1) * M + S - H : 0;
+        if (need > n)
+            need = n;
+        filt_copy(w + 2 * H, in, 2 * need);
+        stage_run(st, w + 2 * pos, out, Js, cpu);
+        if (J > Js)
+            stage_run(st, in + 2 * (pos + Js * M - H), out + 2 * Js * (size_t)st->L, J - Js, cpu);
+        if (n >= H)
+            filt_copy(w, in + 2 * (n - H), 2 * H);
+        else {
+            memmove(w, w + 2 * n, (H - n) * 8);
+            filt_copy(w + 2 * (H - n), in, 2 * n);
+        }
+    }
     st->pos = (int)(pos + J * M - n);
     return J * (size_t)st->L;
 }
@@ -290,7 +314,7 @@ static size_t total_bytes(const struct sdesc *d, int n, int fmt)
         int S;
         b += stage_bytes(&d[i], &S, cnt);
         cnt = (cnt / (size_t)d[i].M + 1) * (size_t)d[i].L;
-        if (i < n - 1 || fmt == DSP_FILT_CS16)
+        if (i == n - 1 && fmt == DSP_FILT_CS16)
             b += FILT_ALIGN(cnt * 8);
     }
     if (fmt == DSP_FILT_CS16)
@@ -365,7 +389,7 @@ static struct dsp_filt_resamp *build(void *mem, const struct sdesc *d, int n, in
         r->delay += st->delay / rate;
         rate = rate * st->L / st->M;
         cnt = stage_max_out(st, cnt);
-        if (i < n - 1 || fmt == DSP_FILT_CS16) {
+        if (i == n - 1 && fmt == DSP_FILT_CS16) {
             r->buf[i] = (float *)p;
             r->bufn[i] = cnt;
             p += FILT_ALIGN(cnt * 8);
@@ -457,7 +481,7 @@ static size_t run_chunk(dsp_filt_resamp *r, const float *in, size_t n, float *ou
 {
     const float *src = in;
     for (int i = 0; i < r->ns; i++) {
-        float *dst = (i == r->ns - 1) ? out : r->buf[i];
+        float *dst = (i == r->ns - 1) ? out : r->st[i + 1].hist + 2 * r->st[i + 1].H;
         n = stage_process(&r->st[i], src, n, dst, r->cpu);
         src = dst;
     }

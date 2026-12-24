@@ -31,7 +31,7 @@ include(CheckCCompilerFlag)
 check_c_compiler_flag("--param=aarch64-ldp-policy=never" DSP_FILTER_HAVE_LDP_POLICY)   # GCC >= 14
 if(CMAKE_SYSTEM_PROCESSOR MATCHES "aarch64|arm64" AND DSP_FILTER_HAVE_LDP_POLICY)
   # Cortex-A55: LDP Q issues as 6 load cycles against 1 per LDR Q.
-  set_source_files_properties(src/filt_neon.c src/oran_neon.c src/conv.c src/fe.c PROPERTIES
+  set_source_files_properties(src/filt_neon.c src/oran_neon.c src/conv.c src/fe.c src/resamp.c src/fir.c PROPERTIES
                               COMPILE_OPTIONS "--param=aarch64-ldp-policy=never")
 endif()
 add_library(dsp_filter_core OBJECT ${_filt_src})
