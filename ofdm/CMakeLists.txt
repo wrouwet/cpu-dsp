@@ -33,6 +33,7 @@ if(BUILD_SHARED_LIBS)
 endif()
 if(CMAKE_SYSTEM_PROCESSOR MATCHES "aarch64|arm64")
   enable_language(ASM)
+  target_sources(dsp_ofdm_core PRIVATE src/gold_a55.S)
   # Kernels with both a Cortex-A55 and a Cortex-A78 schedule (chosen at run
   # time, src/tune.c): same ISA (Armv8.2-A), different scheduling model.
   foreach(_k precode)
