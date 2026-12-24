@@ -32,6 +32,9 @@ endif()
 target_include_directories(dsp_eq_core PUBLIC $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
                            PRIVATE src)
 set_target_properties(dsp_eq_core PROPERTIES C_VISIBILITY_PRESET hidden)
+# The kernels spell out every fused multiply-add; no compiler contraction,
+# so that the C kernels and the generated assembly agree bit for bit.
+set_source_files_properties(src/eq_mimo.c PROPERTIES COMPILE_OPTIONS "-ffp-contract=off")
 if(BUILD_SHARED_LIBS)
   set_target_properties(dsp_eq_core PROPERTIES POSITION_INDEPENDENT_CODE ON)
 endif()
