@@ -1,0 +1,10 @@
+prefix=${pcfiledir}/../..
+libdir=${prefix}/@CMAKE_INSTALL_LIBDIR@
+includedir=${prefix}/@CMAKE_INSTALL_INCLUDEDIR@
+
+Name: dsp_modem
+Description: Constellation mapping and soft demapping (5G NR, LTE, DVB-S2/S2X) for Arm and x86
+Version: @PROJECT_VERSION@
+Libs: -L${libdir} -ldsp_modem
+Libs.private: -lm
+Cflags: -I${includedir}
