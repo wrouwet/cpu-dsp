@@ -13,6 +13,7 @@
  */
 #include <arm_neon.h>
 #include "fft_internal.h"
+#include "fft_a55.h"
 
 typedef float32x4_t V;
 
@@ -134,9 +135,9 @@ static inline __attribute__((always_inline)) void load4(const void *in, int ityp
 
 static inline __attribute__((always_inline)) void first4_t(const void *in, int itype, int inv,
                                                            float *yr, float *yi, int m,
-                                                           const float *T)
+                                                           const float *T, int pstart)
 {
-    for (int p0 = 0; p0 < m; p0 += 4) {
+    for (int p0 = pstart; p0 < m; p0 += 4) {
         int p = p0 + 4 <= m ? p0 : m - 4;     /* overlap the last group */
         V r[4], i[4];
         for (int k = 0; k < 4; k++)
@@ -280,8 +281,9 @@ static inline __attribute__((always_inline)) void last_t(int R, const float *xr,
 /* ---- instantiations ---- */
 
 #define FIRST(it, inv) \
-    static void first4_##it##inv(const void *in, float *yr, float *yi, int m, const float *T) \
-    { first4_t(in, it, inv, yr, yi, m, T); }
+    static void first4_##it##inv(const void *in, float *yr, float *yi, int m, const float *T, \
+                                 int p0) \
+    { first4_t(in, it, inv, yr, yi, m, T, p0); }
 FIRST(0, 0) FIRST(0, 1) FIRST(1, 0) FIRST(1, 1)
 
 #define MID(R) \
@@ -306,14 +308,30 @@ void fft_f32_run(const dsp_fft_plan *p, const void *in, int itype, void *out, in
     const struct fft_stage *st = p->st;
     int a55 = p->core != DSP_FFT_CORE_A78;
     /* first pass */
-    if (st[0].m < 4) first4_small(in, itype, inverse, w[0], w[0] + nc, st[0].m, st[0].tw);
-    else if (itype == 0) (inverse ? first4_01 : first4_00)(in, w[0], w[0] + nc, st[0].m, st[0].tw);
-    else (inverse ? first4_11 : first4_10)(in, w[0], w[0] + nc, st[0].m, st[0].tw);
+    int m0 = st[0].m;
+    if (m0 < 4) first4_small(in, itype, inverse, w[0], w[0] + nc, m0, st[0].tw);
+    else if (itype == 0) {
+        int p0 = 0;
+        if (a55 && m0 / 4 >= FFT_A55_F32_FIRST4_MIN) {
+            (inverse ? fft_a55_f32_first4i : fft_a55_f32_first4)(in, w[0], w[0] + nc, m0 / 4,
+                                                                 st[0].tw, m0);
+            p0 = m0 & ~3;
+        }
+        (inverse ? first4_01 : first4_00)(in, w[0], w[0] + nc, m0, st[0].tw, p0);
+    } else (inverse ? first4_11 : first4_10)(in, w[0], w[0] + nc, m0, st[0].tw, 0);
     int cur = 0;
     for (int k = 1; k < ns - 1; k++) {
         float *x = w[cur], *y = w[cur ^ 1];
-        if (a55 && st[k].r == 4 && st[k].s == 4 && st[k].m >= 2) {
+        if (a55 && st[k].r == 4 && st[k].s == 4 && st[k].m >= FFT_A55_F32_MID4S4_MIN) {
             fft_a55_f32_mid4s4(x, y, st[k].m, st[k].tw, 16L * st[k].m, 4L * nc);
+            cur ^= 1;
+            continue;
+        }
+        if (a55 && st[k].r == 4 && st[k].s % 8 == 0 && st[k].s / 8 >= FFT_A55_F32_MID4Q_MIN) {
+            long s_ = st[k].s, sm = 4L * s_ * st[k].m;
+            for (int pp = 0; pp < st[k].m; pp++)
+                fft_a55_f32_mid4q(x + s_ * pp, y + 4 * s_ * pp, s_ / 8, st[k].tw + 8 * pp, sm,
+                                  4L * nc, 4L * s_);
             cur ^= 1;
             continue;
         }
@@ -328,5 +346,13 @@ void fft_f32_run(const dsp_fft_plan *p, const void *in, int itype, void *out, in
     static const last_fn tab[9][4] = {
         [2] = LROW(2), [3] = LROW(3), [4] = LROW(4), [5] = LROW(5), [8] = LROW(8)};
     const struct fft_stage *l = &st[ns - 1];
+    if (a55 && otype == 0 && l->r == 4 && l->s / 4 >= FFT_A55_F32_LAST4_MIN) {
+        (inverse ? fft_a55_f32_last4i : fft_a55_f32_last4)(w[cur], out, l->s / 4, 4L * l->s, 4L * nc);
+        return;
+    }
+    if (a55 && otype == 0 && l->r == 8 && l->s / 4 >= FFT_A55_F32_LAST8_MIN) {
+        (inverse ? fft_a55_f32_last8i : fft_a55_f32_last8)(w[cur], out, l->s / 4, 4L * l->s, 4L * nc);
+        return;
+    }
     tab[l->r][2 * otype + inverse](w[cur], w[cur] + nc, out, l->s, scale);
 }

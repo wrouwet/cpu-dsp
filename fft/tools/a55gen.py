@@ -116,7 +116,7 @@ def _deps(k):
     return edges
 
 
-def modulo_schedule(k, ii_min=None, max_ii=400):
+def modulo_schedule(k, ii_min=None, max_ii=400, attempts=60, seed=12345):
     ops = k.ops
     n = len(ops)
     # pointer bump ops and loop control are added here
@@ -128,9 +128,7 @@ def modulo_schedule(k, ii_min=None, max_ii=400):
     # a register-offset memory op must precede the bump of its pointer
     # (same iteration); an immediate-offset one may go anywhere.
     bump_of = {o.ptr[1]: i for i, o in enumerate(ops) if isinstance(o.ptr, tuple) and o.ptr[0] == 'bump'}
-    for i, o in enumerate(ops):
-        if isinstance(o.ptr, str) and o.regoff and o.ptr in bump_of:
-            edges.append((i, bump_of[o.ptr], 0, 0))
+    k.bump_of = bump_of
     # resource lower bound
     issue = n + 1
     nld = sum(o.ld for o in ops)
@@ -154,9 +152,21 @@ def modulo_schedule(k, ii_min=None, max_ii=400):
                 h[a], ch = v, True
         if not ch:
             break
-    order = sorted(range(n), key=lambda i: -h[i])
+    import random
+    rng = random.Random(seed)
     while ii <= max_ii:
-        sched = _try(ops, order, pred, succ, ii)
+        sched = None
+        for attempt in range(attempts):
+            noise = 0 if attempt == 0 else 3
+            order = sorted(range(n), key=lambda i: -(h[i] + rng.random() * noise))
+            sched = _try(ops, order, pred, succ, ii)
+            if sched is not None:
+                for i, t in enumerate(sched):
+                    ops[i].t = t
+                k.ii = ii
+                if _sides_ok(k):
+                    break
+                sched = None
         if sched is not None:
             for i, t in enumerate(sched):
                 ops[i].t = t
@@ -181,22 +191,90 @@ def _wlat(o):
     return o.lat
 
 
+def _okey(k, o):
+    """emission key: slot, then write-back latency (stores first, branch last)"""
+    wl = _wlat(o)
+    wl = -1 if wl is None else wl
+    if o.cls == 'add':
+        wl = -2
+    if o.cls == 'br':
+        wl = 99
+    return (o.t % k.ii, wl, k.ops.index(o))
+
+
+def _before(k, a, b):
+    return _okey(k, a) < _okey(k, b)
+
+
+def _sides_ok(k):
+    """The pointer of a memory op in stage s at a point after/before its
+    bump in step g holds base + inc*(g + bumped); the op addresses
+    iteration g - s, so its offset is off - inc*(s + bumped). Offset-less
+    ops (register offset, LD2/ST2/ST4) need that to be 0: they must agree
+    on one pre-bias of the pointer."""
+    k.bias = {}
+    for p, bi in k.bump_of.items():
+        b = k.ops[bi]
+        inc = k.bumps[p]
+        need = {inc * (o.t // k.ii + (1 if _before(k, b, o) else 0))
+                for o in k.ops if o.ptr == p and o.regoff}
+        if len(need) > 1:
+            return False
+        if need:
+            k.bias[p] = -need.pop()
+    return True
+
+
+RANK = {'add': 0, 'mul': 1}
+
+
+def _wlat(o):
+    """Latency that counts for in-order write-back, or None (no register write)."""
+    if o.cls == 'st':
+        return None
+    if o.cls == 'br':
+        return 1
+    if o.cls == 'alu':
+        return 3
+    return o.lat
+
+
+def _okey(k, o):
+    """emission key: slot, then write-back latency (stores first, branch last)"""
+    wl = _wlat(o)
+    wl = -1 if wl is None else wl
+    if o.cls == 'add':
+        wl = -2
+    if o.cls == 'br':
+        wl = 99
+    return (o.t % k.ii, wl, k.ops.index(o))
+
+
+def _macu(o):
+    """multiply units held (each for two cycles)"""
+    if o.cls != 'mul':
+        return 0
+    return 2 if o.fmt.startswith('fmul') and '[' not in o.fmt else 1
+
+
 def _slot_ok(mrt, ii, t, o):
-    """At most two ops per cycle and at most one add-class ASIMD op; the
-    emitted order within a cycle is add-class, multiply-class, the rest.
-    Register writes retire in program order: an op issued d cycles after
-    an earlier one must have latency >= the earlier latency - d."""
+    """At most two ops per cycle, never two add-class ASIMD ops; two
+    multiply units, each held two cycles (a vector-by-vector FMUL takes
+    both). Within a cycle the ops are emitted in order of write-back
+    latency, so the in-order write-back rule only binds across cycles: an
+    op issued d cycles after another must have latency >= theirs - d. The
+    loop branch (latency 1) shares its cycle only with stores."""
     c = mrt[t % ii]
     if len(c['ops']) >= 2:
         return False
     if o.cls == 'add' and any(x.cls == 'add' for x in c['ops']):
         return False
-    if o.cls == 'mul':
-        # two multiply units, each held two cycles by a q-form op
-        prev = sum(1 for x in mrt[(t - 1) % ii]['ops'] if x.cls == 'mul')
-        cur = sum(1 for x in c['ops'] if x.cls == 'mul')
-        nxt = sum(1 for x in mrt[(t + 1) % ii]['ops'] if x.cls == 'mul')
-        if prev + cur + 1 > 2 or cur + 1 + nxt > 2:
+    mu = _macu(o)
+    if mu:
+        prev = sum(_macu(x) for x in mrt[(t - 1) % ii]['ops'])
+        cur = sum(_macu(x) for x in c['ops'])
+        nxt = sum(_macu(x) for x in mrt[(t + 1) % ii]['ops'])
+        if prev + cur + mu > 2 or cur + mu + nxt > 2:
             return False
     if o.ld:
         for d in range(o.ld):
@@ -207,26 +285,23 @@ def _slot_ok(mrt, ii, t, o):
             if mrt[(t + d) % ii]['st']:
                 return False
     lo = _wlat(o)
+    for x in c['ops']:
+        if (x.cls == 'br' and lo is not None) or (o.cls == 'br' and _wlat(x) is not None):
+            return False
+        # an add-class op leads its cycle; what follows must not write back earlier
+        a, b = (o, x) if o.cls == 'add' else (x, o) if x.cls == 'add' else (None, None)
+        if a is not None and _wlat(b) is not None and _wlat(b) < 4:
+            return False
     if lo is not None:
-        ro = RANK.get(o.cls, 2)
-        for d in range(0, min(8, ii)):
+        for d in range(1, min(8, ii)):
             for x in mrt[(t - d) % ii]['ops']:
                 lx = _wlat(x)
-                if lx is None:
-                    continue
-                if d == 0:
-                    if RANK.get(x.cls, 2) <= ro:      # x before o in the cycle
-                        if lo < lx:
-                            return False
-                    elif lx < lo:                    # o before x
-                        return False
-                elif lo < lx - d:
+                if lx is not None and lo < lx - d:
                     return False
-            if d:
-                for x in mrt[(t + d) % ii]['ops']:
-                    lx = _wlat(x)
-                    if lx is not None and lx < lo - d:
-                        return False
+            for x in mrt[(t + d) % ii]['ops']:
+                lx = _wlat(x)
+                if lx is not None and lx < lo - d:
+                    return False
     return True
 
 
@@ -252,8 +327,8 @@ def _try(ops, order, pred, succ, ii):
     # FP ops cannot follow a non-FP op in the same cycle: a non-FP op
     # placed first in a cycle blocks FP ops there. Keep it simple: FP ops
     # are placed first (they are the critical resource), then the rest.
-    fp_first = [i for i in order if ops[i].cls in ('add', 'mul')] + \
-               [i for i in order if ops[i].cls not in ('add', 'mul')]
+    isbump = [isinstance(o.ptr, tuple) and o.ptr[0] == 'bump' for o in ops]
+    fp_first = [i for i in order if not isbump[i]]
     # ASAP times from data deps (dist 0), resolved in topological order
     done = set()
     pending = list(fp_first)
@@ -279,9 +354,9 @@ def _try(ops, order, pred, succ, ii):
         else:
             return None
         done.add(i)
-    # sink ops without data predecessors (loads, bumps) towards their
-    # consumers to keep lifetimes short
-    for i in sorted(range(n), key=lambda i: -t[i]):
+    # sink ops without data predecessors (loads) towards their consumers
+    # to keep lifetimes short
+    for i in sorted((i for i in range(n) if not isbump[i]), key=lambda i: -t[i]):
         if any(dist == 0 for a, lat, dist in pred[i]):
             continue
         cons = [t[b] - lat for b, lat, dist in succ[i] if dist == 0]
@@ -296,6 +371,25 @@ def _try(ops, order, pred, succ, ii):
                 _place(mrt, ii, tt, ops[i])
                 t[i] = tt
                 break
+    # pointer bumps: a slot before or after all offset-less ops of the pointer
+    for i in range(n):
+        if not isbump[i]:
+            continue
+        p = ops[i].ptr[1]
+        keys = [(t[j] % ii, -1 if _wlat(ops[j]) is None else _wlat(ops[j])) for j in range(n)
+                if not isbump[j] and ops[j].ptr == p and ops[j].regoff]
+        lo = min(keys) if keys else None
+        hi = max(keys) if keys else None
+        for tt in range(ii):
+            key = (tt, 3)
+            if keys and not (key < lo or key > hi):
+                continue
+            if _slot_ok(mrt, ii, tt, ops[i]):
+                _place(mrt, ii, tt, ops[i])
+                t[i] = tt
+                break
+        else:
+            return None
     return t
 
 
@@ -310,19 +404,15 @@ def _unplace(mrt, ii, t, o):  # noqa
 
 # ---------------------------------------------------------------- registers
 
-class Alloc:
-    def __init__(s, k):
-        s.k = k
-
-
-def allocate(k, vpool):
-    """Modulo register allocation: each SSA value lives from its producer's
-    issue to its last reader's issue (absolute schedule times); the next
-    iteration's instance is written II cycles later, so lifetimes must not
-    exceed II. Tied values (accumulates) share registers; tuples take
-    consecutive registers."""
+def allocate(k, vpool, max_unroll=3):
+    """Modulo register allocation with modulo variable expansion: each SSA
+    value lives from its producer's issue to its last reader's issue
+    (absolute schedule times). Lifetimes longer than II need several
+    registers, so the steady-state loop is emitted U times (U = the
+    longest lifetime in IIs, rounded up) and instance j of a value (the
+    iterations = j mod U) gets its own register. Tied values (accumulates)
+    share registers; tuples take consecutive registers."""
     ops, ii = k.ops, k.ii
-    # union-find for tied values
     parent = {}
 
     def find(x):
@@ -342,183 +432,183 @@ def allocate(k, vpool):
             r = find(v)
             use_t[r] = max(use_t.get(r, -1), o.t)
     vals = {}
+    U = 1
     for r in set(prod_t) | set(use_t):
         if r in k.fixed:
             continue
-        a = prod_t.get(r)
-        b = use_t.get(r, a)
-        if a is None:
+        a_ = prod_t.get(r)
+        if a_ is None:
             raise RuntimeError('value %s read but never written' % r)
-        if b - a >= ii:
-            raise RuntimeError('lifetime of %s (%d..%d) exceeds II %d' % (r, a, b, ii))
-        vals[r] = (a, b)
-    # tuples: group intervals
+        b_ = use_t.get(r, a_)
+        vals[r] = (a_, b_)
+        U = max(U, (b_ - a_) // ii + 1)
+    if U > max_unroll:
+        raise RuntimeError('unroll %d needed' % U)
+    P = U * ii
     tup_of = {}
     for tp in k.tuples:
         roots = [find(v) for v in tp]
         for j, r in enumerate(roots):
-            tup_of[r] = (tuple(roots), j)
-    units = []
-    seen = set()
-    for r, (a, b) in vals.items():
+            tup_of[r] = tuple(roots)
+    units, seen = [], set()
+    for r in vals:
         if r in seen:
             continue
-        if r in tup_of:
-            roots = tup_of[r][0]
-            iv = [vals[x] for x in roots]
-            units.append((list(roots), [(x[0], x[1]) for x in iv]))
-            seen.update(roots)
-        else:
-            units.append(([r], [(a, b)]))
-            seen.add(r)
+        roots = list(tup_of.get(r, (r,)))
+        seen.update(roots)
+        for j in range(U):
+            units.append(([(x, j) for x in roots],
+                          [(vals[x][0] + j * ii, vals[x][1] + j * ii) for x in roots]))
 
-    def busy(intervals, reg_iv, reg):
-        for (a, b) in intervals:
-            for (c, d) in reg_iv.get(reg, []):
-                # modulo overlap of [a, b] and [c, d] (closed, mod ii)
-                for sh in (-ii, 0, ii):
-                    if a <= d + sh and c + sh <= b:
-                        return True
+    def overlap(iv, lst):
+        a_, b_ = iv
+        for (c, d) in lst:
+            for sh in (-P, 0, P):
+                if a_ <= d + sh and c + sh <= b_:
+                    return True
         return False
 
-    reg_iv = {}
-    assign = {}
+    reg_iv, assign = {}, {}
     pool = [int(r[1:]) for r in vpool]
-    # longest-first, tuples first
-    units.sort(key=lambda u: (-len(u[0]), -(max(b for a, b in u[1]) - min(a for a, b in u[1]))))
-    for roots, ivs in units:
-        n = len(roots)
-        ok = False
+    units.sort(key=lambda u: (-len(u[0]), -max(b_ - a_ for a_, b_ in u[1])))
+    for keys, ivs in units:
+        n = len(keys)
         for base in pool:
             regs = [base + j for j in range(n)]
             if any(r not in pool for r in regs):
                 continue
-            if any(busy([ivs[j]], reg_iv, regs[j]) for j in range(n)):
+            if any(overlap(ivs[j], reg_iv.get(regs[j], [])) for j in range(n)):
                 continue
             for j in range(n):
                 reg_iv.setdefault(regs[j], []).append(ivs[j])
-                assign[roots[j]] = 'v%d' % regs[j]
-            ok = True
+                assign[keys[j]] = 'v%d' % regs[j]
             break
-        if not ok:
+        else:
             raise RuntimeError('out of vector registers')
-    for v, r in k.fixed.items():
-        assign[v] = r
-    k.reg = lambda v: assign[find(v)]
-    k.used_v = sorted({int(r[1:]) for r in assign.values()})
+    k.U = U
+
+    def reg(v, inst):
+        if v in k.fixed:
+            return k.fixed[v]
+        return assign[(find(v), inst % U)]
+    k.regi = reg
+    k.used_v = sorted({int(r[1:]) for r in list(assign.values()) + list(k.fixed.values())})
 
 
 # ---------------------------------------------------------------- emit
 
-def _fmt(k, o, bumped):
+def _fmt(k, o, bumped, copy):
+    inst = copy - o.t // k.ii
     d = {}
     for j, v in enumerate(o.dst):
-        r = k.reg(v)
+        r = k.regi(v, inst)
         d['d%d' % j] = r
         d['d%dn' % j] = r[1:]
     for j, v in enumerate(o.src):
-        r = k.reg(v)
+        r = k.regi(v, inst)
         d['s%d' % j] = r
         d['s%dn' % j] = r[1:]
     if isinstance(o.ptr, str) and not o.regoff:
-        off = o.off - (k.bumps.get(o.ptr, 0) if bumped.get(o.ptr) else 0)
+        inc = k.bumps.get(o.ptr, 0)
+        off = o.off - k.bias.get(o.ptr, 0) - inc * (o.t // k.ii + (1 if bumped.get(o.ptr) else 0))
         d['off'] = off
         line = o.fmt.format(**d)
-        if off < 0 or (off % 16 and 'q' in line.split()[1][:2]):
+        if off < 0 or (off % 16 and line.split()[1].startswith('q')):
             line = line.replace('ldr\t', 'ldur\t').replace('str\t', 'stur\t')
-            if line.startswith('stp') or line.startswith('ldp'):
-                pass
         return '\t' + line
     return '\t' + o.fmt.format(**d)
 
 
 def body_order(k):
-    """Ops sorted by issue slot within the II (steady state)."""
-    ops = k.ops
-    key = []
-    for idx, o in enumerate(ops):
-        slot = o.t % k.ii
-        rank = {'add': 0, 'mul': 1}.get(o.cls, 2)
-        key.append((slot, rank, idx))
-    return [ops[i] for _, _, i in sorted(key)]
+    """Ops in emission order (steady state)."""
+    for o in k.ops:
+        pass
+    return sorted(k.ops, key=lambda o: _okey(k, o))
 
 
-def emit(k, prologue_lines=(), epilogue_lines=(), loop_label=None):
-    """Steady-state loop with prologue/epilogue copies for the pipeline.
-    Returns assembly lines. The loop runs count - (nstage-1) times; the
-    caller guarantees count >= nstage."""
-    order = body_order(k)
-    S = k.nstage
-    L = loop_label or '.L%s_loop' % k.name
-    out = []
-
-    def stage(o):
-        return o.t // k.ii
-
-    def part(sel):
-        bumped = {}
-        lines = []
-        for o in order:
-            if isinstance(o.ptr, tuple):
-                if o.ptr[0] == 'bump':
-                    if sel(stage_of_ptr(o.ptr[1])):
-                        lines.append('\t' + o.fmt)
-                        bumped[o.ptr[1]] = True
-                continue
-            if sel(stage(o)):
-                lines.append(_fmt(k, o, bumped))
-        return lines
-
-    # a pointer bump belongs to the stage of the memory ops using it
+def _pointer_stages(k):
     pst = {}
     for o in k.ops:
         if isinstance(o.ptr, str):
-            pst.setdefault(o.ptr, set()).add(stage(o))
+            pst.setdefault(o.ptr, set()).add(o.t // k.ii)
     for p, ss in pst.items():
         if len(ss) != 1:
             raise RuntimeError('pointer %s used in stages %s' % (p, ss))
-
-    def stage_of_ptr(p):
-        return next(iter(pst[p]))
-
-    out += list(prologue_lines)
-    # prologue: step i runs stages 0..i
-    for i in range(S - 1):
-        out += part(lambda s, i=i: s <= i)
-    out.append('\tsubs\t%s, %s, #%d' % (k.count, k.count, S - 1))
-    out.append('\tb.eq\t%s_epi' % L)
-    out.append('\t.p2align 4')
-    out.append('%s:' % L)
-    out += _loop_body(k, order)
-    out.append('\tb.ne\t%s' % L)
-    out.append('%s_epi:' % L)
-    # epilogue: step i runs stages i+1..S-1
-    for i in range(S - 1):
-        out += part(lambda s, i=i: s > i)
-    out += list(epilogue_lines)
-    return out
+    return {p: next(iter(ss)) for p, ss in pst.items()}
 
 
-def _loop_body(k, order):
-    """Steady-state body; the counter decrement goes after the cycle-0 ops."""
-    bumped, out, subs = {}, [], False
+def _part(k, order, copy, sel, ctl=None):
+    """One copy of the body, ops whose stage passes sel. ctl: counter
+    decrement to place after the cycle-0 ops (steady state only)."""
+    bumped, lines, done = {}, [], ctl is None
     for o in order:
-        if not subs and o.t % k.ii > 0:
-            out.append('\tsubs\t%s, %s, #1' % (k.count, k.count))
-            subs = True
+        if not done and _okey(k, o)[:2] > (0, 3):
+            lines.append(ctl)
+            done = True
         if isinstance(o.ptr, tuple):
-            out.append('\t' + o.fmt)
             if o.ptr[0] == 'bump':
+                lines.append('\t' + o.fmt)
                 bumped[o.ptr[1]] = True
             continue
-        out.append(_fmt(k, o, bumped))
-    if not subs:
-        out.append('\tsubs\t%s, %s, #1' % (k.count, k.count))
+        if sel(o.t // k.ii):
+            lines.append(_fmt(k, o, bumped, copy))
+    if not done:
+        lines.append(ctl)
+    return lines
+
+
+def emit(k, prologue_lines=(), epilogue_lines=(), loop_label=None):
+    """Prologue, steady-state loop (U copies) and epilogue. The pipeline
+    covers count >= nstage - 1 iterations; the loop body count R =
+    count - (nstage - 1) need not be a multiple of U."""
+    order = body_order(k)
+    S, U = k.nstage, k.U
+    L = loop_label or '.L%s_loop' % k.name
+    c = k.count
+    out = list(prologue_lines)
+    for p, b in sorted(k.bias.items()):
+        out.append('\tsub\t%s, %s, #%d' % (p, p, -b) if b < 0 else '\tadd\t%s, %s, #%d' % (p, p, b))
+    for g in range(S - 1):                       # prologue: step g runs stages 0..g
+        out += _part(k, order, g, lambda s, g=g: s <= g)
+    g0 = S - 1                                   # global step of the first loop body
+
+    def epilogue(g):
+        lines = []
+        for i in range(S - 1):                   # step i runs stages i+1..S-1
+            lines += _part(k, order, g + i, lambda s, i=i: s > i)
+        return lines + list(epilogue_lines)
+
+    if U == 1:
+        out += ['\tsubs\t%s, %s, #%d' % (c, c, S - 1), '\tb.eq\t%s_epi' % L, '\t.p2align 4', L + ':']
+        out += _part(k, order, g0, lambda s: True, '\tsubs\t%s, %s, #1' % (c, c))
+        out += ['\tb.ne\t' + L, L + '_epi:']
+        out += epilogue(g0)
+        return out
+    # U copies per loop iteration; counter biased so that it ends at
+    # (R mod U) - U
+    out += ['\tsubs\t%s, %s, #%d' % (c, c, S - 1 + U), '\tb.lt\t%s_rem' % L, '\t.p2align 4', L + ':']
+    for u in range(U):
+        out += _part(k, order, g0 + u, lambda s: True,
+                     '\tsubs\t%s, %s, #%d' % (c, c, U) if u == U - 1 else None)
+    out += ['\tb.ge\t' + L, L + '_rem:', '\tadd\t%s, %s, #%d' % (c, c, U)]
+    # c = R mod U: run that many more bodies, then the matching epilogue
+    for r in range(U):
+        out += ['%s_r%d:' % (L, r)]
+        if r < U - 1:
+            out += ['\tcmp\t%s, #%d' % (c, r), '\tb.ne\t%s_r%d' % (L, r + 1)]
+        for u in range(r):
+            out += _part(k, order, g0 + u, lambda s: True)
+        out += epilogue(g0 + r)
     return out
 
 
 def steady_lines(k):
-    return _loop_body(k, body_order(k)) + ['\tb.ne\t.Lx']
+    order = body_order(k)
+    lines = []
+    for u in range(k.U):
+        lines += _part(k, order, u, lambda s: True,
+                       '\tsubs\t%s, %s, #1' % (k.count, k.count) if u == k.U - 1 else None)
+    return lines + ['\tb.ne\t.Lx']
 
 
 def mca_cycles(lines, cpu='cortex-a55', iters=100):

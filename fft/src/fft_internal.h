@@ -58,6 +58,14 @@ void fft_s16_run(const dsp_fft_plan *p, const int16_t *in, int16_t *out, int inv
 /* generated Cortex-A55 kernels (src/fft_a55.S, tools/gen_fft_a55.py) */
 void fft_a55_f32_mid4s4(const float *x, float *y, long m, const float *T, long sm_bytes,
                         long nc_bytes);
+void fft_a55_f32_mid4q(const float *x, float *y, long npairs, const float *tw, long sm_bytes,
+                       long nc_bytes, long s_bytes);
+void fft_a55_f32_first4(const void *in, float *yr, float *yi, long ngroups, const float *T, long m);
+void fft_a55_f32_first4i(const void *in, float *yr, float *yi, long ngroups, const float *T, long m);
+void fft_a55_f32_last4(const float *xr, void *out, long ngroups, long s_bytes, long nc_bytes);
+void fft_a55_f32_last4i(const float *xr, void *out, long ngroups, long s_bytes, long nc_bytes);
+void fft_a55_f32_last8(const float *xr, void *out, long ngroups, long s_bytes, long nc_bytes);
+void fft_a55_f32_last8i(const float *xr, void *out, long ngroups, long s_bytes, long nc_bytes);
 void fft_real_f32_neon(const float *tw, const float *x, float *z, int nc, int inverse);
 void fft_real_s16_neon(const int16_t *tw, const int16_t *x, int16_t *z, int nc, int inverse,
                        int halve);

@@ -2,7 +2,7 @@
 """Generates fft/src/fft_a55.S: software-pipelined FFT passes scheduled for
 the Cortex-A55 (tools/a55gen.py), checked with llvm-mca.
 
-  gen_fft_a55.py [--check] > fft/src/fft_a55.S
+  gen_fft_a55.py [--check] --header=fft/src/fft_a55.h > fft/src/fft_a55.S
 
 Kernels (float, split re/im planes, see src/fft_neon_f32.c):
   fft_a55_f32_mid4s4   radix-4 middle pass with stride s = 4, one group per p
@@ -90,15 +90,13 @@ def mid4s4():
 def mid4q():
     """void fft_a55_f32_mid4q(const float *x, float *y, long npairs, const float *tw,
                               long sm_bytes, long nc_bytes, long s_bytes)
-    Radix-4 pass for one p with s >= 8: pairs of groups q, q+4 read
-    x[q + sm*j], write y[q + s*j]; twiddles tw[0..5] fixed."""
+    Radix-4 pass for one p with s >= 8: pairs of groups (q, q+4) read
+    x[q + sm*j] (+nc), write y[q + s*j] (+nc); twiddles tw[0..5] fixed."""
     k = Kernel('f32_mid4q')
     k.count = 'x2'
-    k.fixed = {'tw0': 'v8', 'tw1': 'v9'}
-    # input offsets: j*sm (+nc); ldr q imm for the second group (+16) is not
-    # possible with register offsets, so the second group uses x14 = x0 + 16
-    offs = {(0, 0): None, (1, 0): 'x6', (2, 0): 'x7', (3, 0): 'x8',
-            (0, 1): 'x9', (1, 1): 'x10', (2, 1): 'x11', (3, 1): 'x12'}
+    k.fixed = {'tw0': 'v30', 'tw1': 'v31'}
+    offs = {(0, 0): None, (1, 0): 'x7', (2, 0): 'x8', (3, 0): 'x9',
+            (0, 1): 'x10', (1, 1): 'x11', (2, 1): 'x12', (3, 1): 'x13'}
     outs = []
     for gi, base in enumerate(('x0', 'x14')):
         g = 'g%d' % gi
@@ -117,79 +115,230 @@ def mid4q():
         R[2], I[2] = cmul_lane(k, g + 'c2', R[2], I[2], 'tw0', 2)
         R[3], I[3] = cmul_lane(k, g + 'c3', R[3], I[3], 'tw1', 0)
         outs.append((R, I))
-    # output j of both groups is contiguous: stp to y + s*j (+nc)
     for j, p in enumerate(('x1', 'x15', 'x16', 'x17')):
         k.stp(outs[0][0][j], outs[1][0][j], p, 0)
-    for j, p in enumerate(('x13', 'x19', 'x20', 'x21')):
+    for j, p in enumerate(('x3', 'x4', 'x5', 'x6')):
         k.stp(outs[0][1][j], outs[1][1][j], p, 0)
-    for p in ('x0', 'x14'):
+    for p in ('x0', 'x14', 'x1', 'x15', 'x16', 'x17', 'x3', 'x4', 'x5', 'x6'):
         k.bump(p, 32)
-    for p in ('x1', 'x15', 'x16', 'x17', 'x13', 'x19', 'x20', 'x21'):
-        k.bump(p, 32)
-    pro = ['\tstp\tx19, x20, [sp, #-32]!', '\tstr\tx21, [sp, #16]',
-           '\tstp\td8, d9, [sp, #-16]!',
-           '\tldp\tq8, q9, [x3]',
-           '\tadd\tx6, x4, xzr', '\tadd\tx7, x4, x4', '\tadd\tx8, x7, x4',
-           '\tadd\tx9, x5, xzr', '\tadd\tx10, x5, x6', '\tadd\tx11, x5, x7', '\tadd\tx12, x5, x8',
+    pro = ['\tldp\tq30, q31, [x3]',
+           '\tmov\tx7, x4', '\tadd\tx8, x4, x4', '\tadd\tx9, x8, x4',
+           '\tmov\tx10, x5', '\tadd\tx11, x5, x4', '\tadd\tx12, x5, x8', '\tadd\tx13, x5, x9',
            '\tadd\tx14, x0, #16',
            '\tadd\tx15, x1, x6', '\tadd\tx16, x15, x6', '\tadd\tx17, x16, x6',
-           '\tadd\tx13, x1, x5', '\tadd\tx19, x13, x6', '\tadd\tx20, x19, x6', '\tadd\tx21, x20, x6']
-    # x6 holds s_bytes for the output pointers: set after the input offsets
-    pro = pro[:4] + ['\tadd\tx6, x4, xzr', '\tadd\tx7, x4, x4', '\tadd\tx8, x7, x4',
-                     '\tadd\tx9, x5, xzr', '\tadd\tx10, x5, x4', '\tadd\tx11, x5, x7',
-                     '\tadd\tx12, x5, x8', '\tadd\tx14, x0, #16',
-                     '\tadd\tx15, x1, x18', '\tadd\tx16, x15, x18', '\tadd\tx17, x16, x18',
-                     '\tadd\tx13, x1, x5', '\tadd\tx19, x13, x18', '\tadd\tx20, x19, x18',
-                     '\tadd\tx21, x20, x18']
-    epi = ['\tldp\td8, d9, [sp], #16', '\tldr\tx21, [sp, #16]', '\tldp\tx19, x20, [sp], #32']
-    return k, pro, epi
+           '\tadd\tx3, x1, x5', '\tadd\tx4, x3, x6', '\tadd\tx5, x4, x6', '\tadd\tx6, x5, x6']
+    return k, pro, ['\tret'], [r for r in VPOOL_ALL if r not in ('v30', 'v31')]
 
 
-def build(k, pool=VPOOL, tries=6):
-    """Modulo-schedule and allocate; of the first few feasible IIs keep the
-    one llvm-mca rates best (the model is close but not exact)."""
-    import copy
-    base, best, err = None, None, None
-    feasible = 0
-    for _ in range(80):
+def first4(inv):
+    """void fft_a55_f32_first4[i](const dsp_cf32_t *in, float *yr, float *yi, long ngroups,
+                                  const float *T, long m)
+    First radix-4 pass over p (four p per group) from interleaved input:
+    LDR pairs and UZP1/UZP2 instead of LD2 (LD2's 7-cycle write-back blocks
+    the in-order pipeline), vector twiddles T[c*m + p], ST4 into the planes."""
+    k = Kernel('f32_first4' + ('i' if inv else ''))
+    k.count = 'x3'
+    r, i = [], []
+    offs = [None, 'x7', 'x8', 'x9']
+    for j in range(4):
+        a, b = 'in%da' % j, 'in%db' % j
+        if offs[j] is None:
+            k.ldq(a, 'x0', 0); k.ldq(b, 'x0', 16)
+        else:
+            k.ldq(a, 'x0', 0, regoff=offs[j]); k.ldq(b, 'x14', 0, regoff=offs[j])
+        re_ = k.v('uzp1', 'u%dr' % j, a, b)
+        im_ = k.v('uzp2', 'u%di' % j, a, b)
+        if inv:
+            re_, im_ = im_, re_
+        r.append(re_); i.append(im_)
+    tw = []
+    toffs = [None, 'x10', 'x11', 'x12', 'x13', 'x15']
+    for c in range(6):
+        if toffs[c] is None:
+            k.ldq('w%d' % c, 'x4', 0)
+        else:
+            k.ldq('w%d' % c, 'x4', 0, regoff=toffs[c])
+        tw.append('w%d' % c)
+    R, I = dft4(k, '', r, i)
+    for j in range(1, 4):
+        R[j], I[j] = cmul_vec(k, 'c%d' % j, R[j], I[j], tw[2 * j - 2], tw[2 * j - 1])
+    k.stn(4, R, 'x1')
+    k.stn(4, I, 'x2')
+    for p, inc in (('x0', 32), ('x14', 32), ('x4', 16), ('x1', 64), ('x2', 64)):
+        k.bump(p, inc)
+    pro = ['\tlsl\tx7, x5, #3', '\tadd\tx8, x7, x7', '\tadd\tx9, x8, x7',
+           '\tadd\tx14, x0, #16',
+           '\tlsl\tx10, x5, #2', '\tadd\tx11, x10, x10', '\tadd\tx12, x11, x10',
+           '\tadd\tx13, x12, x10', '\tadd\tx15, x13, x10']
+    return k, pro, ['\tret'], VPOOL
+
+
+def last4(inv):
+    """void fft_a55_f32_last4[i](const float *xr, dsp_cf32_t *out, long ngroups,
+                                 long s_bytes, long nc_bytes)
+    Last radix-4 pass (no twiddles): x[q + s*j] (+nc) -> out[q + s*j] (ST2)."""
+    k = Kernel('f32_last4' + ('i' if inv else ''))
+    k.count = 'x2'
+    offs = {(0, 0): None, (1, 0): 'x7', (2, 0): 'x8', (3, 0): 'x9',
+            (0, 1): 'x10', (1, 1): 'x11', (2, 1): 'x12', (3, 1): 'x13'}
+    r, i = [], []
+    for j in range(4):
+        for c, lst in ((0, r), (1, i)):
+            o = offs[(j, c)]
+            name = 'x%d%s' % (j, 'ri'[c])
+            if o is None:
+                k.ldq(name, 'x0', 0)
+            else:
+                k.ldq(name, 'x0', 0, regoff=o)
+            lst.append(name)
+    R, I = dft4(k, '', r, i)
+    for j, p in enumerate(('x1', 'x15', 'x16', 'x17')):
+        a, b = (I[j], R[j]) if inv else (R[j], I[j])
+        k.stn(2, [a, b], p)
+    k.bump('x0', 16)
+    for p in ('x1', 'x15', 'x16', 'x17'):
+        k.bump(p, 32)
+    pro = ['\tmov\tx7, x3', '\tadd\tx8, x3, x3', '\tadd\tx9, x8, x3',
+           '\tmov\tx10, x4', '\tadd\tx11, x4, x3', '\tadd\tx12, x4, x8', '\tadd\tx13, x4, x9',
+           '\tadd\tx15, x1, x3, lsl #1', '\tadd\tx16, x15, x3, lsl #1',
+           '\tadd\tx17, x16, x3, lsl #1']
+    return k, pro, ['\tret'], VPOOL
+
+
+def last8(inv):
+    """void fft_a55_f32_last8[i](const float *xr, dsp_cf32_t *out, long ngroups,
+                                 long s_bytes, long nc_bytes)
+    Last radix-8 pass (no twiddles): x[q + s*j] -> out[q + s*j] (ST2)."""
+    k = Kernel('f32_last8' + ('i' if inv else ''))
+    k.count = 'x2'
+    k.fixed = {'cst': 'v31'}
+    offs = [None, 'x4', 'x5', 'x6', 'x7', 'x8', 'x9', 'x10']
+    r, i = [], []
+    for j in range(8):
+        for c, base, lst in ((0, 'x0', r), (1, 'x3', i)):
+            name = 'x%d%s' % (j, 'ri'[c])
+            if offs[j] is None:
+                k.ldq(name, base, 0)
+            else:
+                k.ldq(name, base, 0, regoff=offs[j])
+            lst.append(name)
+    v = k.v
+    ER, EI = dft4(k, 'e', r[0::2], i[0::2])
+    OR, OI = dft4(k, 'o', r[1::2], i[1::2])
+    # o1 *= W8, o3 *= W8^3 (cst = [R2, -R2, ..]); o2 *= -j folded below
+    s1 = v('fadd', 'w1s', OR[1], OI[1]); d1 = v('fsub', 'w1d', OI[1], OR[1])
+    OR[1] = v('fmul', 'w1r', s1, 'cst', lane=0); OI[1] = v('fmul', 'w1i', d1, 'cst', lane=0)
+    s3 = v('fadd', 'w3s', OR[3], OI[3]); d3 = v('fsub', 'w3d', OI[3], OR[3])
+    OR[3] = v('fmul', 'w3r', d3, 'cst', lane=0); OI[3] = v('fmul', 'w3i', s3, 'cst', lane=1)
+    YR, YI = [None] * 8, [None] * 8
+    for q in range(4):
+        if q == 2:
+            YR[2] = v('fadd', 'y2r', ER[2], OI[2]); YI[2] = v('fsub', 'y2i', EI[2], OR[2])
+            YR[6] = v('fsub', 'y6r', ER[2], OI[2]); YI[6] = v('fadd', 'y6i', EI[2], OR[2])
+        else:
+            YR[q] = v('fadd', 'y%dr' % q, ER[q], OR[q]); YI[q] = v('fadd', 'y%di' % q, EI[q], OI[q])
+            YR[q + 4] = v('fsub', 'y%dr' % (q + 4), ER[q], OR[q])
+            YI[q + 4] = v('fsub', 'y%di' % (q + 4), EI[q], OI[q])
+    outp = ['x1', 'x11', 'x12', 'x13', 'x14', 'x15', 'x16', 'x17']
+    for j in range(8):
+        a, b = (YI[j], YR[j]) if inv else (YR[j], YI[j])
+        k.stn(2, [a, b], outp[j])
+    k.bump('x0', 16); k.bump('x3', 16)
+    for p in outp:
+        k.bump(p, 32)
+    pro = ['\tadd\tx0, x0, xzr', '\tmov\tx5, x3',             # x5 = s
+           '\tadd\tx3, x0, x4',                                  # im base
+           '\tmov\tx4, x5', '\tadd\tx5, x4, x4', '\tadd\tx6, x5, x4', '\tadd\tx7, x6, x4',
+           '\tadd\tx8, x7, x4', '\tadd\tx9, x8, x4', '\tadd\tx10, x9, x4',
+           '\tadd\tx11, x1, x4, lsl #1', '\tadd\tx12, x11, x4, lsl #1',
+           '\tadd\tx13, x12, x4, lsl #1', '\tadd\tx14, x13, x4, lsl #1',
+           '\tadd\tx15, x14, x4, lsl #1', '\tadd\tx16, x15, x4, lsl #1',
+           '\tadd\tx17, x16, x4, lsl #1',
+           '\tadrp\tx9, .Lc_r2', '\tldr\tq31, [x9, :lo12:.Lc_r2]',
+           '\tadd\tx9, x8, x4']
+    return k, pro, ['\tret'], [r for r in VPOOL if r != 'v31']
+
+
+def build(k, pool=VPOOL, tries=6, seeds=6):
+    """Modulo-schedule and allocate; over the first few feasible IIs and a
+    few random priority seeds keep the schedule llvm-mca rates best (the
+    model is close but not exact)."""
+    def sched(ii, seed):
         k.ops = [o for o in k.ops if not isinstance(o.ptr, tuple)]
-        modulo_schedule(k, ii_min=base)
-        base = k.ii + 1
-        try:
-            allocate(k, pool)
-        except RuntimeError as e:
-            err = e
-            continue
-        c = mca_cycles(steady_lines(k))
-        if best is None or c < best[0]:
-            best = (c, copy.deepcopy([(o.t) for o in k.ops]), k.ii, k.nstage)
-        feasible += 1
+        modulo_schedule(k, ii_min=ii, max_ii=ii, seed=seed)
+        allocate(k, pool)
+
+    k.ops = [o for o in k.ops if not isinstance(o.ptr, tuple)]
+    ii0 = modulo_schedule(k)
+    best, feasible, err = None, 0, None
+    for ii in range(ii0, ii0 + 60):
+        found = False
+        for seed in range(seeds):
+            try:
+                sched(ii, seed)
+            except RuntimeError as e:
+                err = e
+                continue
+            found = True
+            c = mca_cycles(steady_lines(k)) / k.U
+            if best is None or c < best[0]:
+                best = (c, ii, seed)
+        feasible += found
         if feasible >= tries:
             break
     if best is None:
         raise err
-    c, ts, ii, ns = best
-    k.ops = [o for o in k.ops if not isinstance(o.ptr, tuple)]
-    modulo_schedule(k, ii_min=ii)
-    allocate(k, pool)
+    c, ii, seed = best
+    sched(ii, seed)
     k.mca = c
     return k
 
 
+def mid4s4_k():
+    k, pro = mid4s4()
+    return k, pro, ['\tret'], VPOOL
+
+
+KERNELS = [('fft_a55_f32_mid4s4', mid4s4_k), ('fft_a55_f32_mid4q', mid4q),
+           ('fft_a55_f32_first4', lambda: first4(False)), ('fft_a55_f32_first4i', lambda: first4(True)),
+           ('fft_a55_f32_last4', lambda: last4(False)), ('fft_a55_f32_last4i', lambda: last4(True)),
+           ('fft_a55_f32_last8', lambda: last8(False)), ('fft_a55_f32_last8i', lambda: last8(True))]
+
+
 def main():
     check = '--check' in sys.argv
+    only = [a for a in sys.argv[1:] if not a.startswith('--')]
     out = ['/* Generated by tools/gen_fft_a55.py. Do not edit. */',
+           '\t.section\t.rodata', '\t.p2align 4',
+           '.Lc_r2:\t.float 0.70710678118654752, -0.70710678118654752, 0, 0',
            '\t.text', '\t.arch armv8.2-a+rdm']
-    k, pro = mid4s4()
-    build(k)
-    if check:
-        print('mid4s4: II %d stages %d mca %.1f' % (k.ii, k.nstage, k.mca),
-              file=sys.stderr)
-    out += ['', '\t.p2align 6', '\t.globl\tfft_a55_f32_mid4s4', '\t.hidden\tfft_a55_f32_mid4s4',
-            '\t.type\tfft_a55_f32_mid4s4, %function', 'fft_a55_f32_mid4s4:']
-    out += emit(k, pro, ['\tret'])
-    out += ['\t.size\tfft_a55_f32_mid4s4, .-fft_a55_f32_mid4s4']
+    hdr = ['/* Generated by tools/gen_fft_a55.py. Do not edit. */',
+           '/* Minimum iteration count of each generated kernel (pipeline depth). */']
+    for name, fn in KERNELS:
+        if only and name not in only:
+            continue
+        k, pro, epi, pool = fn()
+        build(k, pool)
+        hdr.append('#define %s_MIN %d' % (name.upper(), max(1, k.nstage - 1)))
+        if check:
+            print('%-22s II %3d stages %d unroll %d  llvm-mca %.1f cycles/iteration, %d ops' %
+                  (name, k.ii, k.nstage, k.U, k.mca, len(k.ops)), file=sys.stderr)
+        out += ['', '/* %s: II %d, %d stages, llvm-mca A55 %.1f cycles per iteration */' %
+                (name, k.ii, k.nstage, k.mca),
+                '\t.p2align 6', '\t.globl\t' + name, '\t.hidden\t' + name,
+                '\t.type\t%s, %%function' % name, name + ':']
+        if any(8 <= r < 16 for r in k.used_v):
+            pro = ['\tstp\td8, d9, [sp, #-64]!', '\tstp\td10, d11, [sp, #16]',
+                   '\tstp\td12, d13, [sp, #32]', '\tstp\td14, d15, [sp, #48]'] + pro
+            epi = ['\tldp\td10, d11, [sp, #16]', '\tldp\td12, d13, [sp, #32]',
+                   '\tldp\td14, d15, [sp, #48]', '\tldp\td8, d9, [sp], #64'] + epi
+        out += emit(k, pro, epi, loop_label='.L' + name)
+        out += ['\t.size\t%s, .-%s' % (name, name)]
     print('\n'.join(out))
+    for a in sys.argv[1:]:
+        if a.startswith('--header='):
+            with open(a.split('=', 1)[1], 'w') as f:
+                f.write('\n'.join(hdr) + '\n')
 
 
 if __name__ == '__main__':
