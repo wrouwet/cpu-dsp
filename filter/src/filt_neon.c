@@ -290,9 +290,12 @@ static inline float32x4_t hsum2(float32x4_t a, float32x4_t b)
     return vaddq_f32(vreinterpretq_f32_f64(vzip1q_f64(da, db)), vreinterpretq_f32_f64(vzip2q_f64(da, db)));
 }
 
-static void poly_neon(const struct filt_stage *st, const float *x, float *y, size_t J)
+/* M is a compile-time constant in each instance, so the eight window loads
+ * use immediate offsets from one pointer. */
+static inline __attribute__((always_inline)) void poly_m(const struct filt_stage *st, const float *x,
+                                                         float *y, size_t J, const int M)
 {
-    int L = st->L, M = st->M, T = st->T;
+    int L = st->L, T = st->T;
     const float *dup = st->taps + (size_t)L * T;      /* duplicated taps follow */
     for (int q = 0; q < L; q++) {
         const float *t = dup + (size_t)st->ph[q] * 2 * T;
@@ -302,17 +305,29 @@ static void poly_neon(const struct filt_stage *st, const float *x, float *y, siz
             const float *xb = xq + 2 * j * M;
             size_t s = 2 * (size_t)M;
             ACC_DECL;
-            for (int i = 0; i < T; i += 2, xb += 4) {
-                float32x4_t h = vld1q_f32(t + 2 * i);
-                a0 = vfmaq_f32(a0, vld1q_f32(xb), h);
-                a1 = vfmaq_f32(a1, vld1q_f32(xb + s), h);
-                a2 = vfmaq_f32(a2, vld1q_f32(xb + 2 * s), h);
-                a3 = vfmaq_f32(a3, vld1q_f32(xb + 3 * s), h);
-                a4 = vfmaq_f32(a4, vld1q_f32(xb + 4 * s), h);
-                a5 = vfmaq_f32(a5, vld1q_f32(xb + 5 * s), h);
-                a6 = vfmaq_f32(a6, vld1q_f32(xb + 6 * s), h);
-                a7 = vfmaq_f32(a7, vld1q_f32(xb + 7 * s), h);
+            /* software pipelined by hand: the loads of tap pair i + 2 issue
+             * between the FMLAs of pair i (in-order A55) */
+            float32x4_t h = vld1q_f32(t);
+            float32x4_t w0 = vld1q_f32(xb), w1 = vld1q_f32(xb + s), w2 = vld1q_f32(xb + 2 * s),
+                        w3 = vld1q_f32(xb + 3 * s), w4 = vld1q_f32(xb + 4 * s), w5 = vld1q_f32(xb + 5 * s),
+                        w6 = vld1q_f32(xb + 6 * s), w7 = vld1q_f32(xb + 7 * s);
+            for (int i = 2; i < T; i += 2) {
+                xb += 4;
+                float32x4_t nh = vld1q_f32(t + 2 * i);
+                a0 = vfmaq_f32(a0, w0, h); w0 = vld1q_f32(xb);
+                a1 = vfmaq_f32(a1, w1, h); w1 = vld1q_f32(xb + s);
+                a2 = vfmaq_f32(a2, w2, h); w2 = vld1q_f32(xb + 2 * s);
+                a3 = vfmaq_f32(a3, w3, h); w3 = vld1q_f32(xb + 3 * s);
+                a4 = vfmaq_f32(a4, w4, h); w4 = vld1q_f32(xb + 4 * s);
+                a5 = vfmaq_f32(a5, w5, h); w5 = vld1q_f32(xb + 5 * s);
+                a6 = vfmaq_f32(a6, w6, h); w6 = vld1q_f32(xb + 6 * s);
+                a7 = vfmaq_f32(a7, w7, h); w7 = vld1q_f32(xb + 7 * s);
+                h = nh;
             }
+            a0 = vfmaq_f32(a0, w0, h); a1 = vfmaq_f32(a1, w1, h);
+            a2 = vfmaq_f32(a2, w2, h); a3 = vfmaq_f32(a3, w3, h);
+            a4 = vfmaq_f32(a4, w4, h); a5 = vfmaq_f32(a5, w5, h);
+            a6 = vfmaq_f32(a6, w6, h); a7 = vfmaq_f32(a7, w7, h);
             float32x4_t o01 = hsum2(a0, a1), o23 = hsum2(a2, a3), o45 = hsum2(a4, a5), o67 = hsum2(a6, a7);
             if (L == 1) {
                 float *o = y + 2 * j;
@@ -329,6 +344,17 @@ static void poly_neon(const struct filt_stage *st, const float *x, float *y, siz
                 vst1q_lane_f64(o + 7 * L, vreinterpretq_f64_f32(o67), 1);
             }
         }
+    }
+}
+
+static void poly_neon(const struct filt_stage *st, const float *x, float *y, size_t J)
+{
+    switch (st->M) {
+    case 1: poly_m(st, x, y, J, 1); break;
+    case 2: poly_m(st, x, y, J, 2); break;
+    case 3: poly_m(st, x, y, J, 3); break;
+    case 4: poly_m(st, x, y, J, 4); break;
+    default: poly_m(st, x, y, J, 5); break;
     }
 }
 
