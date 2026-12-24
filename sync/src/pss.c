@@ -281,7 +281,21 @@ static void normalise(dsp_sync_pss *p, long cl, const double *inv, float *metric
     for (; i < ne; i++) e16[i] = (int16_t)(x[2 * i] * x[2 * i] + x[2 * i + 1] * x[2 * i + 1]);
     int32_t acc = 0;
     P[0] = 0;
-    for (i = 0; i < ne; i++) {
+    i = 0;
+#ifdef SYNC_NEON
+    /* prefix sums 4 at a time: in-vector scan (two shifted adds) + carry */
+    int32x4_t carry = vdupq_n_s32(0), z = vdupq_n_s32(0);
+    for (; i + 4 <= ne; i += 4) {
+        int32x4_t v = vmovl_s16(vld1_s16(e16 + i));
+        v = vaddq_s32(v, vextq_s32(z, v, 3));
+        v = vaddq_s32(v, vextq_s32(z, v, 2));
+        v = vaddq_s32(v, carry);
+        vst1q_s32(P + i + 1, v);
+        carry = vdupq_laneq_s32(v, 3);
+    }
+    acc = vgetq_lane_s32(carry, 0);
+#endif
+    for (; i < ne; i++) {
         acc += e16[i];
         P[i + 1] = acc;
     }

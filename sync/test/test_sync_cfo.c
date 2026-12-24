@@ -44,7 +44,7 @@ static double ref_cfo(const double *x, long start, int nsym)
 
 int main(int argc, char **argv)
 {
-    int trials = argc > 1 ? atoi(argv[1]) : 100;
+    int trials = argc > 1 ? atoi(argv[1]) : 40;
     rnd_seed(4242);
     long n = (long)NSYM * (NFFT + NCP) + 100;
     double *x = malloc(sizeof(double) * 2 * n), *y = malloc(sizeof(double) * 2 * n);

@@ -74,16 +74,22 @@ void d2s16(const double *x, int16_t *y, long n, double scale)
 
 void dft_d(const double *x, double *X, int n, int sign)
 {
+    double *w = malloc(sizeof(double) * 2 * n);   /* e^{sign j 2 pi m / n} */
+    for (int m = 0; m < n; m++) {
+        w[2 * m] = cos(PI2 * m / n);
+        w[2 * m + 1] = sign * sin(PI2 * m / n);
+    }
     for (int k = 0; k < n; k++) {
         double ar = 0, ai = 0;
-        for (int t = 0; t < n; t++) {
-            double a = sign * PI2 * (double)((long)k * t % n) / n, c = cos(a), s = sin(a);
+        for (int t = 0, m = 0; t < n; t++, m = (m + k) % n) {
+            double c = w[2 * m], s = w[2 * m + 1];
             ar += x[2 * t] * c - x[2 * t + 1] * s;
             ai += x[2 * t] * s + x[2 * t + 1] * c;
         }
         X[2 * k] = ar;
         X[2 * k + 1] = ai;
     }
+    free(w);
 }
 
 void filler(double *x, long n)
