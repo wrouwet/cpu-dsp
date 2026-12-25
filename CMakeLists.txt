@@ -172,3 +172,7 @@ endif()
 if(EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/eq/CMakeLists.txt)   # channel estimation and equalization
   add_subdirectory(eq)
 endif()
+# cpu-dsp modulation library (modem/), built with the rest when present
+if(EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/modem/CMakeLists.txt)
+  add_subdirectory(modem)
+endif()

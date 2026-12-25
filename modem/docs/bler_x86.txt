@@ -1,0 +1,72 @@
+DVB 32APSK 3/4 frame 0 (LDPC 3/4, N=64800), Es/N0 12.60 dB, 200 frames
+  cs16      FER 0.2300
+  cf32      FER 0.2150
+  float-ref FER 0.2150
+DVB 32APSK 3/4 frame 0 (LDPC 3/4, N=64800), Es/N0 12.80 dB, 200 frames
+  cs16      FER 0.0000
+  cf32      FER 0.0000
+  float-ref FER 0.0000
+DVB 32APSK 3/4 frame 0 (LDPC 3/4, N=64800), Es/N0 13.00 dB, 200 frames
+  cs16      FER 0.0000
+  cf32      FER 0.0000
+  float-ref FER 0.0000
+DVB 4+12+20+28APSK 132/180 frame 0 (LDPC 132/180, N=64800), Es/N0 14.60 dB, 100 frames
+  cs16      FER 0.8500
+  cf32      FER 0.8500
+  float-ref FER 0.8500
+DVB 4+12+20+28APSK 132/180 frame 0 (LDPC 132/180, N=64800), Es/N0 14.80 dB, 100 frames
+  cs16      FER 0.0000
+  cf32      FER 0.0000
+  float-ref FER 0.0000
+DVB 4+12+20+28APSK 132/180 frame 0 (LDPC 132/180, N=64800), Es/N0 15.00 dB, 100 frames
+  cs16      FER 0.0000
+  cf32      FER 0.0000
+  float-ref FER 0.0000
+NR 16qam A=8000 R=658/1024 BG1 Z=384 E=12488, 1000 frames
+  cs16      SNR  8.50 dB BLER 0.8340
+  cf32      SNR  8.50 dB BLER 0.8340
+  float-ref SNR  8.50 dB BLER 0.8340
+NR 16qam A=8000 R=658/1024 BG1 Z=384 E=12488, 1000 frames
+  cs16      SNR  8.60 dB BLER 0.5410
+  cf32      SNR  8.60 dB BLER 0.5480
+  float-ref SNR  8.60 dB BLER 0.5480
+NR 16qam A=8000 R=658/1024 BG1 Z=384 E=12488, 1000 frames
+  cs16      SNR  8.70 dB BLER 0.2120
+  cf32      SNR  8.70 dB BLER 0.2070
+  float-ref SNR  8.70 dB BLER 0.2070
+NR 64qam A=8000 R=772/1024 BG1 Z=384 E=10644, 1000 frames
+  cs16      SNR 15.40 dB BLER 0.7090
+  cf32      SNR 15.40 dB BLER 0.7020
+  float-ref SNR 15.40 dB BLER 0.7010
+NR 64qam A=8000 R=772/1024 BG1 Z=384 E=10644, 1000 frames
+  cs16      SNR 15.50 dB BLER 0.3940
+  cf32      SNR 15.50 dB BLER 0.4050
+  float-ref SNR 15.50 dB BLER 0.4050
+NR 64qam A=8000 R=772/1024 BG1 Z=384 E=10644, 1000 frames
+  cs16      SNR 15.60 dB BLER 0.1650
+  cf32      SNR 15.60 dB BLER 0.1670
+  float-ref SNR 15.60 dB BLER 0.1670
+NR 256qam A=8000 R=682/1024 BG1 Z=384 E=12048, 1000 frames
+  cs16      SNR 18.30 dB BLER 0.8350
+  cf32      SNR 18.30 dB BLER 0.8180
+  float-ref SNR 18.30 dB BLER 0.8180
+NR 256qam A=8000 R=682/1024 BG1 Z=384 E=12048, 1000 frames
+  cs16      SNR 18.40 dB BLER 0.5900
+  cf32      SNR 18.40 dB BLER 0.5960
+  float-ref SNR 18.40 dB BLER 0.5960
+NR 256qam A=8000 R=682/1024 BG1 Z=384 E=12048, 1000 frames
+  cs16      SNR 18.50 dB BLER 0.3090
+  cf32      SNR 18.50 dB BLER 0.3070
+  float-ref SNR 18.50 dB BLER 0.3070
+NR 256qam A=8000 R=682/1024 BG1 Z=384 E=12048, 1000 frames
+  cs16      rv0 @16.50 dB BLER 1.0000 | rv2 @17.50 dB BLER 1.0000 | combined BLER 0.0000
+  cf32      rv0 @16.50 dB BLER 1.0000 | rv2 @17.50 dB BLER 1.0000 | combined BLER 0.0000
+  float-ref rv0 @16.50 dB BLER 1.0000 | rv2 @17.50 dB BLER 1.0000 | combined BLER 0.0000
+NR 64qam A=8000 R=772/1024 BG1 Z=384 E=10644, 1000 frames
+  cs16      rv0 @13.50 dB BLER 1.0000 | rv2 @14.50 dB BLER 1.0000 | combined BLER 0.0000
+  cf32      rv0 @13.50 dB BLER 1.0000 | rv2 @14.50 dB BLER 1.0000 | combined BLER 0.0000
+  float-ref rv0 @13.50 dB BLER 1.0000 | rv2 @14.50 dB BLER 1.0000 | combined BLER 0.0000
+NR 16qam A=8000 R=658/1024 BG1 Z=384 E=12488, 1000 frames
+  cs16      rv0 @ 6.50 dB BLER 1.0000 | rv2 @ 7.00 dB BLER 1.0000 | combined BLER 0.0000
+  cf32      rv0 @ 6.50 dB BLER 1.0000 | rv2 @ 7.00 dB BLER 1.0000 | combined BLER 0.0000
+  float-ref rv0 @ 6.50 dB BLER 1.0000 | rv2 @ 7.00 dB BLER 1.0000 | combined BLER 0.0000
