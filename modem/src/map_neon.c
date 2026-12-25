@@ -54,7 +54,19 @@ static const uint8x16_t qbit = {0x80, 0x40, 0x20, 0x10, 8, 4, 2, 1, 0x80, 0x40, 
 static size_t qpsk_cs16(const uint8_t *bits, size_t nsym, dsp_cs16_t *x)
 {
     const int16x8_t pa = vdupq_n_s16(5793), na = vdupq_n_s16(-5793);   /* round(8192 / sqrt 2) */
+    const uint8x16_t sel[4] = {{0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 1, 1, 1, 1},
+                               {2, 2, 2, 2, 2, 2, 2, 2, 3, 3, 3, 3, 3, 3, 3, 3},
+                               {4, 4, 4, 4, 4, 4, 4, 4, 5, 5, 5, 5, 5, 5, 5, 5},
+                               {6, 6, 6, 6, 6, 6, 6, 6, 7, 7, 7, 7, 7, 7, 7, 7}};
     size_t k = 0;
+    for (; k + 32 <= nsym; k += 32) {   /* 8 bytes -> 32 symbols, four independent chains */
+        uint8x16_t b8 = vcombine_u8(vld1_u8(bits + k / 4), vdup_n_u8(0));
+        for (int j = 0; j < 4; j++) {
+            int8x16_t msk = vreinterpretq_s8_u8(vtstq_u8(vqtbl1q_u8(b8, sel[j]), qbit));
+            vst1q_s16((int16_t *)(x + k + 8 * j), vbslq_s16(vreinterpretq_u16_s16(vmovl_s8(vget_low_s8(msk))), na, pa));
+            vst1q_s16((int16_t *)(x + k + 8 * j + 4), vbslq_s16(vreinterpretq_u16_s16(vmovl_high_s8(msk)), na, pa));
+        }
+    }
     for (; k + 8 <= nsym; k += 8) {   /* 2 bytes -> 8 symbols */
         uint8x8_t b2 = vreinterpret_u8_u16(vld1_dup_u16((const uint16_t *)(bits + k / 4)));
         uint8x16_t bb = vcombine_u8(vdup_lane_u8(b2, 0), vdup_lane_u8(b2, 1));

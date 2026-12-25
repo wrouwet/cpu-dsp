@@ -10,6 +10,11 @@
  *       reports each transmission alone and the combination.
  *   bler_modem dvb <frame> "<MODCOD>" <Es/N0 dB> <frames>
  *       DVB-S2/S2X: BCH + LDPC, bit interleaver, mapping.
+ *   bler_modem acc
+ *       LLR accuracy of each demapper against exact max-log.
+ *
+ * Built with -DWITH_ARMRAL (and libarmral), ArmRAL's demodulator is a
+ * fourth demapper for QPSK..256QAM (cs16 Q2.13 input, ulp = 512 n0 / d).
  *
  * scheme: qpsk 16qam 64qam 256qam 1024qam.
  */
@@ -20,6 +25,9 @@
 #include "dsp/modem.h"
 #include "dvb/dvb.h"
 #include "nr5g/nr5g.h"
+#ifdef WITH_ARMRAL
+#include "armral.h"
+#endif
 
 static uint64_t rs = 88172645463325252ull;
 static double urand(void)
@@ -54,8 +62,13 @@ static void ref_demod(const dsp_mod_t *m, const dsp_cf32_t *x, size_t n, double 
     }
 }
 
+#ifdef WITH_ARMRAL
+enum { NDEM = 4 };
+static const char *dname[NDEM] = {"cs16", "cf32", "float-ref", "ArmRAL"};
+#else
 enum { NDEM = 3 };
 static const char *dname[NDEM] = {"cs16", "cf32", "float-ref"};
+#endif
 
 static void channel(const dsp_mod_t *m, const uint8_t *bits, size_t n, double n0, dsp_cf32_t *x, dsp_cs16_t *y)
 {
@@ -77,8 +90,66 @@ static void demod(int dm, const dsp_mod_t *m, const dsp_cf32_t *x, const dsp_cs1
         dsp_demod_llr_cs16_i8(m, y, n, (float)n0, NULL, llr);
     else if (dm == 1)
         dsp_demod_llr_cf32_i8(m, x, n, (float)n0, NULL, llr);
-    else
+    else if (dm == 2)
         ref_demod(m, x, n, n0, llr);
+#ifdef WITH_ARMRAL
+    else {
+        /* ArmRAL scales by 1/ulp: the same LLR scale as ours (4 x natural,
+         * exact on its linear segments) is ulp = 512 n0 / d (integer). */
+        const int q = dsp_mod_bits(m);
+        const double d = dsp_mod_points(m)[0].re > 0 ? 1 / sqrt(q == 2 ? 2 : q == 4 ? 10 : q == 6 ? 42 : 170) : 0;
+        long ulp = lrint(512 * n0 / d);
+        ulp = ulp < 2 ? 2 : ulp > 32768 ? 32768 : ulp;
+        armral_modulation_type at = q == 2 ? ARMRAL_MOD_QPSK : q == 4 ? ARMRAL_MOD_16QAM
+                                  : q == 6 ? ARMRAL_MOD_64QAM : ARMRAL_MOD_256QAM;
+        armral_demodulation((uint32_t)n, (uint16_t)ulp, at, (const armral_cmplx_int16_t *)y, llr);
+    }
+#endif
+}
+
+/* LLR accuracy against exact max-log (double, rounded to the same scale) */
+static int run_acc(int argc, char **argv)
+{
+    const char *names[] = {"qpsk", "16qam", "64qam", "256qam", "1024qam"};
+    printf("%-8s %5s | %-26s | mean |err|, max |err|, share |err| > 1 (int8 LSB)\n", "scheme", "SNR", "demapper");
+    for (int sch = 0; sch < 4 + (NDEM == 3); sch++) {
+        const dsp_mod_t *m = dsp_mod_nr(DSP_MOD_QPSK + sch);
+        const int q = dsp_mod_bits(m);
+        const size_t n = 4096;
+        uint8_t *b = malloc(n * q);
+        int8_t *ref = malloc(n * q), *l = malloc(n * q);
+        dsp_cf32_t *x = malloc(n * sizeof *x);
+        dsp_cs16_t *y = malloc(n * sizeof *y);
+        const double snr0[5] = {0, 4, 10, 16, 22};
+        for (int si = 0; si < 3; si++) {
+            double snr = snr0[sch] + 6 * si, n0 = pow(10, -snr / 10);
+            for (size_t i = 0; i < n * q; i++)
+                b[i] = urand() < 0.5;
+            channel(m, b, n, n0, x, y);
+            for (size_t k = 0; k < n; k++) {   /* reference on the cs16 input */
+                x[k].re = y[k].re / 8192.0f;
+                x[k].im = y[k].im / 8192.0f;
+            }
+            ref_demod(m, x, n, n0, ref);
+            for (int dm = 0; dm < NDEM; dm++) {
+                if (dm == 2)
+                    continue;
+                demod(dm, m, x, y, n, n0, l);
+                double s = 0, mx = 0;
+                long big = 0;
+                for (size_t i = 0; i < n * q; i++) {
+                    double e = fabs((double)l[i] - ref[i]);
+                    s += e;
+                    mx = e > mx ? e : mx;
+                    big += e > 1;
+                }
+                printf("%-8s %5.1f | %-26s | %6.2f %5.0f %6.2f%%\n", names[sch], snr, dname[dm], s / (n * q), mx,
+                       100.0 * big / (n * q));
+            }
+        }
+    }
+    (void)argc; (void)argv;
+    return 0;
 }
 
 static int run_nr(int argc, char **argv)
@@ -230,6 +301,8 @@ int main(int argc, char **argv)
         r = run_nr(argc, argv);
     else if (argc > 1 && !strcmp(argv[1], "dvb"))
         r = run_dvb(argc, argv);
+    else if (argc > 1 && !strcmp(argv[1], "acc"))
+        r = run_acc(argc, argv);
     if (r == 2)
         fprintf(stderr, "usage: see the comment at the top of bler_modem.c\n");
     return r;
