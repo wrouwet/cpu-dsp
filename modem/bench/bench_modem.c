@@ -1,11 +1,20 @@
-/* Throughput of the mapper and demapper (ns and cycles per symbol at the
- * given clock). Run pinned on an idle core: taskset -c N bench_modem [GHz] */
+/* Throughput of the mapper and demapper (cycles per symbol at the given
+ * clock). Run pinned on an idle core: taskset -c N bench_modem [GHz]
+ *
+ * With ArmRAL (AArch64, e.g. GitHub's Arm runner):
+ *   gcc -O2 -DWITH_ARMRAL modem/bench/bench_modem.c -Imodem/include -Imodem/src \
+ *       -Iarmral/include build/modem/libdsp_modem_internal.a armral/build/libarmral.a -lstdc++ -lm
+ * adds ArmRAL's modulation (packed bits -> Q2.13) and demodulation (Q2.13
+ * -> int8) for QPSK..256QAM on the same data. */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
 #include "dsp/modem.h"
 #include "modem_internal.h"
+#ifdef WITH_ARMRAL
+#include "armral.h"
+#endif
 
 static double now(void)
 {
@@ -69,6 +78,30 @@ int main(int argc, char **argv)
             r[v] = (t1 - t0) / reps / ns * 1e9 * ghz;
         }
         printf("%-20s %8.2f %8.2f %8.2f %8.2f %8.2f %8.2f\n", m->name, r[0], r[1], r[2], r[3], r[4], r[5]);
+#ifdef WITH_ARMRAL
+        if (m->kind == MODK_QAM && m->bits >= 2 && m->bits <= 8) {
+            armral_modulation_type at = m->bits == 2 ? ARMRAL_MOD_QPSK : m->bits == 4 ? ARMRAL_MOD_16QAM
+                                      : m->bits == 6 ? ARMRAL_MOD_64QAM : ARMRAL_MOD_256QAM;
+            double ra[2];
+            for (int v = 0; v < 2; v++) {
+                int reps = 0;
+                double t0 = now(), t1;
+                size_t ns = v ? N : (size_t)(N * 8 / 10 / m->bits * 10 / 8);
+                do {
+                    for (int i = 0; i < 16; i++) {
+                        if (v)
+                            armral_demodulation(N, 128, at, (const armral_cmplx_int16_t *)y, l8);
+                        else
+                            armral_modulation((uint32_t)(ns * m->bits), at, pk, (armral_cmplx_int16_t *)y);
+                    }
+                    reps += 16;
+                    t1 = now();
+                } while (t1 - t0 < 0.05);
+                ra[v] = (t1 - t0) / reps / ns * 1e9 * ghz;
+            }
+            printf("%-20s %8s %8.2f %8s %8s %8.2f %8s   (ArmRAL)\n", "", "", ra[0], "", "", ra[1], "");
+        }
+#endif
     }
     return 0;
 }
