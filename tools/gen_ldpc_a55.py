@@ -5,12 +5,10 @@ AArch64 assembly scheduled for the Cortex-A55 in-order pipeline.
 The arithmetic is exactly that of KN(chunk) in ldpc_kernel.inc with FAST=1,
 LAST=0. The loop is software pipelined: one iteration finishes chunk k
 (c2v, APP update, stores, pointer step) and starts chunk k+1 (loads, v, |v|,
-min1/min2, sign). Instructions are placed by a list scheduler driven by a
-model of the A55 issue rules as llvm-mca implements them: two instructions
-per cycle in order, a 128-bit ASIMD op takes both FP pipes for a cycle, one
-load and one store per cycle, and register writes retire in program order
-(a short-latency op cannot issue until it would write back no earlier than
-the op before it).
+min1/min2, sign). Instructions are placed by a list scheduler and an
+annealer driven by the issue rules measured on a Cortex-A55 (i.MX 95; see
+a55sched.HwMachine and docs/design.md). GEN_MODEL=mca schedules with
+llvm-mca's rules instead.
 
   void ldpc_a55_<D>_<G>(int8_t **p, const uint32_t *st, int8_t *cv,
                         const int8_t *ch, int8_t *h, long n, long negz,
@@ -22,7 +20,7 @@ has lanes past Z). Chunk k+1 is loaded before chunk k is stored, so the
 caller must not let one call cover chunks whose windows overlap (Z < 32)
 or the last chunk of a row with two chunks.
 
-Usage: tools/gen_ldpc_a55.py > src/ldpc_dec_a55.S
+Usage: tools/gen_ldpc_a55.py 60 > src/ldpc_dec_a55.S   (60 list schedules per block)
        GEN_TARGET=a78 tools/gen_ldpc_a55.py > src/ldpc_dec_a78.S
 
 GEN_TARGET=a78 emits the out-of-order variant ldpc_a78_<D>_<G> (same
@@ -48,6 +46,32 @@ SEARCH = int(os.environ.get("GEN_SEARCH", 300))   # annealing steps per instruct
 TARGET = os.environ.get("GEN_TARGET", "a55")
 ST1 = TARGET == 'a78'   # a78: column stores as ST1 (off when GPRs run out)
 ROUNDS = 2
+# The A55 kernels are scheduled with the issue rules measured on silicon
+# (a55sched.HwMachine). SPLIT: 16-byte loads done as LDR D + LDR X + INS,
+# whose three parts each pair with an ASIMD op where LDR Q blocks two cycles
+# ('a': columns, 'c': c2v and channel); chosen per kernel by modelled cycles.
+HW = a55sched.HW = TARGET == 'a55' and os.environ.get("GEN_MODEL", "hw") == 'hw'
+SPLIT = ''
+
+
+def load16(b, d, fq, flo, fhi, sq, slo, shi, split, blk, tag, after=(), redef=None):
+    """Load 16 bytes into value d; returns the op that defines d."""
+    if not split:
+        o = b.add(Op('ldr', 'ldr\tq{d0n}, ' + fq, [d], sq, lat=(5 if HW else 4) if sq[-1] == 'xl' else (5 if HW else 3), ld=1))
+        o.blk = 2 * blk
+        o.after |= set(after)
+        o.redef = redef
+        return o
+    lo = d if redef else 'lo' + tag
+    l = b.add(Op('ldr', 'ldr\td{d0n}, ' + flo, [lo], slo, lat=4, ld=1))
+    l.after |= set(after)
+    l.redef = redef
+    h = b.add(Op('ldr', 'ldr\t{d0}, ' + fhi, ['th' + tag], shi, lat=3, ld=1))
+    h.after |= set(after) | {len(b.ops) - 2}
+    l.blk = h.blk = blk
+    o = b.add(Op('ins', 'ins\t{d0}.d[1], {s1}', [d], [lo, 'th' + tag], lat=2, alu=1))
+    o.tied = redef is None
+    return o
 
 
 def build_chunk_ops(b, D, G, do_p2, do_p1, keep_mag, W=99, K=0, live_off=0,
@@ -123,7 +147,8 @@ def build_chunk_ops(b, D, G, do_p2, do_p1, keep_mag, W=99, K=0, live_off=0,
             if e < D:
                 if not ST1:
                     s1 = b.add(Op('str', 'str\tq{s0n}, [{s1}, {s2}]', [], ['an%d' % e, sptr(e), 'xs'],
-                                  lat=1, st=1, ooo=True))
+                                      lat=1, st=1, ooo=True))
+                    s1.blk = int(HW)        # columns: most shifts are unaligned
                     use(s1, sptr(e), 'xs')
                 s2 = b.add(Op('str', 'str\tq{s0n}, [{s1}, #%d]' % (16 * e), [], ['cvn%d' % e, 'cv'],
                               lat=1, st=1, ooo=True))
@@ -146,7 +171,9 @@ def build_chunk_ops(b, D, G, do_p2, do_p1, keep_mag, W=99, K=0, live_off=0,
             if ST1:     # not before the edge's store: frees GPR temporaries
                 u.after.add(last[e])
             dst = (np if (e < K and (do_p1 or sp != 'p')) else 'p') + str(e)
-            m = b.add(Op('madd', 'madd\t{d0}, {s0}, {s1}, {s2}', [dst], ['t%d' % e, 'negz', sptr(e)],
+            m = b.add(Op('smaddl', 'smaddl\t{d0}, {s0w}, {s1w}, {s2}', [dst], ['t%d' % e, 'negz', sptr(e)],
+                         lat=3, mac=1) if HW else   # MADD X holds the multiplier for two cycles
+                      Op('madd', 'madd\t{d0}, {s0}, {s1}, {s2}', [dst], ['t%d' % e, 'negz', sptr(e)],
                          lat=4, mac=1))
             m.redef = dst
             if e < K and do_p1 and movback and dst != 'p%d' % e:
@@ -163,16 +190,18 @@ def build_chunk_ops(b, D, G, do_p2, do_p1, keep_mag, W=99, K=0, live_off=0,
             ve, me = 'V%d' % e, ('M%d' % e if keep_mag else 'mg%d' % e)
             if e < D:
                 pe = (np if (e < K and do_p2) else 'p') + str(e)
-                la = b.add(Op('ldr', 'ldr\tq{d0n}, [{s0}, {s1}]', ['a%d' % e], [pe, 'xl'], lat=4, ld=1))
-                lc = b.add(Op('ldr', 'ldr\tq{d0n}, [{s0}, #%d]' % (coff + 16 * e), ['c%d' % e], ['cv'],
-                              lat=3, ld=1))
-                if do_p2:   # not before this chunk's edge e is under way
-                    la.after.add(first[e])
-                    lc.after.add(first[e])
+                aft = [first[e]] if do_p2 else []   # not before this chunk's edge e is under way
+                co = coff + 16 * e
+                load16(b, 'a%d' % e, '[{s0}, {s1}]', '[{s0}, {s1}]', '[{s0}, {s1}]', [pe, 'xl'],
+                       [pe, 'xl'], [pe, 'xm'], 'a' in SPLIT, int(HW), 'a%d' % e, aft)
+                load16(b, 'c%d' % e, '[{s0}, #%d]' % co, '[{s0}, #%d]' % co, '[{s0}, #%d]' % (co + 8),
+                       ['cv'], ['cv'], ['cv'], 'c' in SPLIT, 0, 'c%d' % e, aft)
                 o = vop(b, 'sqsub', ve, 'a%d' % e, 'c%d' % e)
             else:
-                o = b.add(Op('ldr', 'ldr\tq{d0n}, [{s0}, {s1}]', [ve], ['ch', 'xl'], lat=4, ld=1))
-            o.redef = ve
+                o = load16(b, ve, '[{s0}, {s1}]', '[{s0}, {s1}]', '[{s0}, {s1}]', ['ch', 'xl'],
+                           ['ch', 'xl'], ['ch', 'xm'], 'c' in SPLIT, 0, 'h', (), ve)
+            if e < D:
+                o.redef = ve
             o = vop(b, 'sqabs', me, ve)
             if keep_mag:
                 o.redef = me
@@ -205,6 +234,9 @@ def build_chunk_ops(b, D, G, do_p2, do_p1, keep_mag, W=99, K=0, live_off=0,
         if do_p2:
             x = Op('add', 'add\t{d0}, {s0}, #16', ['xl'], ['xl'], lat=3, alu=1); x.redef = 'xl'
             tail.append(x)
+            if SPLIT:
+                x = Op('add', 'add\t{d0}, {s0}, #16', ['xm'], ['xm'], lat=1, alu=1); x.redef = 'xm'
+                tail.append(x)
     for o in b.ops[np2:]:
         o.p1 = do_p2      # next-chunk work: must not starve the current chunk of registers
     if do_p2:
@@ -241,16 +273,20 @@ def gen_kernel(D, G, tries):
 
 
 def gen_kernel_a(D, G, tries):
+    global SPLIT
     best = None
     for keep_mag in (True, False):
-        try:
-            r = gen_kernel_1(D, G, tries, keep_mag, False)
-        except RuntimeError:
-            continue
-        if best is None or r[1] < best[1]:
-            best = r + (keep_mag,)
+        for split in ('', 'c', 'a', 'ac') if HW else ('',):
+            SPLIT = split
+            try:
+                r = gen_kernel_1(D, G, tries, keep_mag, False)
+            except RuntimeError:
+                continue
+            if best is None or r[1] < best[1]:
+                best = r + (keep_mag, split)
     if best is None:
         raise RuntimeError('schedule failed D=%d G=%d' % (D, G))
+    SPLIT = best[3]
     return gen_kernel_1(D, G, tries, best[2], SEARCH > 0 and TARGET != 'a78')
 
 
@@ -282,7 +318,11 @@ def gen_kernel_1(D, G, tries, keep_mag, anneal):
     free = [r for r in gp if r not in args]
     fixed['xs'] = free.pop(0)
     fixed['xl'] = free.pop(0)
+    if SPLIT:
+        fixed['xm'] = free.pop(0)       # xl + 8
     fixed['wst'] = free.pop(0)
+    if HW:      # x0 (reloaded at the end) and x29 are free after the pointer loads
+        free += ['x29', 'x0']
     for e in range(D):
         fixed['p%d' % e] = free.pop(0)
     K = 0 if TARGET == 'a78' else max(0, min(D, len(free) - 3))
@@ -292,11 +332,12 @@ def gen_kernel_1(D, G, tries, keep_mag, anneal):
     if len(xpool) < 2:
         raise ValueError('out of GPRs')
     used_x = set(v for v in fixed.values() if v[0] == 'x') | set(xpool)
-    csx = sorted([r for r in used_x if r in ['x%d' % i for i in range(19, 29)] + ['x30']],
+    csx = sorted([r for r in used_x if r in ['x%d' % i for i in range(19, 31)]],
                  key=lambda r: int(r[1:]))
     csx_pairs = [csx[i:i + 2] for i in range(0, len(csx), 2)]
     live_off = 16 * len(csx_pairs) + 64
-    frame = live_off + 16
+    save0 = 'x0' in used_x      # x0 lent out: saved after the live mask
+    frame = live_off + 16 + 16 * save0
     def block(kind, W=99):
         b = Block()
         a = dict(W=W, K=K, live_off=live_off)
@@ -379,15 +420,26 @@ def gen_kernel_1(D, G, tries, keep_mag, anneal):
             L.append('\tldp\t%s, %s, [x0, #%d]' % (fixed['p%d' % e], fixed['p%d' % (e + 1)], 8 * e))
         else:
             L.append('\tldr\t%s, [x0, #%d]' % (fixed['p%d' % e], 8 * e))
+    if SPLIT:
+        L.append('\tmov\t%s, #8' % fixed['xm'])
+    if save0:
+        L.append('\tstr\tx0, [sp, #%d]' % (live_off + 16))
     emit = lambda out: [L.append(fmt(o, reg)) for o, reg, _ in out]
     emit(pro[1])
     L.append('\tmov\t%s, #16' % fixed['xl'])
+    if SPLIT:
+        L.append('\tmov\t%s, #24' % fixed['xm'])
     L.append('\tsubs\tx5, x5, #1')
     L.append('\tb.eq\t2f')
     L.append('1:')
-    L.extend(pair_stores([fmt(o, reg) for o, reg, _ in body[1]]))
+    if HW:      # STP Q costs as much as two STR Q, which can pair with loads
+        emit(body[1])
+    else:
+        L.extend(pair_stores([fmt(o, reg) for o, reg, _ in body[1]]))
     L.append('2:')
     emit(epi[1])
+    if save0:
+        L.append('\tldr\tx0, [sp, #%d]' % (live_off + 16))
     for e in range(D):
         L.append('\tadd\t%s, %s, %s' % (fixed['p%d' % e], fixed['p%d' % e], fixed['xs']))
     for e in range(0, D, 2):

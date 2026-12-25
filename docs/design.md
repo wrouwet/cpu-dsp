@@ -139,6 +139,50 @@ about 60 cycles is the floor of this arithmetic. Whether real silicon
 honours the in-order write-back rule as strictly as the model is the open
 question for the hardware.
 
+### Measured on silicon: the model's rules were wrong (2026-12-25)
+
+Timed on an NXP FRDM-IMX95-PRO (6x Cortex-A55, 1.8 GHz, one pinned core,
+cycle counter around probe loops of independent instructions). Against
+the llvm-mca rules listed above:
+
+- there is no in-order write-back rule: `sqabs` followed by an independent
+  `eor` issues in 2 cycles;
+- `ldr q` holds the load pipe for two cycles in which no ASIMD op issues;
+  `ldr d`, `ldr x` and `ins v.d[1], x` each pair behind an ASIMD op, so a
+  16-byte load split into those three costs no ASIMD cycle;
+- `str q` never pairs with an ASIMD op, and `stp q` costs as much as two
+  `str q`: store pairing gains nothing here;
+- `sshr` is a full q-form op; 64-bit `madd` costs about two cycles
+  (`smaddl` one);
+- accesses not aligned to 8 bytes (`str q`: 16) block issue: `ldr q` 4
+  cycles in all, `str q` 2, each half of a split load 1, and one more when
+  another access follows in the next cycle.
+
+`a55sched.HwMachine` implements these rules. On 220 random sequences of
+independent instructions it predicts the measured cycles exactly for 206,
+and for 177 of 220 with unaligned accesses mixed in (sums within 2%).
+Cycles per chunk with the shifts of BG1, call overhead excluded:
+
+| Row | llvm-mca schedule | measured-rule schedule |
+|---|---|---|
+| degree 4 + degree-1 | 114 | 100 |
+| degree 8 + degree-1 | 214 | 193 |
+| degree 19 | 448 | 433 |
+
+Decoder, 10 fixed iterations, us per code block (GCC 13.3, `bench_ldpc 0.3`):
+
+| Code (Z = 384) | before | after |
+|---|---|---|
+| BG1 R=1/3 | 1160 | 1083 |
+| BG1 R=1/2 | 767 | 725 |
+| BG1 R=8/9 | 284 | 276 |
+| BG2 R=1/5 | 717 | 654 |
+| BG2 R=2/3 | 183 | 171 |
+
+The loop bodies still run about 10-15% above HwMachine's count with real
+shifts. The encoder and turbo kernels are still scheduled with the
+llvm-mca rules.
+
 ## CRC, bit packing and small-block codes (2026-12-22)
 
 CRC: leading zero bits don't change a zero-initialised CRC, so inputs are
