@@ -114,11 +114,17 @@ void dsp_ofdm_layer_map_cf32(const dsp_cf32_t *d, unsigned L, size_t n, dsp_cf32
         }
     } else if (L == 4) {
         uint64_t *a = (uint64_t *)x[0], *b = (uint64_t *)x[1], *c = (uint64_t *)x[2], *e = (uint64_t *)x[3];
-        for (; i + 2 <= n; i += 2) {
+        /* two steps per iteration: the loads of the second hide the
+         * load-to-use latency of the first on the in-order A55 */
+        for (; i + 4 <= n; i += 4) {
             uint64x2_t q0 = vld1q_u64(s + 4 * i), q1 = vld1q_u64(s + 4 * i + 2);
             uint64x2_t q2 = vld1q_u64(s + 4 * i + 4), q3 = vld1q_u64(s + 4 * i + 6);
+            uint64x2_t r0 = vld1q_u64(s + 4 * i + 8), r1 = vld1q_u64(s + 4 * i + 10);
+            uint64x2_t r2 = vld1q_u64(s + 4 * i + 12), r3 = vld1q_u64(s + 4 * i + 14);
             vst1q_u64(a + i, vzip1q_u64(q0, q2)); vst1q_u64(b + i, vzip2q_u64(q0, q2));
             vst1q_u64(c + i, vzip1q_u64(q1, q3)); vst1q_u64(e + i, vzip2q_u64(q1, q3));
+            vst1q_u64(a + i + 2, vzip1q_u64(r0, r2)); vst1q_u64(b + i + 2, vzip2q_u64(r0, r2));
+            vst1q_u64(c + i + 2, vzip1q_u64(r1, r3)); vst1q_u64(e + i + 2, vzip2q_u64(r1, r3));
         }
     }
     for (; i < n; i++)
