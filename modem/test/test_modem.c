@@ -468,6 +468,17 @@ static void test_llr(int verbose)
                     }
                 CHECK(!bad8 && !bad16, "%s cs16 simd/scalar ps=%d: %d %d", m->name, ps, bad8, bad16);
             }
+            /* absolute scale (HARQ): doubling n0 halves every unsaturated LLR */
+            {
+                int16_t a16[NS * 10], b16[NS * 10];
+                dsp_demod_llr_cf32_i16(m, x, NS, (float)n0, NULL, a16);
+                dsp_demod_llr_cf32_i16(m, x, NS, (float)(2 * n0), NULL, b16);
+                int bad = 0;
+                for (int i = 0; i < NS * q; i++)
+                    if (abs(a16[i]) < 32000)
+                        bad += fabs(b16[i] - a16[i] / 2.0) > 1.0;
+                CHECK(!bad, "%s LLR scale not proportional to 1/n0 (%d)", m->name, bad);
+            }
             /* per-symbol SINR == block n0 when all equal */
             for (int k = 0; k < NS; k++)
                 sinr[k] = 1 / (float)n0;
