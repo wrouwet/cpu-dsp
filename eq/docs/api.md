@@ -16,8 +16,9 @@ target_link_libraries(my_phy PRIVATE cpudsp::eq)
 cc app.c $(pkg-config --cflags --libs --static dsp_eq)
 ```
 
-`examples/eq_chain_example.c` runs the whole receiver chain against the
-installed library (`examples/CMakeLists.txt`).
+`eq/examples/eq_example.c` runs a small receiver chain against the
+installed library (`eq/examples/CMakeLists.txt`); `eq/test/chain_eq.c` is
+the full slot simulation.
 
 ## Data conventions
 

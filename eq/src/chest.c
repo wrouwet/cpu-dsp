@@ -108,6 +108,45 @@ static inline void interp_one(int n_est, const float *est, int p0_half, int step
     out[2 * k + 1] = e[1] + t * (e[3] - e[1]);
 }
 
+#if EQ_NEON
+/* Pilot intervals 0.. of the interior: P outputs each, two per FMA.
+ * Returns the first interval not done. */
+static inline __attribute__((always_inline)) int
+interp_interior(const float *est, float *out, int kb0, int n_est, int n_sc, const int P,
+                const float32x4_t *W)
+{
+    int i = 0;
+    for (; i + 4 < n_est && kb0 + (i + 4) * P <= n_sc; i += 4) {   /* 4 independent intervals */
+        float32x4_t E[4], D[4];
+        for (int u = 0; u < 4; u++) {
+            float32x2_t a = vld1_f32(est + 2 * (i + u)), b = vld1_f32(est + 2 * (i + u) + 2);
+            float32x2_t d = vsub_f32(b, a);
+            E[u] = vcombine_f32(a, a);
+            D[u] = vcombine_f32(d, d);
+        }
+        for (int u = 0; u < 4; u++) {
+            float *o = out + 2 * (kb0 + (i + u) * P);
+            int j = 0;
+            for (; j + 2 <= P; j += 2)
+                vst1q_f32(o + 2 * j, vfmaq_f32(E[u], D[u], W[j / 2]));
+            if (j < P)
+                vst1_f32(o + 2 * j, vget_low_f32(vfmaq_f32(E[u], D[u], W[j / 2])));
+        }
+    }
+    for (; i < n_est - 1 && kb0 + (i + 1) * P <= n_sc; i++) {
+        float32x2_t a = vld1_f32(est + 2 * i), b = vld1_f32(est + 2 * i + 2);
+        float32x4_t E = vcombine_f32(a, a), D = vcombine_f32(vsub_f32(b, a), vsub_f32(b, a));
+        float *o = out + 2 * (kb0 + i * P);
+        int j = 0;
+        for (; j + 2 <= P; j += 2)
+            vst1q_f32(o + 2 * j, vfmaq_f32(E, D, W[j / 2]));
+        if (j < P)
+            vst1_f32(o + 2 * j, vget_low_f32(vfmaq_f32(E, D, W[j / 2])));
+    }
+    return i;
+}
+#endif
+
 void dsp_eq_interp_freq(int n_est, const dsp_cf32_t *est_, int p0_half, int step_half,
                         int n_sc, dsp_cf32_t *out_)
 {
@@ -136,16 +175,12 @@ void dsp_eq_interp_freq(int n_est, const dsp_cf32_t *est_, int p0_half, int step
         }
         for (; k < kb0 && k < n_sc; k++)
             interp_one(n_est, est, p0_half, step_half, inv, k, out);
-        int i = 0;
-        for (; i < n_est - 1 && kb0 + (i + 1) * P <= n_sc; i++) {
-            float32x2_t a = vld1_f32(est + 2 * i), b = vld1_f32(est + 2 * i + 2);
-            float32x4_t E = vcombine_f32(a, a), D = vcombine_f32(vsub_f32(b, a), vsub_f32(b, a));
-            float *o = out + 2 * (kb0 + i * P);
-            int j = 0;
-            for (; j + 2 <= P; j += 2)
-                vst1q_f32(o + 2 * j, vfmaq_f32(E, D, W[j / 2]));
-            if (j < P)   /* odd P: last output */
-                vst1_f32(o + 2 * j, vget_low_f32(vfmaq_f32(E, D, W[j / 2])));
+        int i;
+        switch (P) {   /* constant periods unroll fully: 2 (step 2 sc), 4, 6 */
+        case 2: i = interp_interior(est, out, kb0, n_est, n_sc, 2, W); break;
+        case 4: i = interp_interior(est, out, kb0, n_est, n_sc, 4, W); break;
+        case 6: i = interp_interior(est, out, kb0, n_est, n_sc, 6, W); break;
+        default: i = interp_interior(est, out, kb0, n_est, n_sc, P, W); break;
         }
         k = kb0 + i * P;
         if (k < 0)

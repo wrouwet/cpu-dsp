@@ -86,6 +86,26 @@ What llvm-mca's A55 model charges, and what the kernels do about it:
   chains (frecpe -> frecps -> fmul -> fmul, 16 cycles) exposed; software
   pipelining hides them.
 
+Three and four layers do not fit the 32 vector registers in one pass
+(4x4: 24 Gram and matched-filter accumulators plus the loads). They run
+in two phases per chunk of 8 RE vectors through a stack buffer: Gram
+matrix and matched filter in C, then the LDL^H solve as generated
+assembly (`eq_a55_l{3,4}_{zf,mmse}_b`, independent of n_rx). Generating
+the first phase too failed: the list scheduler issues the loads of the
+second antenna pass too early and runs out of registers (it has no
+spilling); that is the next step for 4x4.
+
+Shared channel: W and nvar for four groups go through a small buffer and
+are applied per group with LD1R coefficients (the earlier by-element FMLA
+form needed all of W in registers). For one and two layers the per-RE
+assembly is faster than the grouped C path on the A55, so `sc_per_h = 1`
+is the better choice there unless the channel really is per PRB.
+
+IRC: the whitening matrices are computed for four covariance groups at
+once in the vector lanes (LDL^H, rsqrt estimate + two Newton steps); the
+scalar double-precision Cholesky it replaced cost 120 to 600 cycles per
+RE with one covariance per PRB.
+
 ## Cortex-A78
 
 The A78 is out of order with two 128-bit FP pipes, so instruction order
