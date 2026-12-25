@@ -51,7 +51,7 @@ add_library(cpudsp::modem ALIAS dsp_modem)
 target_link_libraries(dsp_modem PRIVATE m)
 target_include_directories(dsp_modem PUBLIC $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
                                             $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>)
-set_target_properties(dsp_modem PROPERTIES C_VISIBILITY_PRESET hidden
+set_target_properties(dsp_modem PROPERTIES C_VISIBILITY_PRESET hidden EXPORT_NAME modem
                       VERSION ${PROJECT_VERSION} SOVERSION ${PROJECT_VERSION_MAJOR})
 option(DSP_MODEM_LOCALIZE "static library: make internal symbols local (needs objcopy)" ON)
 if(NOT BUILD_SHARED_LIBS AND DSP_MODEM_LOCALIZE AND CMAKE_OBJCOPY AND NOT APPLE)
