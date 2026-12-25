@@ -56,9 +56,11 @@ int main(void)
         /* LLRs on the absolute 4 x natural scale: transmissions add correctly */
         dsp_demod_llr_cs16_i8_descr(mod, y, E / Qm, (float)n0, NULL, scr, llr);
         nr5g_ldpc_rate_recover(&s, &rm, llr, w);
-        cfg.n_rx = 0;
-        int it = nr5g_ldpc_decode(dec, &s, &cfg, w, cdec);
-        ok = it > 0 && nr5g_crc(NR5G_CRC24A, cdec, A + 24) == 0 && !memcmp(cdec, tb, A);
+        cfg.n_rx = 0;                         /* all parity rows */
+        nr5g_ldpc_decode(dec, &s, &cfg, w, cdec);
+        /* accept by CRC: the parity check cannot converge on rows of
+         * parity bits that were not transmitted yet */
+        ok = nr5g_crc(NR5G_CRC24A, cdec, A + 24) == 0 && !memcmp(cdec, tb, A);
         printf("64QAM, rv%d at %.1f dB: %s\n", rvs[t], snr_db[t], ok ? "TB CRC ok" : "failed");
     }
     nr5g_ldpc_dec_free(dec);
