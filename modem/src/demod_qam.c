@@ -494,6 +494,30 @@ void dsp_qam_llr_cs16(const struct dsp_mod *m, const dsp_cs16_t *x, size_t n, fl
     if (m->kind != MODK_QAM) {   /* BPSK, pi/2-BPSK: d = 1/sqrt(2), G at half scale */
         const float fq = dsp_qam_d[1] / 256.0f;
         struct qscale sc = dsp_qscale(fq / n0);
+#ifdef DSP_MODEM_NEON
+        /* lanes = symbols; rotated (pi/2) symbols take (im - re) / 2 */
+        const uint16x8_t rot = m->kind == MODK_BPSK ? vdupq_n_u16(0)
+                             : vreinterpretq_u16_u32(vdupq_n_u32(m->kind == MODK_PI2BPSK ? 0xffff0000u : 0x0000ffffu));
+        for (; k + 8 <= n; k += 8) {
+            int16x8x2_t v = vld2q_s16((const int16_t *)(x + k));
+            int16x8_t g = vbslq_s16(rot, vhsubq_s16(v.val[1], v.val[0]), vhaddq_s16(v.val[0], v.val[1]));
+            int16x8_t M = vdupq_n_s16(sc.M), E = vdupq_n_s16(sc.e);
+            if (sinr) {
+                int16x8_t t;
+                scale_vec(sinr + k, fq, &M, &t);       /* lanes s0 s0 s1 s1 ...: take every other */
+                int16x8_t M2, E2;
+                scale_vec(sinr + k + 4, fq, &M2, &E2);
+                M = vuzp1q_s16(M, M2);
+                E = vuzp1q_s16(t, E2);
+            }
+            if (o16) {
+                vst1q_s16((int16_t *)llr + k, vmaxq_s16(vqshlq_s16(vqrdmulhq_s16(g, M), E), vdupq_n_s16(-32767)));
+            } else {
+                int16x8_t r = vqrdmulhq_s16(vqshlq_s16(g, E), M);
+                vst1_s8((int8_t *)llr + k, vmax_s8(vqmovn_s16(r), vdup_n_s8(-127)));
+            }
+        }
+#endif
         for (; k < n; k++) {
             if (sinr)
                 sc = dsp_qscale(fq * sinr[k]);
@@ -530,6 +554,25 @@ void dsp_qam_llr_cf32(const struct dsp_mod *m, const dsp_cf32_t *x, size_t n, fl
     size_t k = 0;
     if (m->kind != MODK_QAM) {
         const float fc = 16.0f * dsp_qam_d[1];
+#ifdef DSP_MODEM_NEON
+        const uint32x4_t rot = m->kind == MODK_BPSK ? vdupq_n_u32(0)
+                             : vreinterpretq_u32_u64(vdupq_n_u64(m->kind == MODK_PI2BPSK ? 0xffffffff00000000ull
+                                                                                         : 0x00000000ffffffffull));
+        for (; k + 8 <= n; k += 8) {
+            int32x4_t r[2];
+            for (int h = 0; h < 2; h++) {
+                float32x4x2_t v = vld2q_f32((const float *)(x + k + 4 * h));
+                float32x4_t g = vbslq_f32(rot, vsubq_f32(v.val[1], v.val[0]), vaddq_f32(v.val[0], v.val[1]));
+                float32x4_t F = sinr ? vmulq_n_f32(vld1q_f32(sinr + k + 4 * h), fc) : vdupq_n_f32(fc / n0);
+                r[h] = vcvtnq_s32_f32(vmulq_f32(g, F));
+            }
+            int16x8_t a = vqmovn_high_s32(vqmovn_s32(r[0]), r[1]);
+            if (o16)
+                vst1q_s16((int16_t *)llr + k, vmaxq_s16(a, vdupq_n_s16(-32767)));
+            else
+                vst1_s8((int8_t *)llr + k, vmax_s8(vqmovn_s16(a), vdup_n_s8(-127)));
+        }
+#endif
         for (; k < n; k++) {
             float f = sinr ? fc * sinr[k] : fc / n0;
             store_f(llr, k, bpsk_gf(m, x + k, k) * f, o16);
