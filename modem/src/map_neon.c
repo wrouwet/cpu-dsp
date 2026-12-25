@@ -95,7 +95,7 @@ static size_t qpsk_cf32(const uint8_t *bits, size_t nsym, dsp_cf32_t *x)
     return k;
 }
 
-int dsp_map_packed_neon_cs16(const struct dsp_mod *m, const uint8_t *bits, size_t nsym, dsp_cs16_t *x)
+int dsp_map_packed_neon_cs16(const struct dsp_mod *m, const uint8_t *restrict bits, size_t nsym, dsp_cs16_t *restrict x)
 {
     if (m->kind == MODK_PI2BPSK || m->kind == MODK_PI2BPSK_ODD)
         return 0;
@@ -119,6 +119,7 @@ int dsp_map_packed_neon_cs16(const struct dsp_mod *m, const uint8_t *bits, size_
         T.val[3] = vld1q_u8(tb + 48);
         const uint8x16_t rep = {0, 0, 0, 0, 2, 2, 2, 2, 4, 4, 4, 4, 6, 6, 6, 6};
         const uint8x16_t off = {0, 1, 2, 3, 0, 1, 2, 3, 0, 1, 2, 3, 0, 1, 2, 3};
+        _Pragma("GCC unroll 4")
         for (; k + 8 <= ns; k += 8) {
             uint8x16_t l4 = vreinterpretq_u8_u16(vshlq_n_u16(labels8(bits, k, q, &L), 2));
             uint8x16_t i0 = vaddq_u8(vqtbl1q_u8(l4, rep), off);
@@ -128,6 +129,7 @@ int dsp_map_packed_neon_cs16(const struct dsp_mod *m, const uint8_t *bits, size_
         }
     } else {
         uint32_t *o = (uint32_t *)x;
+        _Pragma("GCC unroll 2")
         for (; k + 8 <= ns; k += 8) {
             uint16_t l[8];
             vst1q_u16(l, labels8(bits, k, q, &L));
@@ -145,7 +147,7 @@ int dsp_map_packed_neon_cs16(const struct dsp_mod *m, const uint8_t *bits, size_
     return 1;
 }
 
-int dsp_map_packed_neon_cf32(const struct dsp_mod *m, const uint8_t *bits, size_t nsym, dsp_cf32_t *x)
+int dsp_map_packed_neon_cf32(const struct dsp_mod *m, const uint8_t *restrict bits, size_t nsym, dsp_cf32_t *restrict x)
 {
     if (m->kind == MODK_PI2BPSK || m->kind == MODK_PI2BPSK_ODD)
         return 0;
@@ -157,6 +159,7 @@ int dsp_map_packed_neon_cf32(const struct dsp_mod *m, const uint8_t *bits, size_
     struct lbl L;
     lbl_init(q, &L);
     uint64_t *o = (uint64_t *)x;
+    _Pragma("GCC unroll 2")
     for (; k + 8 <= ns; k += 8) {
         uint16_t l[8];
         vst1q_u16(l, labels8(bits, k, q, &L));
