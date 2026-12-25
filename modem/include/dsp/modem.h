@@ -35,8 +35,13 @@ extern "C" {
 #pragma GCC visibility push(default)   /* the library builds with -fvisibility=hidden */
 #endif
 
-typedef struct { float re, im; } dsp_cf32_t;     /* layout of float _Complex */
-typedef struct { int16_t re, im; } dsp_cs16_t;   /* Q2.13 */
+/* shared by the cpu-dsp headers (fft.h, ofdm.h, ...): include in any order */
+#ifndef DSP_COMPLEX_TYPES_DEFINED
+#define DSP_COMPLEX_TYPES_DEFINED
+typedef struct { float re, im; } dsp_cf32_t;
+typedef struct { int16_t re, im; } dsp_cs16_t;
+#endif
+/* dsp_cf32_t has the layout of float _Complex; dsp_cs16_t is Q2.13 here */
 #define DSP_CS16_ONE 8192                        /* 1.0 in dsp_cs16_t */
 
 typedef struct dsp_mod dsp_mod_t;
