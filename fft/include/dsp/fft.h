@@ -44,8 +44,11 @@ extern "C" {
 #pragma GCC visibility push(default)   /* the library builds with -fvisibility=hidden */
 #endif
 
+#ifndef DSP_COMPLEX_TYPES_DEFINED   /* shared with the other cpu-dsp headers */
+#define DSP_COMPLEX_TYPES_DEFINED
 typedef struct { float re, im; } dsp_cf32_t;
 typedef struct { int16_t re, im; } dsp_cs16_t;
+#endif
 
 typedef enum {
     DSP_FFT_CF32 = 0,   /* complex float32 -> complex float32 */

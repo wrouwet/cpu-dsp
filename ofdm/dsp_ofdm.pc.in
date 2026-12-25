@@ -1,0 +1,10 @@
+prefix=${pcfiledir}/../..
+libdir=${prefix}/@CMAKE_INSTALL_LIBDIR@
+includedir=${prefix}/@CMAKE_INSTALL_INCLUDEDIR@
+
+Name: dsp_ofdm
+Description: OFDM resource grid, precoding and sequence kernels (5G NR, LTE) for Arm
+Version: @PROJECT_VERSION@
+Libs: -L${libdir} -ldsp_ofdm
+Libs.private: -lm
+Cflags: -I${includedir}
