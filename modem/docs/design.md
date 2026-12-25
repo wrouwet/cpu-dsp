@@ -186,10 +186,10 @@ ArmRAL 26.10 (NEON build), traced the same way, 1024 symbols:
 
 | scheme | ArmRAL modulation (packed -> cs16) | ArmRAL demodulation (cs16 -> int8) |
 |---|---|---|
-| qpsk | 1.61 / 0.94 / 0.59 | 4.98 / 1.96 / 1.24
-| 16qam | 3.57 / 2.52 / 1.39 | 4.80 / 3.21 / 1.32
-| 64qam | 4.50 / 3.00 / 1.31 | 4.72 / 3.17 / 1.29
-| 256qam | 4.23 / 2.95 / 1.28 | 4.53 / 3.14 / 1.26
+| qpsk | 1.96 / 0.93 / 0.57 | 3.18 / 0.91 / 0.48 |
+| 16qam | 5.90 / 2.12 / 0.82 | 4.58 / 1.80 / 1.12 |
+| 64qam | 6.92 / 2.38 / 1.33 | 5.96 / 2.68 / 1.74 |
+| 256qam | 5.42 / 2.12 / 1.45 | 7.87 / 3.33 / 2.49 |
 
 Columns: `map_*` packed bits to symbols; `cs16_i8` etc. soft demapping
 (input > output); `_sinr` with per-symbol SINR; `descr` with fused
