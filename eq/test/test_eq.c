@@ -9,6 +9,11 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include "dsp/eq.h"
+/* the API takes dsp_cf32_t; these tests keep interleaved float arrays */
+#define CF(p) ((dsp_cf32_t *)(p))
+#define CCF(p) ((const dsp_cf32_t *)(p))
+#define CFA(p) ((dsp_cf32_t *const *)(p))
+#define CCFA(p) ((const dsp_cf32_t *const *)(p))
 #include "eq_internal.h"
 #include "eqref.h"
 
@@ -134,8 +139,8 @@ static struct res run(int nr, int nl, int algo, int irc, int S, int n_re, int ch
         }
     }
     struct dsp_eq_cfg cfg = {nr, nl, algo, S, spr};
-    int rc = dsp_eq_mimo(&cfg, n_re, (const float *const *)y, (const float *const *)h,
-                         (float)s2, rnn, x, nv);
+    int rc = dsp_eq_mimo(&cfg, n_re, CCFA(y), CCFA(h),
+                         (float)s2, CCF(rnn), CFA(x), nv);
     CHECK(rc == 0, "dsp_eq_mimo returned %d", rc);
     struct res R = {0, 0, 0, 0, 0};
     for (int i = 0; i < n_re; i++) {
@@ -265,8 +270,8 @@ static void test_chest(void)
         y[2 * i] = (float)creal(v); y[2 * i + 1] = (float)cimag(v);
         ref[2 * i] = (float)creal(r); ref[2 * i + 1] = (float)cimag(r);
     }
-    dsp_eq_ls(NP, y, ref, 0.5f, ls);
-    dsp_eq_interp_freq(NP, ls, 2, 4, 2 * NP, out);
+    dsp_eq_ls(NP, CCF(y), CCF(ref), 0.5f, CF(ls));
+    dsp_eq_interp_freq(NP, CCF(ls), 2, 4, 2 * NP, CF(out));
     double emax = 0;
     for (int k = 0; k < 2 * NP; k++) {
         cd hk = (0.3 + 0.01 * k) + I * (-0.2 + 0.005 * k);
@@ -285,7 +290,7 @@ static void test_chest(void)
             l2[2 * i] = (float)creal(v); l2[2 * i + 1] = (float)cimag(v);
         }
         float p;
-        float e = dsp_eq_noise_est(N, l2, &p);
+        float e = dsp_eq_noise_est(N, CCF(l2), &p);
         CHECK(fabs(e / s2 - 1) < 0.1, "noise estimate %g vs %g", e, s2);
         CHECK(fabs(p - 1.01) < 0.05, "power estimate %g", p);
     }
@@ -293,19 +298,21 @@ static void test_chest(void)
     /* DMRS type 1 CDM: two ports in one group, FD-OCC +-1 */
     {
         enum { NPL = 72 };   /* 12 PRB */
-        float y0[2 * NPL], y1[2 * NPL], rf[2 * NPL], e0[2 * NPL], e1[2 * NPL];
+        float y0[2 * NPL], y1[2 * NPL], rf[2 * NPL], rf1[2 * NPL], e0[2 * NPL], e1[2 * NPL];
         cd h0 = 0.7 - 0.2 * I, h1 = -0.1 + 0.9 * I;
         for (int i = 0; i < NPL; i++) {
-            cd r = cexp(I * 2 * M_PI * rng_uni());
+            cd r = cexp(I * 2 * M_PI * rng_uni()), r1 = cexp(I * 2 * M_PI * rng_uni());
             double wf = (i & 1) ? -1 : 1;
             /* double-symbol: port A wt=+1, port B wf=-1, wt=-1 */
-            cd v0 = (h0 + wf * h1) * r, v1 = (h0 - wf * h1) * r;
+            /* symbol 1 has its own sequence (c_init depends on the symbol) */
+            cd v0 = (h0 + wf * h1) * r, v1 = (h0 - wf * h1) * r1;
+            rf1[2 * i] = (float)creal(r1); rf1[2 * i + 1] = (float)cimag(r1);
             y0[2 * i] = (float)creal(v0); y0[2 * i + 1] = (float)cimag(v0);
             y1[2 * i] = (float)creal(v1); y1[2 * i + 1] = (float)cimag(v1);
             rf[2 * i] = (float)creal(r); rf[2 * i + 1] = (float)cimag(r);
         }
-        int m = dsp_eq_dmrs_ls(NPL, y0, NULL, rf, 1.0f, -1, 1, 1, e1);
-        dsp_eq_dmrs_ls(NPL, y0, NULL, rf, 1.0f, 1, 1, 1, e0);
+        int m = dsp_eq_dmrs_ls(NPL, CCF(y0), NULL, CCF(rf), NULL, 1.0f, -1, 1, 1, CF(e1));
+        dsp_eq_dmrs_ls(NPL, CCF(y0), NULL, CCF(rf), NULL, 1.0f, 1, 1, 1, CF(e0));
         CHECK(m == NPL / 2, "cdm output count %d", m);
         double ea = 0;
         for (int i = 0; i < m; i++) {
@@ -314,8 +321,8 @@ static void test_chest(void)
         }
         CHECK(ea < 1e-5, "CDM despreading error %g", ea);
         /* TD-OCC: symbol 1 carries w_t = -1 for port 1 */
-        dsp_eq_dmrs_ls(NPL, y0, y1, rf, 1.0f, -1, -1, 1, e1);
-        dsp_eq_dmrs_ls(NPL, y0, y1, rf, 1.0f, 1, 1, 1, e0);
+        dsp_eq_dmrs_ls(NPL, CCF(y0), CCF(y1), CCF(rf), CCF(rf1), 1.0f, -1, -1, 1, CF(e1));
+        dsp_eq_dmrs_ls(NPL, CCF(y0), CCF(y1), CCF(rf), CCF(rf1), 1.0f, 1, 1, 1, CF(e0));
         ea = 0;
         for (int i = 0; i < m; i++) {
             ea = fmax(ea, cabs(e0[2 * i] + I * e0[2 * i + 1] - h0));
@@ -347,9 +354,9 @@ static void test_chest(void)
         }
         struct dsp_eq_fi *fi = dsp_eq_fi_new(NE, 0, 4, NSC, 6, (float)tau, (float)(10 * log10(1 / s2)));
         CHECK(fi != NULL, "fi_new");
-        dsp_eq_fi_run(fi, est, wie);
+        dsp_eq_fi_run(fi, CCF(est), CF(wie));
         dsp_eq_fi_free(fi);
-        dsp_eq_interp_freq(NE, est, 0, 4, NSC, lin);
+        dsp_eq_interp_freq(NE, CCF(est), 0, 4, NSC, CF(lin));
         double el = 0, ew = 0;
         for (int k = 0; k < NSC; k++) {
             el += pow(cabs(lin[2 * k] + I * lin[2 * k + 1] - hk[k]), 2);
@@ -371,7 +378,7 @@ static void test_chest(void)
         const float *in[2] = {a0, a1};
         for (int i = 0; i < 16; i++) { a0[i] = i; a1[i] = 2 * i; }
         float ww[2] = {0.25f, 0.5f};
-        dsp_eq_combine(8, 2, in, ww, o);
+        dsp_eq_combine(8, 2, CCFA(in), ww, CF(o));
         CHECK(o[15] == 15 * 1.25f, "combine");
     }
 
@@ -386,7 +393,7 @@ static void test_chest(void)
             e0[2 * i] = (float)creal(a); e0[2 * i + 1] = (float)cimag(a);
             e1[2 * i] = (float)creal(b); e1[2 * i + 1] = (float)cimag(b);
         }
-        dsp_eq_cov(2, N, e, R);
+        dsp_eq_cov(2, N, CCFA(e), CF(R));
         CHECK(fabs(R[0] - 1) < 0.08 && fabs(R[6] - 0.5) < 0.05 && fabs(R[4] - 0.5) < 0.05 &&
               fabs(R[5]) < 0.05 && R[3] == -R[5] && R[2] == R[4], "cov %g %g %g", R[0], R[4], R[6]);
     }
@@ -420,8 +427,8 @@ static void test_asm_exact(void)
             struct dsp_eq_cfg cfg = {cfgs[c][0], cfgs[c][1], algo, 1, 0};
             for (int k = 0; k < 2; k++) {
                 eq_use_asm = k == 0;
-                dsp_eq_mimo(&cfg, N, (const float *const *)y, (const float *const *)h, 0.05f, NULL,
-                            x[k], nv[k]);
+                dsp_eq_mimo(&cfg, N, CCFA(y), CCFA(h), 0.05f, NULL,
+                            CFA(x[k]), nv[k]);
             }
             eq_use_asm = 1;
             for (int l = 0; l < cfgs[c][1]; l++)

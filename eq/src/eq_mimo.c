@@ -508,37 +508,48 @@ AI void kern_grp(const int NR, const int NL, const int MMSE, const int IRC,
                     wi[l][r] = ti;
                 }
         }
-#define APPLY_LANE(J)                                                            \
-        do {                                                                     \
-            vf nvj[MAXL];                                                        \
-            UNR for (int l = 0; l < NL; l++)                                         \
-                nvj[l] = vf_dup_lane(nv[l], J);                                  \
-            for (int t = 0; t < S; t += 4) {                                     \
-                const size_t re = (g0 + J) * S + t;                              \
-                vf yr[MAXR], yi[MAXR];                                           \
-                UNR for (int r = 0; r < NR; r++)                                     \
-                    vf_ld2(yp[r] + 2 * re, &yr[r], &yi[r]);                      \
-                UNR for (int l = 0; l < NL; l++) {                                   \
-                    vf xr = vf_mul(yr[0], vf_dup_lane(wr[l][0], J));             \
-                    vf xi = vf_mul(yi[0], vf_dup_lane(wr[l][0], J));             \
-                    xr = vf_fms_lane(xr, yi[0], wi[l][0], J);                    \
-                    xi = vf_fma_lane(xi, yr[0], wi[l][0], J);                    \
-                    UNR for (int r = 1; r < NR; r++) {                               \
-                        xr = vf_fma_lane(xr, yr[r], wr[l][r], J);                \
-                        xr = vf_fms_lane(xr, yi[r], wi[l][r], J);                \
-                        xi = vf_fma_lane(xi, yi[r], wr[l][r], J);                \
-                        xi = vf_fma_lane(xi, yr[r], wi[l][r], J);                \
-                    }                                                            \
-                    vf_st2(xp[l] + 2 * re, xr, xi);                              \
-                    vf_st(np[l] + re, nvj[l]);                                   \
-                }                                                                \
-            }                                                                    \
-        } while (0)
-        APPLY_LANE(0);
-        APPLY_LANE(1);
-        APPLY_LANE(2);
-        APPLY_LANE(3);
-#undef APPLY_LANE
+        /* W and nvar of the four groups to a small buffer, then the apply
+         * loop per group with replicated loads (LD1R, load pipe only): the
+         * by-element FMLA form needed all of W in registers (2 NL NR
+         * vectors, 32 for 4x4) and spilled. Layout: coefficient k of lane j
+         * at wb[4 k + j]; k = wr(l, r), wi(l, r), then nvar(l). */
+        float wb[4 * (2 * MAXL * MAXR + MAXL)];
+        UNR for (int l = 0; l < NL; l++) {
+            UNR for (int r = 0; r < NR; r++) {
+                vf_st(wb + 4 * (l * NR + r), wr[l][r]);
+                vf_st(wb + 4 * (NL * NR + l * NR + r), wi[l][r]);
+            }
+            vf_st(wb + 4 * (2 * NL * NR + l), nv[l]);
+        }
+        for (int j = 0; j < 4; j++) {
+            vf cr[MAXL][MAXR], ci[MAXL][MAXR], nvj[MAXL];
+            UNR for (int l = 0; l < NL; l++) {
+                UNR for (int r = 0; r < NR; r++) {
+                    cr[l][r] = vf_ld1r(wb + 4 * (l * NR + r) + j);
+                    ci[l][r] = vf_ld1r(wb + 4 * (NL * NR + l * NR + r) + j);
+                }
+                nvj[l] = vf_ld1r(wb + 4 * (2 * NL * NR + l) + j);
+            }
+            for (int t = 0; t < S; t += 4) {
+                const size_t re = (g0 + j) * S + t;
+                vf yr[MAXR], yi[MAXR];
+                UNR for (int r = 0; r < NR; r++)
+                    vf_ld2(yp[r] + 2 * re, &yr[r], &yi[r]);
+                UNR for (int l = 0; l < NL; l++) {
+                    vf xr = vf_mul(yr[0], cr[l][0]), xi = vf_mul(yi[0], cr[l][0]);
+                    xr = vf_fms(xr, yi[0], ci[l][0]);
+                    xi = vf_fma(xi, yr[0], ci[l][0]);
+                    UNR for (int r = 1; r < NR; r++) {
+                        xr = vf_fma(xr, yr[r], cr[l][r]);
+                        xr = vf_fms(xr, yi[r], ci[l][r]);
+                        xi = vf_fma(xi, yi[r], cr[l][r]);
+                        xi = vf_fma(xi, yr[r], ci[l][r]);
+                    }
+                    vf_st2(xp[l] + 2 * re, xr, xi);
+                    vf_st(np[l] + re, nvj[l]);
+                }
+            }
+        }
     }
 }
 
@@ -787,10 +798,13 @@ static void run_span(const struct kargs *a, int NR, int NL, int mmse, int irc, i
 #define RNN_CHUNK 16   /* covariance groups per whitening chunk */
 
 int dsp_eq_mimo(const struct dsp_eq_cfg *cfg, int n_re,
-                const float *const y[], const float *const h[],
-                float noise_var, const float *rnn,
-                float *const x[], float *const nvar[])
+                const dsp_cf32_t *const y_[], const dsp_cf32_t *const h_[],
+                float noise_var, const dsp_cf32_t *rnn_,
+                dsp_cf32_t *const x_[], float *const nvar[])
 {
+    const float *const *y = (const float *const *)y_, *const *h = (const float *const *)h_;
+    float *const *x = (float *const *)x_;
+    const float *rnn = (const float *)rnn_;
     const int NR = cfg->n_rx, NL = cfg->n_layers, S = cfg->sc_per_h, spr = cfg->sc_per_rnn;
     if (nr_index(NR) < 0 || NL < 1 || NL > MAXL || NL > NR || S < 1 || n_re < 0 ||
         (cfg->algo != DSP_EQ_ZF && cfg->algo != DSP_EQ_MMSE))

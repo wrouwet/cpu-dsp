@@ -80,8 +80,8 @@ static void setup_free(struct setup *s)
 static int run(struct setup *s)
 {
     struct dsp_eq_cfg c = {s->nr, s->nl, s->algo, s->S, s->irc ? 12 : 0};
-    return dsp_eq_mimo(&c, s->n, (const float *const *)s->y, (const float *const *)s->h, 0.1f,
-                       s->rnn, s->x, s->nv);
+    return dsp_eq_mimo(&c, s->n, (const dsp_cf32_t *const *)s->y, (const dsp_cf32_t *const *)s->h, 0.1f,
+                       (const dsp_cf32_t *)s->rnn, (dsp_cf32_t *const *)s->x, s->nv);
 }
 
 static double now(void)
@@ -111,11 +111,11 @@ int main(int argc, char **argv)
         float *y = malloc(8 * n), *r = malloc(8 * n), *ls = malloc(8 * n), *o = malloc(16 * n);
         for (int i = 0; i < 2 * n; i++) { y[i] = frand(); r[i] = frand(); }
         marker();
-        dsp_eq_ls(n, y, r, 1.0f, ls);
+        dsp_eq_ls(n, (const dsp_cf32_t *)y, (const dsp_cf32_t *)r, 1.0f, (dsp_cf32_t *)ls);
         marker();
-        dsp_eq_interp_freq(n, ls, 0, 4, 2 * n, o);
+        dsp_eq_interp_freq(n, (const dsp_cf32_t *)ls, 0, 4, 2 * n, (dsp_cf32_t *)o);
         marker();
-        float p, e = dsp_eq_noise_est(n, ls, &p);
+        float p, e = dsp_eq_noise_est(n, (const dsp_cf32_t *)ls, &p);
         marker();
         printf("%g %g\n", e, o[5]);
         return 0;

@@ -8,8 +8,10 @@
 #include "eq_vec.h"
 #include "eq_internal.h"
 
-void dsp_eq_ls(int n, const float *y, const float *ref, float scale, float *out)
+void dsp_eq_ls(int n, const dsp_cf32_t *y_, const dsp_cf32_t *ref_, float scale, dsp_cf32_t *out_)
 {
+    const float *y = (const float *)y_, *ref = (const float *)ref_;
+    float *out = (float *)out_;
     int i = 0;
     const vf s = vf_dup(scale);
     for (; i + 8 <= n; i += 8) {   /* two independent vectors per step */
@@ -46,21 +48,27 @@ void dsp_eq_ls(int n, const float *y, const float *ref, float scale, float *out)
     }
 }
 
-int dsp_eq_dmrs_ls(int n_pilot, const float *y0, const float *y1, const float *ref,
-                   float scale, int port_wf, int port_wt, int cdm, float *out)
+int dsp_eq_dmrs_ls(int n_pilot, const dsp_cf32_t *y0, const dsp_cf32_t *y1,
+                   const dsp_cf32_t *ref0, const dsp_cf32_t *ref1, float scale,
+                   int port_wf, int port_wt, int cdm, dsp_cf32_t *out_)
 {
-    /* LS of each symbol into out (n_pilot cf32 of room needed), combined in
+    /* LS of each symbol into out (n_pilot of room needed), combined in
      * place: the TD-OCC first, then the FD-OCC. */
-    float tmp[2 * 64];
+    dsp_cf32_t tmp[64];
+    float *out = (float *)out_;
     float s = y1 ? 0.5f * scale : scale;
-    dsp_eq_ls(n_pilot, y0, ref, s, out);
+    dsp_eq_ls(n_pilot, y0, ref0, s, out_);
     if (y1) {
         float wt = port_wt < 0 ? -1.0f : 1.0f;
+        if (!ref1)
+            ref1 = ref0;
         for (int c = 0; c < n_pilot; c += 64) {
             int m = n_pilot - c < 64 ? n_pilot - c : 64;
-            dsp_eq_ls(m, y1 + 2 * c, ref + 2 * c, s * wt, tmp);
-            for (int i = 0; i < 2 * m; i++)
-                out[2 * c + i] += tmp[i];
+            dsp_eq_ls(m, y1 + c, ref1 + c, s * wt, tmp);
+            for (int i = 0; i < m; i++) {
+                out[2 * (c + i)] += tmp[i].re;
+                out[2 * (c + i) + 1] += tmp[i].im;
+            }
         }
     }
     float wf = port_wf < 0 ? -1.0f : 1.0f;
@@ -100,9 +108,11 @@ static inline void interp_one(int n_est, const float *est, int p0_half, int step
     out[2 * k + 1] = e[1] + t * (e[3] - e[1]);
 }
 
-void dsp_eq_interp_freq(int n_est, const float *est, int p0_half, int step_half,
-                        int n_sc, float *out)
+void dsp_eq_interp_freq(int n_est, const dsp_cf32_t *est_, int p0_half, int step_half,
+                        int n_sc, dsp_cf32_t *out_)
 {
+    const float *est = (const float *)est_;
+    float *out = (float *)out_;
     if (n_est <= 1) {
         for (int k = 0; k < n_sc; k++) {
             out[2 * k] = n_est ? est[0] : 0;
@@ -261,8 +271,10 @@ struct dsp_eq_fi *dsp_eq_fi_new(int n_est, int p0_half, int step_half, int n_sc,
     return fi;
 }
 
-void dsp_eq_fi_run(const struct dsp_eq_fi *fi, const float *est, float *out)
+void dsp_eq_fi_run(const struct dsp_eq_fi *fi, const dsp_cf32_t *est_, dsp_cf32_t *out_)
 {
+    const float *est = (const float *)est_;
+    float *out = (float *)out_;
     const int T = fi->taps;
     for (int k = 0; k < fi->n_sc; k++) {
         const float *e = est + 2 * fi->start[k], *w = fi->w + 2 * k * T;
@@ -305,8 +317,14 @@ void dsp_eq_time_weights(int n_dmrs, const int *dmrs_sym, int n_sym, const int *
     }
 }
 
-void dsp_eq_combine(int n, int n_in, const float *const in[], const float *w, float *out)
+void dsp_eq_combine(int n, int n_in, const dsp_cf32_t *const in_[], const float *w, dsp_cf32_t *out_)
 {
+    const float *in[16];
+    float *out = (float *)out_;
+    if (n_in > 16)
+        n_in = 16;
+    for (int d = 0; d < n_in; d++)
+        in[d] = (const float *)in_[d];
     int i = 0;
     for (; i + 8 <= 2 * n; i += 8) {
         vf a0 = vf_mul(vf_ld(in[0] + i), vf_dup(w[0]));
@@ -328,8 +346,9 @@ void dsp_eq_combine(int n, int n_in, const float *const in[], const float *w, fl
 
 /* ---- noise and covariance ------------------------------------------------ */
 
-float dsp_eq_noise_est(int n, const float *ls, float *pwr)
+float dsp_eq_noise_est(int n, const dsp_cf32_t *ls_, float *pwr)
 {
+    const float *ls = (const float *)ls_;
     /* e_i = ls_{i-1} - 3 ls_i + 3 ls_{i+1} - ls_{i+2}: zero for any channel
      * quadratic over four pilots; E|e|^2 = 20 s2 for white noise */
     double p2 = 0, e2;
@@ -373,8 +392,12 @@ float dsp_eq_noise_est(int n, const float *ls, float *pwr)
     return n >= 4 ? (float)(e2 / (20.0 * (n - 3))) : 0.0f;
 }
 
-void dsp_eq_cov(int n_rx, int n, const float *const e[], float *rnn)
+void dsp_eq_cov(int n_rx, int n, const dsp_cf32_t *const e_[], dsp_cf32_t *rnn_)
 {
+    const float *e[8];
+    float *rnn = (float *)rnn_;
+    for (int r = 0; r < n_rx && r < 8; r++)
+        e[r] = (const float *)e_[r];
     for (int i = 0; i < n_rx; i++)
         for (int j = 0; j <= i; j++) {
             /* R_ij = mean e_i conj(e_j) */

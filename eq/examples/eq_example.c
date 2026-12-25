@@ -8,6 +8,12 @@
 #include <stdlib.h>
 #include <dsp/eq.h>
 
+/* the API takes dsp_cf32_t; this example keeps interleaved float arrays */
+#define CF(p) ((dsp_cf32_t *)(p))
+#define CCF(p) ((const dsp_cf32_t *)(p))
+#define CFA(p) ((dsp_cf32_t *const *)(p))
+#define CCFA(p) ((const dsp_cf32_t *const *)(p))
+
 enum { NPRB = 25, NSC = 12 * NPRB, NPIL = 6 * NPRB };
 
 static unsigned rs = 1;
@@ -70,16 +76,16 @@ int main(void)
                 pil[2 * i] = y_dmrs[r][4 * i];
                 pil[2 * i + 1] = y_dmrs[r][4 * i + 1];
             }
-            int m = dsp_eq_dmrs_ls(NPIL, pil, NULL, ref, 1.0f, l ? -1 : 1, 1, 1, est);
+            int m = dsp_eq_dmrs_ls(NPIL, CCF(pil), NULL, CCF(ref), NULL, 1.0f, l ? -1 : 1, 1, 1, CF(est));
             if (l == 0)
-                noise += 2 * dsp_eq_noise_est(m, est, NULL) / 2;   /* x2: CDM averaging; /2 antennas */
-            dsp_eq_interp_freq(m, est, 2, 8, NSC, hi[r * 2 + l]);
+                noise += 2 * dsp_eq_noise_est(m, CCF(est), NULL) / 2;   /* x2: CDM averaging; /2 antennas */
+            dsp_eq_interp_freq(m, CCF(est), 2, 8, NSC, CF(hi[r * 2 + l]));
         }
     const float *yp[2] = {y_data[0], y_data[1]};
     const float *hp[4] = {hi[0], hi[1], hi[2], hi[3]};
     float *xp[2] = {x[0], x[1]}, *np[2] = {nv[0], nv[1]};
     struct dsp_eq_cfg cfg = {2, 2, DSP_EQ_MMSE, 1, 0};
-    if (dsp_eq_mimo(&cfg, NSC, yp, hp, noise, NULL, xp, np))
+    if (dsp_eq_mimo(&cfg, NSC, CCFA(yp), CCFA(hp), noise, NULL, CFA(xp), np))
         return 1;
     double e = 0, c = 0;
     for (int l = 0; l < 2; l++)

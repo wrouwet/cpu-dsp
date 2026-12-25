@@ -177,7 +177,8 @@ static void check(void)
                     }
                 }
                 struct dsp_eq_cfg ec = {nr, nl, DSP_EQ_MMSE, 1, 0};
-                dsp_eq_mimo(&ec, N, (const float *const *)y, (const float *const *)h, (float)s2, NULL, x, nv);
+                dsp_eq_mimo(&ec, N, (const dsp_cf32_t *const *)y, (const dsp_cf32_t *const *)h, (float)s2, NULL,
+                            (dsp_cf32_t *const *)x, nv);
                 armral_mmse(nr, nl, N, H, Y, s2, xa);
                 double em[2] = {0, 0}, ex[2] = {0, 0};
                 for (int i = 0; i < N; i++) {

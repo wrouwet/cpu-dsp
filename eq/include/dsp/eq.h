@@ -1,8 +1,8 @@
 /* dsp/eq.h: channel estimation and MIMO equalization for OFDM receivers
  * (5G NR TS 38.211/38.214, LTE TS 36.211), part of cpu-dsp.
  *
- * Complex data are cf32: interleaved float pairs (re, im), the layout of
- * `float _Complex` and of `struct { float re, im; }`. Arrays of resource
+ * Complex data are dsp_cf32_t (float re, im; the layout of `float _Complex`).
+ * Arrays of resource
  * elements (REs) are contiguous per receive antenna or per layer; the
  * functions take one pointer per antenna/layer, so a caller can point into
  * any buffer layout. No alignment is required. No function allocates
@@ -16,8 +16,17 @@
 #ifndef DSP_EQ_H
 #define DSP_EQ_H
 
+#include <stdint.h>
+
 #ifdef __cplusplus
 extern "C" {
+#endif
+
+/* Complex types shared by the cpu-dsp headers (fft.h, ofdm.h, eq.h, ...) */
+#ifndef DSP_COMPLEX_TYPES_DEFINED
+#define DSP_COMPLEX_TYPES_DEFINED
+typedef struct { float re, im; } dsp_cf32_t;
+typedef struct { int16_t re, im; } dsp_cs16_t;
 #endif
 #if defined(__GNUC__)
 #pragma GCC visibility push(default)   /* the library builds with -fvisibility=hidden */
@@ -82,9 +91,9 @@ struct dsp_eq_cfg {
  * Returns 0, or -1 for an unsupported configuration.
  */
 int dsp_eq_mimo(const struct dsp_eq_cfg *cfg, int n_re,
-                const float *const y[], const float *const h[],
-                float noise_var, const float *rnn,
-                float *const x[], float *const nvar[]);
+                const dsp_cf32_t *const y[], const dsp_cf32_t *const h[],
+                float noise_var, const dsp_cf32_t *rnn,
+                dsp_cf32_t *const x[], float *const nvar[]);
 
 /* ------------------------------------------------------------------ */
 /* Channel estimation helpers                                           */
@@ -93,17 +102,23 @@ int dsp_eq_mimo(const struct dsp_eq_cfg *cfg, int n_re,
 /* Least squares at pilots: out[i] = y[i] * conj(ref[i]) * scale.
  * For unit-modulus pilots scale = 1 / beta, beta the pilot amplitude
  * (e.g. the DMRS power boost of TS 38.214 Table 4.1-1). */
-void dsp_eq_ls(int n, const float *y, const float *ref, float scale, float *out);
+void dsp_eq_ls(int n, const dsp_cf32_t *y, const dsp_cf32_t *ref, float scale, dsp_cf32_t *out);
 
 /* NR DMRS (TS 38.211 7.4.1.1 / 6.4.1.1, CP-OFDM) least squares for one
  * antenna port, one receive antenna and one DMRS symbol (or symbol pair).
  *
  *   y0      received DMRS REs of the port's CDM group in the first DMRS
  *           symbol, ascending subcarrier: 6 per PRB (type 1: k = 4n + 2k' +
- *           delta) or 4 per PRB (type 2: k = 6n + k' + delta); n_pilot cf32
+ *           delta) or 4 per PRB (type 2: k = 6n + k' + delta); n_pilot REs.
+ *           dsp_ofdm_extract_cf32() returns a CDM group's DM-RS REs for the
+ *           slot symbol after symbol: y0 = dmrs[g] + d * n_pilot.
  *   y1      the second symbol of a double-symbol DMRS, or NULL
- *   ref     the DMRS sequence r(.) on those REs (same layout; port-
- *           independent; the ofdm library extracts it), n_pilot cf32
+ *   ref0/1  the reference values on those REs for each symbol (ref1 only if
+ *           y1 != NULL). Either the port-independent r(.) with port_wf,
+ *           port_wt the port's OCC and scale = 1/beta, or the layer's stream
+ *           from dsp_ofdm_dmrs_stream_cf32() (amplitude and OCC included:
+ *           r * beta * w_f * w_t) with port_wf = port_wt = +1 and scale =
+ *           1/beta^2.
  *   port_wf frequency OCC of the port, w_f(1) = +1 or -1 (TS 38.211 Table
  *           7.4.1.1.2-1/-2: ports 1000,1002,... +1; 1001,1003,... -1)
  *   port_wt time OCC w_t(1), used only if y1 != NULL
@@ -113,16 +128,17 @@ void dsp_eq_ls(int n, const float *y, const float *ref, float scale, float *out)
  *           in the CDM group).
  *
  * Returns the number of estimates written to out. */
-int dsp_eq_dmrs_ls(int n_pilot, const float *y0, const float *y1, const float *ref,
-                   float scale, int port_wf, int port_wt, int cdm, float *out);
+int dsp_eq_dmrs_ls(int n_pilot, const dsp_cf32_t *y0, const dsp_cf32_t *y1,
+                   const dsp_cf32_t *ref0, const dsp_cf32_t *ref1, float scale,
+                   int port_wf, int port_wt, int cdm, dsp_cf32_t *out);
 
 /* Frequency interpolation. Pilot estimates est[0..n_est-1] sit on
  * subcarriers p0 + i*step (p0 and step in half subcarriers, so that CDM
  * pair centres such as k = 6n + 0.5 are exact); out receives n_sc cf32 for
  * subcarriers 0..n_sc-1. Linear interpolation inside, linear extrapolation
  * over half a pilot spacing at the band edges and constant beyond. */
-void dsp_eq_interp_freq(int n_est, const float *est, int p0_half, int step_half,
-                        int n_sc, float *out);
+void dsp_eq_interp_freq(int n_est, const dsp_cf32_t *est, int p0_half, int step_half,
+                        int n_sc, dsp_cf32_t *out);
 
 /* Wiener (LMMSE) frequency interpolator with a small number of taps, for
  * a uniform pilot grid as above. The weights are designed once for a
@@ -132,7 +148,7 @@ void dsp_eq_interp_freq(int n_est, const float *est, int p0_half, int step_half,
 struct dsp_eq_fi;
 struct dsp_eq_fi *dsp_eq_fi_new(int n_est, int p0_half, int step_half, int n_sc,
                                 int taps, float tau_max, float snr_db);
-void dsp_eq_fi_run(const struct dsp_eq_fi *fi, const float *est, float *out);
+void dsp_eq_fi_run(const struct dsp_eq_fi *fi, const dsp_cf32_t *est, dsp_cf32_t *out);
 void dsp_eq_fi_free(struct dsp_eq_fi *fi);
 
 /* Time interpolation weights: for each target symbol t (sym[t]) the
@@ -144,7 +160,7 @@ void dsp_eq_fi_free(struct dsp_eq_fi *fi);
 void dsp_eq_time_weights(int n_dmrs, const int *dmrs_sym, int n_sym, const int *sym,
                          int mode, float *w);
 /* out[i] = sum_d w[d] * in[d][i], n cf32 per input. */
-void dsp_eq_combine(int n, int n_in, const float *const in[], const float *w, float *out);
+void dsp_eq_combine(int n, int n_in, const dsp_cf32_t *const in[], const float *w, dsp_cf32_t *out);
 
 /* Noise variance from LS estimates on a uniform pilot grid, from the
  * third difference e_i = ls_{i-1} - 3 ls_i + 3 ls_{i+1} - ls_{i+2}, which
@@ -152,13 +168,13 @@ void dsp_eq_combine(int n, int n_in, const float *const in[], const float *w, fl
  * result is in units of |y|^2 / |ref * scale|^2; with unit pilots and
  * scale = 1 it is the per-RE noise variance. Optionally returns the mean
  * |ls|^2 (signal plus noise power) in *pwr. n >= 4. */
-float dsp_eq_noise_est(int n, const float *ls, float *pwr);
+float dsp_eq_noise_est(int n, const dsp_cf32_t *ls, float *pwr);
 
 /* Noise-plus-interference covariance for MMSE-IRC: rnn = (1/n) sum_i
  * e_i e_i^H over the n_rx-vectors e_i = (e[0][i], ..., e[n_rx-1][i]),
  * typically pilot residuals e_r = y_r - sum_l h_rl ref_l. Writes the full
  * Hermitian n_rx x n_rx matrix (row-major cf32). */
-void dsp_eq_cov(int n_rx, int n, const float *const e[], float *rnn);
+void dsp_eq_cov(int n_rx, int n, const dsp_cf32_t *const e[], dsp_cf32_t *rnn);
 
 /* ------------------------------------------------------------------ */
 /* Implementation selection (diagnostics)                               */

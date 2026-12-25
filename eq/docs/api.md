@@ -21,9 +21,10 @@ installed library (`examples/CMakeLists.txt`).
 
 ## Data conventions
 
-- **cf32**: complex numbers as interleaved `float` pairs `(re, im)`,
-  bit-compatible with `float _Complex` and `struct { float re, im; }`.
-  The API takes `float *` for cf32 arrays.
+- **Complex type**: `dsp_cf32_t` (`struct { float re, im; }`, the layout
+  of `float _Complex`), defined once for all cpu-dsp headers under
+  `DSP_COMPLEX_TYPES_DEFINED`, so `dsp/eq.h`, `dsp/fft.h` and
+  `dsp/ofdm.h` can be included together in any order.
 - **One pointer per antenna or layer.** Arrays of resource elements (REs)
   are contiguous per receive antenna (`y[r]`), per channel coefficient
   (`h[r * n_layers + l]`) and per layer (`x[l]`, `nvar[l]`). Pointers may
@@ -123,12 +124,33 @@ The ofdm library extracts REs; the helpers take contiguous arrays.
 | function | input layout (one receive antenna, one OFDM symbol) |
 |---|---|
 | `dsp_eq_ls(n, y, ref, scale, out)` | `n` received pilot REs and the `n` reference symbols on them; `out = y conj(ref) scale` |
-| `dsp_eq_dmrs_ls(n_pilot, y0, y1, ref, scale, wf, wt, cdm, out)` | NR DMRS of one CDM group in ascending subcarrier order: type 1 `k = 4n + 2k' + delta` (6 REs per PRB), type 2 `k = 6n + k' + delta` (4 per PRB); `y1` = second symbol of a double-symbol DMRS or NULL; `ref` = r(.) on those REs (port independent); `wf`, `wt` = the port's w_f(1), w_t(1) (+1/-1) |
+| `dsp_eq_dmrs_ls(n_pilot, y0, y1, ref0, ref1, scale, wf, wt, cdm, out)` | NR DMRS of one CDM group in ascending subcarrier order: type 1 `k = 4n + 2k' + delta` (6 REs per PRB), type 2 `k = 6n + k' + delta` (4 per PRB); `y1` = second symbol of a double-symbol DMRS or NULL; `ref0`, `ref1` = the reference values of each symbol (r(.) depends on the symbol through c_init); `wf`, `wt` = the port's w_f(1), w_t(1) (+1/-1) |
 | `dsp_eq_interp_freq(n_est, est, p0_half, step_half, n_sc, out)` | estimates on subcarriers `p0 + i step` given in **half** subcarriers; output for subcarriers `0..n_sc-1` of the allocation |
 | `dsp_eq_fi_new/run/free` | same grid; Wiener weights designed once for a delay spread and SNR |
 | `dsp_eq_time_weights` + `dsp_eq_combine` | estimates at the DMRS symbols -> each data symbol (average, or linear inter/extrapolation) |
 | `dsp_eq_noise_est(n, ls, &pwr)` | LS estimates on a uniform grid; second-difference noise estimate |
 | `dsp_eq_cov(n_rx, n, e, rnn)` | residual vectors (per antenna arrays) -> covariance for IRC |
+
+With the ofdm library (`dsp/ofdm.h`):
+
+- `dsp_ofdm_extract_cf32(plan, grid, stride, data, dmrs, ptrs)` returns,
+  per receive antenna, the DM-RS REs of CDM group `g` for the whole slot
+  in mapping order (symbol after symbol, ascending subcarrier). DM-RS
+  symbol `d` of the group starts at `dmrs[g] + d * n_pilot` with
+  `n_pilot = 6 n_PRB` (type 1) or `4 n_PRB` (type 2), as `y0`/`y1` above
+  (no reserved REs on DM-RS positions).
+- `dsp_ofdm_dmrs_stream_cf32(plan, layer, ...)` gives the layer's
+  transmitted DM-RS values in the same order, amplitude and OCC included
+  (`beta w_f(k') w_t(l') r(2n+k')`). Use them as `ref0`/`ref1` with
+  `wf = wt = +1` and `scale = 1/beta^2` (`beta = amp * sqrt(2)`): the
+  conjugate multiplication then applies the port's OCC, and the CDM
+  despreading (`cdm = 1`) cancels the other port of the group.
+- the data REs (`data`) are contiguous in mapping order per antenna. In
+  symbols without DM-RS they are the allocation's subcarriers in order,
+  so `y` and the interpolated channel line up directly; in DM-RS symbols
+  that carry data (`n_cdm_no_data = 1`) only the other CDM group's
+  subcarriers carry data, and the channel must be taken on those
+  subcarriers (one gather) before `dsp_eq_mimo`.
 
 Estimate positions for NR DMRS type 1 (`delta` = CDM group):
 

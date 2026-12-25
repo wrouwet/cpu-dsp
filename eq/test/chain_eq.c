@@ -25,6 +25,11 @@
 #include <stdlib.h>
 #include <string.h>
 #include "dsp/eq.h"
+/* the API takes dsp_cf32_t; these tests keep interleaved float arrays */
+#define CF(p) ((dsp_cf32_t *)(p))
+#define CCF(p) ((const dsp_cf32_t *)(p))
+#define CFA(p) ((dsp_cf32_t *const *)(p))
+#define CCFA(p) ((const dsp_cf32_t *const *)(p))
 #include "eqref.h"
 
 #define NSYM 14
@@ -216,21 +221,21 @@ static void slot(int NR, int NL, const struct qam *q, double snr_db, int nprb, i
                     rf[2 * i] = (float)creal(ref[g][d * npil + i]);
                     rf[2 * i + 1] = (float)cimag(ref[g][d * npil + i]);
                 }
-                int m = dsp_eq_dmrs_ls(npil, pil, NULL, rf, 1.0f, (l & 1) ? -1 : 1, 1, cdm, est);
+                int m = dsp_eq_dmrs_ls(npil, CCF(pil), NULL, CCF(rf), NULL, 1.0f, (l & 1) ? -1 : 1, 1, cdm, CF(est));
                 /* estimate positions in half subcarriers */
                 int p0 = cdm ? 2 * (1 + g) : 2 * g, step = cdm ? 8 : 4;
                 if (l == 0) {
                     /* noise: CDM averaging halves it */
-                    nsum += dsp_eq_noise_est(m, est, NULL) * (cdm ? 2.0 : 1.0);
+                    nsum += dsp_eq_noise_est(m, CCF(est), NULL) * (cdm ? 2.0 : 1.0);
                     ncnt++;
                 }
                 float *out = hd[d][r * NL + l] = malloc(8 * nsc);
                 if (wiener) {
                     if (!fi[g][cdm])
                         fi[g][cdm] = dsp_eq_fi_new(m, p0, step, nsc, 4, (float)(ds * 3), (float)snr_db + (cdm ? 3 : 0));
-                    dsp_eq_fi_run(fi[g][cdm], est, out);
+                    dsp_eq_fi_run(fi[g][cdm], CCF(est), CF(out));
                 } else {
-                    dsp_eq_interp_freq(m, est, p0, step, nsc, out);
+                    dsp_eq_interp_freq(m, CCF(est), p0, step, nsc, CF(out));
                 }
             }
     for (int g = 0; g < 2; g++)
@@ -257,9 +262,9 @@ static void slot(int NR, int NL, const struct qam *q, double snr_db, int nprb, i
             continue;
         for (int q2 = 0; q2 < NR * NL; q2++) {
             const float *in[2] = {hd[0][q2], hd[1][q2]};
-            dsp_eq_combine(nsc, 2, in, w + 2 * s, hs[q2]);
+            dsp_eq_combine(nsc, 2, CCFA(in), w + 2 * s, CF(hs[q2]));
         }
-        dsp_eq_mimo(&cfg, nsc, (const float *const *)y[s], (const float *const *)hs, nvar, NULL, x, nv);
+        dsp_eq_mimo(&cfg, nsc, CCFA(y[s]), CCFA(hs), nvar, NULL, CFA(x), nv);
         for (int k = 0; k < nsc; k++) {
             cd He[32], Yd[8], xr[4], xp[4];
             double nr_[4], np_[4];
