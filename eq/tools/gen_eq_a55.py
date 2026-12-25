@@ -244,9 +244,31 @@ def ldl_diag(g, NL, lr, li, rd):
     return q
 
 
-def stage_a(g, NR, NL, MMSE, C, u, U):
-    """Loads of vector u and its Gram matrix / matched filter."""
+def stage_a(g, NR, NL, MMSE, C, u, U, reload=False):
+    """Loads of vector u and its Gram matrix / matched filter. reload: load
+    H a second time for the matched filter (fewer live registers)."""
     yr, yi, hr, hi = [], [], [None] * (NR * NL), [None] * (NR * NL)
+    if reload:
+        for k in range(NR * NL):
+            hr[k], hi[k] = g.load('H%d' % k, 32 * u)
+        ad, ar, ai = gram(g, NR, NL, hr, hi)       # first pass: H only
+        h2r, h2i = [None] * (NR * NL), [None] * (NR * NL)
+        for r in range(NR):
+            a, b = g.load('Y%d' % r, 32 * u)
+            yr.append(a)
+            yi.append(b)
+            for l in range(NL):
+                h2r[r * NL + l], h2i[r * NL + l] = g.load('H%d' % (r * NL + l), 32 * u)
+        zr, zi = matched(g, NR, NL, h2r, h2i, yr, yi)
+        if MMSE:
+            ad = [g.add(a, C['s2']) for a in ad]
+        out = {}
+        for l in range(NL):
+            out['ad%d' % l], out['zr%d' % l], out['zi%d' % l] = ad[l], zr[l], zi[l]
+        for (i, j), v in ar.items():
+            out['ar%d%d' % (i, j)] = v
+            out['ai%d%d' % (i, j)] = ai[i, j]
+        return out
     for r in range(NR):
         a, b = g.load('Y%d' % r, 32 * u)
         yr.append(a)
@@ -408,7 +430,7 @@ def lower(ops, b, uses, rename, st2, steps, fixed_names):
         mn = o['mn']
         dst = [nm(v) for v in o['dst']]
         src = [nm(v) for v in o['src']]
-        if mn == 'ldr':
+        if mn in ('ldr', 'ldr1'):
             op = Op('ldr', 'ldr\tq{d0n}, [{s0}, #%d]' % o['off'], dst, src, lat=3, ld=1)
             op.p1 = True     # held back when registers run short (eqsched res)
         elif mn == 'str':
@@ -526,14 +548,67 @@ def build_kernel(NR, NL, MMSE, U, piped, st2):
     return block, keys
 
 
+def phase_keys(NL):
+    """Buffer layout between the phases, q registers per RE vector (the C
+    phase A in eq_mimo.c writes the same): diagonal, strictly lower real
+    parts row by row, imaginary parts, z real, z imaginary."""
+    low = [(i, j) for i in range(NL) for j in range(i)]
+    return (['ad%d' % l for l in range(NL)] + ['ar%d%d' % ij for ij in low] +
+            ['ai%d%d' % ij for ij in low] + ['zr%d' % l for l in range(NL)] + ['zi%d' % l for l in range(NL)])
+
+
+def build_phase(NR, NL, MMSE, U, phase):
+    """Two-phase kernels for many layers: 'A' = loads, Gram matrix and
+    matched filter, results stored to the scratch buffer B (NA q registers
+    per RE vector); 'B' = reload, LDL^H, solve, noise, stores."""
+    C = {'s2': 'CS2', 'dabs': 'CABS', 'drel': 'CREL', 'one': 'CONE', 'mufl': 'CREL'}
+    keys = phase_keys(NL)
+    NA = len(keys)
+    g = Dag('qf')
+    for u in range(U):
+        if phase == 'A':
+            o = stage_a(g, NR, NL, MMSE, C, u, U, reload=NL >= 3)
+            for k, name in enumerate(keys):
+                g.store1('B', 16 * (u * NA + k), o[name])
+        else:
+            ins = {name: g.op('ldr1', ['B'], off=16 * (u * NA + k)) for k, name in enumerate(keys)}
+            stage_b(g, NR, NL, MMSE, C, u, ins)
+    if phase == 'A':
+        steps = [('Y%d' % r, 32 * U) for r in range(NR)] + [('H%d' % k, 32 * U) for k in range(NR * NL)]
+    else:
+        steps = [('X%d' % l, 32 * U) for l in range(NL)] + [('N%d' % l, 16 * U) for l in range(NL)]
+    steps.append(('B', 16 * NA * U))
+
+    def block(kind):
+        b = Block()
+        uses = {}
+        idx = lower(g.ops, b, uses, {}, True, steps, set())
+        for j, i in tie_pairs(g.ops, {}):
+            b.ops[idx[i]].after.add(idx[j])
+        b.add(Op('subs', 'subs\t{d0}, {s0}, #1', ['CNT', 'nzcv'], ['CNT'], lat=3, alu=1))
+        br = b.add(Op('b.ne', 'b.ne\t1b', [], ['nzcv'], lat=1, br=1, ooo=True))
+        br.after = set(range(len(b.ops) - 1))
+        finalize(b, uses)
+        return b
+    return block, keys, NA
+
+
 VALL = ['v%d' % r for r in range(32)]
 # pointer registers: x1 is the count; x16 is set-up scratch, then a temporary
 XPTR = ['x%d' % r for r in list(range(2, 16)) + list(range(19, 31)) + [17, 0]]
 
 
-def gen(NR, NL, MMSE, U, piped, st2, seed, do_polish=False):
-    block, keys = build_kernel(NR, NL, MMSE, U, piped, st2)
-    name = 'eq_a55_%dx%d_%s' % (NR, NL, 'mmse' if MMSE and NL > 1 else 'zf')
+def gen(NR, NL, MMSE, U, piped, st2, seed, do_polish=False, phase=None):
+    if phase:
+        block, keys, _ = build_phase(NR, NL, MMSE, U, phase)
+        piped = False
+    else:
+        block, keys = build_kernel(NR, NL, MMSE, U, piped, st2)
+    if phase == 'B':
+        name = 'eq_a55_l%d_%s_b' % (NL, 'mmse' if MMSE else 'zf')
+    else:
+        name = 'eq_a55_%dx%d_%s' % (NR, NL, 'mmse' if MMSE and NL > 1 else 'zf') + \
+            ('_' + phase.lower() if phase else '')
     consts = ['CS2', 'CABS', 'CREL'] + (['CONE'] if MMSE and NL > 1 else [])
     fixed = {'CNT': 'x1', 'nzcv': 'nzcv'}
     vfree = list(VALL)
@@ -544,8 +619,13 @@ def gen(NR, NL, MMSE, U, piped, st2, seed, do_polish=False):
             return None
         for k in keys:
             fixed[k] = vfree.pop()
-    ptrs = ['Y%d' % r for r in range(NR)] + ['H%d' % k for k in range(NR * NL)] + \
-        ['X%d' % l for l in range(NL)] + ['N%d' % l for l in range(NL)]
+    if phase == 'A':
+        ptrs = ['B'] + ['Y%d' % r for r in range(NR)] + ['H%d' % k for k in range(NR * NL)]
+    elif phase == 'B':
+        ptrs = ['B'] + ['X%d' % l for l in range(NL)] + ['N%d' % l for l in range(NL)]
+    else:
+        ptrs = ['Y%d' % r for r in range(NR)] + ['H%d' % k for k in range(NR * NL)] + \
+            ['X%d' % l for l in range(NL)] + ['N%d' % l for l in range(NL)]
     if len(ptrs) > len(XPTR):
         return None
     xp = list(XPTR)
@@ -584,6 +664,9 @@ def gen(NR, NL, MMSE, U, piped, st2, seed, do_polish=False):
         body = best_of('flat', 16, True)
         if not body:
             return None
+        if phase:
+            assert fixed['B'] == 'x2', 'the buffer pointer arrives in x2'
+
         body = improve(body[1], 3, rng, SEARCH)
         pro = epi = (0, [])
     if do_polish and POLISH:
@@ -598,7 +681,7 @@ def gen(NR, NL, MMSE, U, piped, st2, seed, do_polish=False):
     L = ['', '\t.p2align\t4', '\t.globl\t%s' % name, '\t.hidden\t%s' % name,
          '\t.type\t%s, %%function' % name,
          '%s:\t// %d RE vector(s) per iteration, %.1f cycles per RE (model), %s' %
-         (name, U, body[0] / (4.0 * U), 'pipelined' if piped else 'not pipelined')]
+         (name, U, body[0] / (4.0 * U), ('phase ' + phase) if phase else 'pipelined' if piped else 'not pipelined')]
     slots = ['d' + r[1:] for r in saved_d] + saved_x
     frame = (8 * len(slots) + 15) & ~15
     if slots:
@@ -617,10 +700,10 @@ def gen(NR, NL, MMSE, U, piped, st2, seed, do_polish=False):
     L.append('\tdup\t%s.4s, w16' % fixed['CREL'])
     if 'CONE' in fixed:
         L.append('\tfmov\t%s.4s, #1.0' % fixed['CONE'])
-    loads = [(fixed['Y%d' % r], OFF_Y + 8 * r) for r in range(NR)]
-    loads += [(fixed['H%d' % k], OFF_H + 8 * k) for k in range(NR * NL)]
-    loads += [(fixed['X%d' % l], OFF_X + 8 * l) for l in range(NL)]
-    loads += [(fixed['N%d' % l], OFF_NV + 8 * l) for l in range(NL)]
+    loads = [(fixed['Y%d' % r], OFF_Y + 8 * r) for r in range(NR) if 'Y%d' % r in fixed]
+    loads += [(fixed['H%d' % k], OFF_H + 8 * k) for k in range(NR * NL) if 'H%d' % k in fixed]
+    loads += [(fixed['X%d' % l], OFF_X + 8 * l) for l in range(NL) if 'X%d' % l in fixed]
+    loads += [(fixed['N%d' % l], OFF_NV + 8 * l) for l in range(NL) if 'N%d' % l in fixed]
     loads.sort(key=lambda t: t[0] == 'x0')        # the struct pointer last
     for r, off in loads:
         L.append('\tldr\t%s, [x0, #%d]' % (r, off))
@@ -685,6 +768,23 @@ if __name__ == '__main__':
             if best:
                 print('\n'.join(best[3]))
                 tab.append((NR, NL, MMSE, best[0], best[1]))
+    # solve phase (after the C Gram/matched-filter phase) for 3 and 4 layers;
+    # it does not depend on n_rx
+    for NL in (3, 4):
+        if only and not any(o[1] == NL for o in only):
+            continue
+        for MMSE in (0, 1):
+            best = None
+            for U in (1, 2):
+                r = gen(4, NL, MMSE, U, False, True, 1, do_polish=True, phase='B')
+                if r is None:
+                    continue
+                sys.stderr.write('l%d mmse=%d phase B U=%d: %.2f cycles/RE (llvm-mca)\n' % (NL, MMSE, U, r[2]))
+                if best is None or r[2] < best[2]:
+                    best = r
+            if best:
+                print('\n'.join(best[3]))
+                tab.append((0, NL, MMSE, best[0], best[1]))
     print('\t.section\t.note.GNU-stack,"",%progbits')
     sys.stderr.write('kernels: %s\n' % ' '.join('%s/U%d' % (t[3], t[4]) for t in tab))
     if not only:
@@ -696,5 +796,10 @@ def write_header(tab, path=None):
     with open(path, 'w') as f:
         f.write('/* Generated by eq/tools/gen_eq_a55.py with eq_a55.S. Do not edit.\n'
                 ' * EQ_A55(n_rx, n_layers, mmse, U, function) */\n')
+        f.write('#ifndef EQ_A55B\n#define EQ_A55B(n_layers, mmse, U, function)\n#define EQ_A55B_DEFAULT\n#endif\n')
         for NR, NL, MMSE, name, U in tab:
-            f.write('EQ_A55(%d, %d, %d, %d, %s)\n' % (NR, NL, MMSE, U, name))
+            if NR == 0:
+                f.write('EQ_A55B(%d, %d, %d, %s)\n' % (NL, MMSE, U, name))
+            else:
+                f.write('EQ_A55(%d, %d, %d, %d, %s)\n' % (NR, NL, MMSE, U, name))
+        f.write('#ifdef EQ_A55B_DEFAULT\n#undef EQ_A55B\n#undef EQ_A55B_DEFAULT\n#endif\n')

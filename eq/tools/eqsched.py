@@ -23,6 +23,7 @@ precede it.
 import sys
 
 DEBUG = False
+PRESSURE = 3        # free vector registers below which the live set must not grow
 LOOPPRIO = True
 SLACK = 0
 
@@ -209,6 +210,7 @@ def schedule(b, fixed, vpool, xpool, rng, mach=None, jitter=0.0, res=3, fpfirst=
                 freev.append(fixed[v])
     redef_by = {i: v for v, i in redef_at.items()}
     reserved = {}
+    relax = False
     while cands:
         best = None
         evals = []
@@ -228,19 +230,31 @@ def schedule(b, fixed, vpool, xpool, rng, mach=None, jitter=0.0, res=3, fpfirst=
             if i in redef_by and fixed[redef_by[i]] not in freev and not any(
                     reg.get(v) == fixed[redef_by[i]] and readers.get(v) == {i} for v in o.src):
                 continue        # its register is still lent out
-            if getattr(o, 'p1', False) and need_v and len(freev) - need_v < res and left_p2:
+            if getattr(o, 'p1', False) and need_v and len(freev) - need_v < res and left_p2 and not relax:
                 continue
             srcregs = [reg[v] for v in o.src if v in reg]
             t = mach.earliest(o, srcregs)
             # an ASIMD op can only lead a cycle: give it the first slot
             lead = 0 if (o.fp or not fpfirst or t > mach.t or mach.n) else 1
-            evals.append((t, lead, -(o.prio + noise[i]), i, srcregs))
+            # register pressure: net vector registers this op takes
+            dying = sum(1 for v in set(o.src) if v not in fixed and readers.get(v) == {i}
+                        and v in reg and reg[v].startswith('v'))
+            delta = need_v - dying
+            evals.append((t, lead, -(o.prio + noise[i]), i, srcregs, delta))
         if evals:
+            if len(freev) <= PRESSURE:
+                # few registers left: an op that does not grow the live set first
+                dmin = min(e[5] for e in evals)
+                evals = [e for e in evals if e[5] <= max(dmin, 0)]
             # highest priority among the ops that can issue within `slack`
             # cycles of the earliest one
             tmin = min(e[0] for e in evals)
-            k = min((e[1], e[2], e[0]) + e[3:] for e in evals if e[0] <= tmin + slack)
+            k = min((e[1], e[2], e[0]) + e[3:5] for e in evals if e[0] <= tmin + slack)
             best = (None, k[3], k[2], k[4])
+        if best is None and not relax:
+            relax = True      # only held-back ops left: let them use the reserve
+            continue
+        relax = False
         if best is None:
             if DEBUG:
                 print('deadlock: free v', freev, 'x', freex, file=sys.stderr)

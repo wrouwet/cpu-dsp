@@ -5,6 +5,7 @@
 #ifndef EQ_VEC_H
 #define EQ_VEC_H
 
+#include <math.h>
 #define AI static inline __attribute__((always_inline))
 
 #if defined(__aarch64__) && !defined(NR5G_NO_SIMD) && !defined(DSP_NO_SIMD)
@@ -40,6 +41,14 @@ AI vf vf_recip2(vf d)
  * Cortex-A55 model LD2 occupies the load pipe 4 cycles and its 7-cycle
  * in-order write-back holds back the FP ops behind it; likewise ZIP + STR
  * rather than ST2. */
+/* 1/sqrt(d): estimate and two Newton steps */
+AI vf vf_rsqrt(vf d)
+{
+    vf e = vrsqrteq_f32(d);
+    e = vmulq_f32(e, vrsqrtsq_f32(vmulq_f32(d, e), e));
+    return vmulq_f32(e, vrsqrtsq_f32(vmulq_f32(d, e), e));
+}
+AI void vf_lanes(vf a, float *t) { vst1q_f32(t, a); }
 AI void vf_ld2(const float *p, vf *re, vf *im)
 {
     vf a = vld1q_f32(p), b = vld1q_f32(p + 4);
@@ -94,6 +103,8 @@ AI vf vf_fma(vf c, vf a, vf b) { vf r; for (int i = 0; i < 4; i++) r.v[i] = c.v[
 AI vf vf_fms(vf c, vf a, vf b) { vf r; for (int i = 0; i < 4; i++) r.v[i] = c.v[i] - a.v[i] * b.v[i]; return r; }
 AI vf vf_recip(vf d) { vf r; for (int i = 0; i < 4; i++) r.v[i] = 1.0f / d.v[i]; return r; }
 AI vf vf_recip2(vf d) { return vf_recip(d); }
+AI vf vf_rsqrt(vf d) { vf r; for (int i = 0; i < 4; i++) r.v[i] = 1.0f / sqrtf(d.v[i]); return r; }
+AI void vf_lanes(vf a, float *t) { for (int i = 0; i < 4; i++) t[i] = a.v[i]; }
 AI void vf_ld2(const float *p, vf *re, vf *im)
 {
     for (int i = 0; i < 4; i++) { re->v[i] = p[2 * i]; im->v[i] = p[2 * i + 1]; }
