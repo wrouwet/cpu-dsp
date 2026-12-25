@@ -13,7 +13,8 @@ and bit-identical results on every target.
 | **sync** | [`sync/`](sync/README.md), `cpudsp::sync` | NR/LTE cell search (PSS/SSS/PBCH DMRS), CFO/NCO, PRACH detection, DVB-S2 frame/timing/carrier sync, measurements | working, verified |
 | **ofdm** | [`ofdm/`](ofdm/README.md), `cpudsp::ofdm` | Gold/ZC/low-PAPR/PSS/SSS/DMRS/PTRS/CRS sequences, scrambling, CP and phase compensation, RE mapping/extraction, layer mapping, precoding | working, verified |
 | **eq** | [`eq/`](eq/README.md), `cpudsp::eq` | DM-RS LS channel estimation, interpolation, noise estimation; ZF/MMSE/IRC MIMO equalization 1-8 rx x 1-4 layers with per-RE SINR for the demapper | working, verified |
-| modem, sort, ArmRAL-compatible API | in progress | modulation/demodulation, sorting/searching, an armral.h drop-in | in progress |
+| **modem** | [`modem/`](modem/README.md), `cpudsp::modem` | mapping and exact max-log soft demapping: NR/LTE pi/2-BPSK..1024QAM, all 49 DVB-S2/S2X constellations; int8 LLRs at cpu-fec's scale, fused descrambling | working, verified |
+| sort, ArmRAL-compatible API | in progress | sorting/searching, an armral.h drop-in | in progress |
 
 The DSP libraries (everything except cpu-fec's x86 paths) target Arm:
 Cortex-A55 and Cortex-A78 are the main cores, with kernels picked per call
@@ -50,6 +51,9 @@ each library's docs.
 | MIMO 2x2 MMSE per RE (ArmRAL: inverse + solve) | 29.9 | 41.0 | 1.4x |
 | MIMO 4x4 MMSE per RE (ArmRAL: inverse + solve, no Gram matrix) | 203 | 136 | **0.67x** |
 | MIMO 4x4 MMSE, one channel per 4 REs | 150 | 61.9 | **0.41x** |
+| QPSK soft demap cs16 to int8 (per symbol) | 2.86 | 3.18 | 1.1x |
+| 16QAM / 64QAM / 256QAM soft demap (per symbol) | 5.08 / 8.68 / 13.3 | 4.58 / 5.96 / 7.87 | **0.90x / 0.69x / 0.59x** |
+| 16QAM / 64QAM / 256QAM mapping (per symbol) | 3.57 / 4.50 / 4.23 | 5.90 / 6.92 / 5.42 | 1.7x / 1.5x / 1.3x |
 
 The FFT comparison was re-measured independently of the agent that
 wrote it (same tools, results within 0.1%); all libraries' tests were
@@ -71,6 +75,14 @@ G = A^-1 H^H, so a complete ArmRAL receiver costs more than shown). The
 eq library's 4x4 Gram phase is still compiled C; generating it is the next
 step. eq is more accurate on correlated channels (4x4 at 30 dB: -76 / -56
 dB mean / worst RE error against ArmRAL's -60 / -30 dB).
+
+Second open item: ArmRAL's 16-256QAM soft demapper is faster (up to 1.7x
+on the A55 model, about 2x on A78-class models) because it uses a
+threshold approximation; the modem library computes exact max-log. At the
+same LLR scale ArmRAL's LLRs are off by 4-10 LSB on average (up to 55)
+against 0.02 (up to 1) for the modem library. With the min-sum LDPC
+decoder both give the same BLER at 16/64/256QAM (1000 frames per point,
+same frames); the modem kernels are not yet A55-scheduled assembly.
 
 ## cpu-fec: forward error correction
 
