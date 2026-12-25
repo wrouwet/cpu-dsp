@@ -205,17 +205,13 @@ static int run_nr(int argc, char **argv)
             for (int v = 0; v < 3; v++) {
                 if (!harq && v)
                     continue;
-                if (harq && v == 2) {
-                    cfg.n_rx = 0;
-                } else {
-                    struct nr5g_ldpc_rm rm;
-                    nr5g_ldpc_rm_params(&s, v ? 2 : 0, E, Qm, 0, &rm);
-                    cfg.n_rx = rm.k0 + E < rm.Ncb ? rm.k0 + E : 0;
-                    if (v)
-                        cfg.n_rx = 0;
-                }
+                /* all parity rows: n_rx = k0 + E would miss the filler
+                 * positions the circular buffer skips (K - K' of them) */
+                cfg.n_rx = 0;
                 int it = nr5g_ldpc_decode(dec, &s, &cfg, w[dm * 3 + v], cd);
-                int ok = it > 0 && nr5g_crc(L == 24 ? NR5G_CRC24A : NR5G_CRC16, cd, (uint32_t)(A + L)) == 0 &&
+                (void)it;   /* success = CRC (as a receiver decides); the parity check
+                             * cannot converge on rows of untransmitted bits */
+                int ok = nr5g_crc(L == 24 ? NR5G_CRC24A : NR5G_CRC16, cd, (uint32_t)(A + L)) == 0 &&
                          !memcmp(cd, tb, (size_t)A);
                 err[dm][v] += !ok;
             }
