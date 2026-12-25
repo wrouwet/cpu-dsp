@@ -12,7 +12,8 @@ and bit-identical results on every target.
 | **filter** | [`filter/`](filter/README.md), `cpudsp::filter` | FIR, polyphase resampling for 5G/LTE rates, DVB-S2 RRC, DC/IQ/AGC, sample formats, O-RAN BFP and mu-law compression | working, verified |
 | **sync** | [`sync/`](sync/README.md), `cpudsp::sync` | NR/LTE cell search (PSS/SSS/PBCH DMRS), CFO/NCO, PRACH detection, DVB-S2 frame/timing/carrier sync, measurements | working, verified |
 | **ofdm** | [`ofdm/`](ofdm/README.md), `cpudsp::ofdm` | Gold/ZC/low-PAPR/PSS/SSS/DMRS/PTRS/CRS sequences, scrambling, CP and phase compensation, RE mapping/extraction, layer mapping, precoding | working, verified |
-| modem, eq, sort, ArmRAL-compatible API | in progress | modulation/demodulation, channel estimation and MIMO equalization, sorting/searching, an armral.h drop-in | in progress |
+| **eq** | [`eq/`](eq/README.md), `cpudsp::eq` | DM-RS LS channel estimation, interpolation, noise estimation; ZF/MMSE/IRC MIMO equalization 1-8 rx x 1-4 layers with per-RE SINR for the demapper | working, verified |
+| modem, sort, ArmRAL-compatible API | in progress | modulation/demodulation, sorting/searching, an armral.h drop-in | in progress |
 
 The DSP libraries (everything except cpu-fec's x86 paths) target Arm:
 Cortex-A55 and Cortex-A78 are the main cores, with kernels picked per call
@@ -45,6 +46,10 @@ each library's docs.
 | Precoding cf32 4x4 (per RE) | 24.2 | 124 | 5.1x |
 | Precoding cs16 4x4 (per RE) | 12.2 | 114 | 9.3x |
 | PSS correlation, 2048 lags x 3 (vs ArmRAL vecdot i16 32-bit) | 330k | 3.12M | 9.5x |
+| MIMO equalization 1x2 MRC (per RE; ArmRAL: solve only) | 8.1 | 13.9 | 1.7x |
+| MIMO 2x2 MMSE per RE (ArmRAL: inverse + solve) | 29.9 | 41.0 | 1.4x |
+| MIMO 4x4 MMSE per RE (ArmRAL: inverse + solve, no Gram matrix) | 203 | 136 | **0.67x** |
+| MIMO 4x4 MMSE, one channel per 4 REs | 150 | 61.9 | **0.41x** |
 
 The FFT comparison was re-measured independently of the agent that
 wrote it (same tools, results within 0.1%); all libraries' tests were
@@ -58,6 +63,14 @@ search at 1.92 Msps takes about 15% of one core; NR SSS detection 69k
 cycles (336 hypotheses); PRACH detection (L = 839, 64 preambles) 112k
 cycles per antenna; a 273-PRB, 4-layer TX slot (mapping, precoding,
 CP; no IFFT) about 3.3M cycles.
+
+Open item: at 4 layers, and when one channel matrix serves several REs,
+ArmRAL's matrix inverse plus solve is faster than the eq library's
+complete per-RE kernel (ArmRAL's figure excludes the Gram matrix and
+G = A^-1 H^H, so a complete ArmRAL receiver costs more than shown). The
+eq library's 4x4 Gram phase is still compiled C; generating it is the next
+step. eq is more accurate on correlated channels (4x4 at 30 dB: -76 / -56
+dB mean / worst RE error against ArmRAL's -60 / -30 dB).
 
 ## cpu-fec: forward error correction
 

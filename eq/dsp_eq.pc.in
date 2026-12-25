@@ -1,0 +1,10 @@
+prefix=${pcfiledir}/../..
+libdir=${prefix}/@CMAKE_INSTALL_LIBDIR@
+includedir=${prefix}/@CMAKE_INSTALL_INCLUDEDIR@
+
+Name: dsp_eq
+Description: OFDM channel estimation and MIMO equalization (ZF, MMSE, MMSE-IRC) for Arm and portable C
+Version: @DSPEQ_VERSION@
+Libs: -L${libdir} -ldsp_eq
+Libs.private: -lm
+Cflags: -I${includedir}

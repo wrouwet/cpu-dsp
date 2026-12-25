@@ -169,3 +169,6 @@ endif()
 if(EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/ofdm/CMakeLists.txt)
   add_subdirectory(ofdm)
 endif()
+if(EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/eq/CMakeLists.txt)   # channel estimation and equalization
+  add_subdirectory(eq)
+endif()
