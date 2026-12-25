@@ -30,6 +30,12 @@ if(CMAKE_SYSTEM_PROCESSOR MATCHES "aarch64|arm64")
 endif()
 
 add_library(dsp_modem_core OBJECT ${_modem_src})
+if(CMAKE_SYSTEM_PROCESSOR MATCHES "aarch64|arm64" AND CMAKE_C_COMPILER_ID STREQUAL "GNU")
+  # The APSK kernels keep up to 64 metric vectors live; GCC's Cortex-A78
+  # tuning allocates and schedules them better, which (llvm-mca, traced)
+  # is faster on the A55 too: 256APSK cs16 250 -> 182 cycles/symbol.
+  set_source_files_properties(src/demod_apsk.c PROPERTIES COMPILE_OPTIONS "-mtune=cortex-a78")
+endif()
 target_compile_options(dsp_modem_core PRIVATE ${_modem_opts})
 target_include_directories(dsp_modem_core PUBLIC
   $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include> PRIVATE src)

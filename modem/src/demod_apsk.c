@@ -398,7 +398,7 @@ apsk_neonf(const struct dsp_mod *m, const dsp_cf32_t *restrict x, size_t n, floa
     const uint32x4_t p0 = vdupq_n_u32(m->p0 ? 0x80000000u : 0), q0 = vdupq_n_u32(m->q0 ? 0x80000000u : 0);
     KLOOP8(U, 
         int32x4_t R[8][2];
-        _Pragma("GCC unroll 64")
+        _Pragma("GCC unroll 1")
         for (int h = 0; h < 2; h++) {
             float32x4x2_t in = vld2q_f32((const float *)(x + k + 4 * h));
             float32x4_t a = in.val[0], c = in.val[1];
