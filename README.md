@@ -5,9 +5,59 @@ Cortex-A55 first; SVE with 256/512-bit vectors) and x86 (SSE4.1, AVX2,
 AVX-512BW). Each library is a plain C API with run-time kernel selection
 and bit-identical results on every target.
 
-| Library | Scope | Status |
-|---|---|---|
-| **cpu-fec** (this page) | channel coding: 5G NR, LTE, DVB-S2/S2X | working, verified |
+| Library | Directory, CMake target | Scope | Status |
+|---|---|---|---|
+| **cpu-fec** (this page) | `/`, `cpufec::nr5g` | channel coding: 5G NR LDPC/polar/small codes, LTE turbo, DVB-S2/S2X LDPC+BCH, CRC, rate matching, HARQ | working, verified |
+| **fft** | [`fft/`](fft/README.md), `cpudsp::fft` | complex FFT 12..8192 (all 2^a 3^b 5^c sizes incl. DFT-s-OFDM), real FFT 32..8192, cf32 and Q15 | working, verified |
+| **filter** | [`filter/`](filter/README.md), `cpudsp::filter` | FIR, polyphase resampling for 5G/LTE rates, DVB-S2 RRC, DC/IQ/AGC, sample formats, O-RAN BFP and mu-law compression | working, verified |
+| **sync** | [`sync/`](sync/README.md), `cpudsp::sync` | NR/LTE cell search (PSS/SSS/PBCH DMRS), CFO/NCO, PRACH detection, DVB-S2 frame/timing/carrier sync, measurements | working, verified |
+| **ofdm** | [`ofdm/`](ofdm/README.md), `cpudsp::ofdm` | Gold/ZC/low-PAPR/PSS/SSS/DMRS/PTRS/CRS sequences, scrambling, CP and phase compensation, RE mapping/extraction, layer mapping, precoding | working, verified |
+| modem, eq, sort, ArmRAL-compatible API | in progress | modulation/demodulation, channel estimation and MIMO equalization, sorting/searching, an armral.h drop-in | in progress |
+
+The DSP libraries (everything except cpu-fec's x86 paths) target Arm:
+Cortex-A55 and Cortex-A78 are the main cores, with kernels picked per call
+or per plan so mixed A55+A78 systems are handled; a portable scalar build
+runs everywhere and gives the same results. Each library builds on its
+own or together from the root (`cmake -B build && cmake --build build`),
+exports only its own prefix (`dsp_fft_`, `dsp_filt_`/`dsp_fh_`,
+`dsp_sync_`, `dsp_ofdm_`/`dsp_seq_`), and installs a CMake package and
+a pkg-config file.
+
+### DSP libraries against ArmRAL 26.10 (Cortex-A55 model)
+
+Cycles from llvm-mca on the instruction stream of one call (qemu trace),
+ArmRAL 26.10 built for NEON with `-mcpu=cortex-a55`. Model numbers: no
+hardware timing yet. Full tables, A78-class numbers and accuracy are in
+each library's docs.
+
+| Kernel | cpu-dsp | ArmRAL | Faster by |
+|---|---|---|---|
+| FFT cf32 1024 | 11.2k cycles | 36.9k | 3.3x |
+| FFT cs16 (Q15) 1024 | 7.8k | 44.0k | 5.6x |
+| FFT cf32 4096 | 50.8k | 167k | 3.3x |
+| DFT-s-OFDM cf32 1200 | 15.7k | 48.3k | 3.1x |
+| Real FFT f32 4096 | 36.7k | 81.3k | 2.2x |
+| FIR cf32 complex taps, 32 taps (per output per tap) | 1.37 | 3.26 | 2.4x |
+| Half-band decimation by 2 (per output; 47 vs 48 taps) | 25.2 | 143.7 | 5.7x |
+| O-RAN BFP 9-bit compress / decompress (per PRB) | 41 / 28 | 60 / 45 | 1.5x / 1.6x |
+| O-RAN mu-law 9-bit compress / decompress (per PRB) | 77 / 78 | 117 / 101 | 1.5x / 1.3x |
+| Gold sequence (per bit) | 0.144 | 0.387 | 2.7x |
+| Precoding cf32 4x4 (per RE) | 24.2 | 124 | 5.1x |
+| Precoding cs16 4x4 (per RE) | 12.2 | 114 | 9.3x |
+| PSS correlation, 2048 lags x 3 (vs ArmRAL vecdot i16 32-bit) | 330k | 3.12M | 9.5x |
+
+The FFT comparison was re-measured independently of the agent that
+wrote it (same tools, results within 0.1%); all libraries' tests were
+re-run independently on x86, AArch64 and the scalar build. Bit-exact
+where the output is defined by a standard: the O-RAN compression output
+is byte-identical to ArmRAL's, the Gold sequence matches ArmRAL and
+Sionna.
+
+Other headline numbers (A55 model, 1.8-2 GHz class core): a 20 ms PSS
+search at 1.92 Msps takes about 15% of one core; NR SSS detection 69k
+cycles (336 hypotheses); PRACH detection (L = 839, 64 preambles) 112k
+cycles per antenna; a 273-PRB, 4-layer TX slot (mapping, precoding,
+CP; no IFFT) about 3.3M cycles.
 
 ## cpu-fec: forward error correction
 
