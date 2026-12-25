@@ -1,0 +1,200 @@
+# dsp_modem design notes
+
+## Constellations from the standards
+
+- **3GPP** (`tools/gen_nr_const.py` -> `src/nr_const.c`): the nested
+  formula of TS 38.211 5.1.3-5.1.7. `test_modem` checks it against the
+  level tables of TS 36.211 7.1 (16/64/256QAM) and the 1024QAM formula
+  written out, BPSK and pi/2-BPSK against 5.1.1/5.1.2, and unit energy.
+- **DVB** (`tools/gen_dvb_const.py` -> `src/dvb_const.c`, 49
+  constellations): EN 302 307-1 defines 8PSK, 16APSK and 32APSK only by
+  figures 10-12. The generator reads the label positions from the PDF's
+  text layer (`pdftotext -bbox-layout`), sorts each ring's labels by angle
+  and matches them to the ring's uniform angle grid (the best cyclic shift
+  must leave every label within half a grid step of its point and beat any
+  other shift clearly). Ring ratios come from Tables 9 and 10. EN 302 307-2
+  gives its constellations as tables (label, ring, angle per quadrant;
+  256APSK as ring and angle sub-labels; 8+8APSK 18/30 and 20/30, 256APSK
+  20/30 and 22/30 as explicit points) plus ring-ratio tables per code
+  identifier; all are parsed from the text. `test_modem` checks spot
+  values from every table, frame-dependent ratios, and that the result
+  matches the S2 figures (the same labels as other implementations derive,
+  e.g. GNU Radio's DVB-S2 modulator). Note that 256APSK 20/30 has point
+  pairs 2e-4 apart in the standard (e.g. labels 00001100 / 00001101): their
+  distinguishing bit carries almost no information, as specified.
+
+## Soft demapping: square QAM (exact max-log)
+
+Per dimension, a Gray QAM with m bits per dimension has m bit planes
+(I lanes and Q lanes are processed alike, so int16 lanes hold IQIQ...
+and the LLR order falls out naturally). Plane 0 sees z0 = y, plane k sees
+z_k = |z_{k-1}| - 2^(m-k) d (d = half the level spacing): each plane
+splits a 2^(m-k)-level PAM into its lower and upper half. In each half the
+nearest point to z is known (the far half's is its innermost level, the
+near half's the level next to z), so the exact max-log metric difference is
+
+    Delta = 4 d G,   G = sign(z) (J+1) (|z| - d J),   J = min(T, floor(|z| / 2d))
+
+with T = 2^(m-k-1) - 1 slope changes (16QAM: T = 1, 0; 256QAM: 7, 3, 1,
+0). T = 0 gives G = z, T = 1 gives G = 2z - clamp(z, -2d, 2d). LLR =
+4 Delta / n0. This is max-log exactly; it is not the usual "simplified"
+demapper (which uses slope 1 everywhere and is exact only for the last
+plane: ArmRAL's, and many others').
+
+cs16 kernel (int16 lanes, 8 symbols per iteration, U = 1-4 iterations
+interleaved): input halved (Q3.12, so 2z cannot overflow; QPSK at full
+scale), folds by SQABS/SQSUB, J by SQDMULH + shift, (J+1)(|z| - dJ) by
+MLS/MLA with w clamped to 32767/(T+1) (only acts outside the
+constellation; see below), the sign of T >= 3 planes applied as a negated
+scale (one BSL), the scale as SQRDMULH by a per-block or per-symbol
+mantissa with a SQSHL exponent, narrowing with saturation, ST2/ST3/ST4
+interleaving (TBL for 1024QAM's five planes). cf32 kernel: the same in
+float (FRINTM for J, FMLA/FMLS), FCVTNS, narrowing.
+
+Limits of the cs16 path (documented in `src/demod_qam.c`): int8 LLRs are
+exact (to rounding) whenever a clamped G saturates them, i.e. n0 <= d
+(64QAM SNR >= 8.1 dB, 256QAM >= 11.2 dB) and n0 <= 0.75 d for the
+1024QAM sign plane (>= 15.4 dB); below, only the largest LLRs of points
+far out are capped. int16 LLRs saturate at a natural LLR of 32 d / n0.
+
+## Soft demapping: PSK / APSK (exact max-log)
+
+The metric to point s is m(s) = |s|^2 - 2 Re(x s*) (|x|^2 cancels). If
+flipping label bit p mirrors every point about the imaginary axis and bit q
+about the real axis (all S2X APSK, S2 16APSK, and 8PSK after rotating by
+-pi/8; detected by the generator), the nearest point of any subset that
+does not fix p or q lies in x's quadrant: with u = |x_re|, v = |x_im| only
+the M/4 first-quadrant points are needed, plus m_k + 4 x_k u (other half
+for bit p) and m_k + 4 y_k v (bit q). Exact max-log at about a quarter of
+the work. S2 32APSK (points on the axes, no mirror bits) and 2+4+2APSK use
+all points. Per-bit minima come from a min tree over the base points
+(indexed by the remaining label bits, MSB first).
+
+cs16 kernel: metrics in Q5.10 with SQRDMLSH/SQRDMLAH by element (one
+coefficient vector x, y, E, 2x, 2y per point, one load), 8 symbols per
+vector; outputs in a fixed kernel order (folded bits, p, q) permuted on
+the store by TBL (ST2-ST4 via the stack for up to 4 bits), so the p/q
+positions don't branch. cf32 kernel: FMLA by element, 4 symbols per
+vector. Accuracy: one metric LSB is 1/(256 n0) LLR LSBs, so the cs16 path
+is within about 1 LSB at the operating SNR and degrades as 1/n0 well
+above it (256APSK at 34 dB: up to 17 LSB on the few unsaturated LLRs);
+the cf32 path stays within 0.5 LSB.
+
+## Accuracy
+
+`test_modem -v` (log in `docs/accuracy_x86.txt`): maximum error against a
+double-precision max-log demapper at the same scale, in LSB, and the mean
+distance of the int8 output from exact log-MAP:
+
+| scheme | SNR dB | cf32>i8 | cf32>i16 | cs16>i8 | cs16>i16 | mean vs log-MAP |
+|---|---|---|---|---|---|---|
+| QPSK | 6 | 0.50 | 0.50 | 0.55 | 0.55 | 0.26 |
+| 16QAM | 12 | 0.50 | 0.50 | 0.58 | 0.61 | 0.31 |
+| 64QAM | 18 | 0.50 | 0.50 | 0.56 | 0.61 | 0.28 |
+| 256QAM | 24 | 0.50 | 0.50 | 0.67 | 0.81 | 0.24 |
+| 1024QAM | 30 | 0.50 | 0.50 | 1.03 | 1.50 | 0.21 |
+| 8PSK | 9 | 0.50 | 0.50 | 0.54 | 0.54 | 0.46 |
+| 16APSK 2/3 | 12 | 0.50 | 0.50 | 0.59 | 0.59 | 0.49 |
+| 32APSK 3/4 | 15 | 0.50 | 0.50 | 0.70 | 0.71 | 0.55 |
+| 64APSK 7/9 | 18 | 0.50 | 0.50 | 0.98 | 0.98 | 0.50 |
+| 256APSK 116/180 | 24 | 0.50 | 0.50 | 2.88 | 2.88 | 0.47 |
+
+(int16: relative error scaled to 400 LSB for large values.) Max-log vs
+log-MAP differs by a fraction of an LSB at the operating point and up to
+2.5 LSB on average at low SNR for dense constellations; that is the
+max-log approximation itself, which cpu-fec's min-sum decoders expect.
+
+`bler_modem acc` (on aarch64 with ArmRAL): mean / max error vs exact
+max-log, int8 at the same scale (ArmRAL with ulp = 512 n0 / d):
+
+| scheme | SNR dB | this library (cs16) | ArmRAL 26.10 |
+|---|---|---|---|
+| QPSK | 12 | 0.02 / 1 | 0.62 / 1 (integer ulp) |
+| 16QAM | 10 | 0.02 / 1 | 4.26 / 48 (24% of LLRs off by > 1) |
+| 64QAM | 16 | 0.01 / 1 | 9.24 / 54 (41%) |
+| 256QAM | 22 | 0.02 / 1 | 9.68 / 55 (40%) |
+
+## End-to-end error rates
+
+`test/bler_modem.c`, same frames and noise for every demapper; the float
+reference is a double-precision max-log demapper rounded to the same int8
+scale. NR: one LDPC code block, rate matching, mapping, AWGN, demapping,
+rate recovery, decoding (10 iterations, offset 2). DVB: BCH + LDPC, bit
+interleaver, mapping (50 iterations). Full logs: `docs/bler_x86.txt`.
+
+| case | SNR dB | cs16 | cf32 | float ref |
+|---|---|---|---|---|
+| NR 256QAM A=8000 R=682/1024 | 18.50 | 0.758 | 0.754 | 0.754 |
+| NR 64QAM A=8000 R=772/1024 | 16.00 | 0.246 | 0.239 | 0.239 |
+| NR 64QAM A=8000 R=772/1024 | 16.25 | 0.056 | 0.060 | 0.060 |
+| NR 256QAM HARQ: rv0 16.5 dB + rv2 17.5 dB | | 0.070 | 0.070 | 0.070 |
+| (each of the two transmissions alone) | | 1.000 | 1.000 | 1.000 |
+| NR 64QAM HARQ: rv0 14.5 dB + rv2 15.0 dB | | 0.097 | 0.096 | 0.096 |
+| DVB-S2 32APSK 3/4 normal | 12.60 | 0.230 | 0.215 | 0.215 |
+| DVB-S2X 4+12+20+28APSK 132/180 | 14.60 | 0.850 | 0.850 | 0.850 |
+
+1000 NR frames / 200 and 100 DVB frames per point. No measurable loss
+against the float demapper; the cf32 path gives identical decisions. The
+HARQ rows show the absolute LLR scale at work: transmissions at different
+SNRs combine in `nr5g_ldpc_rate_recover` exactly as float LLRs do.
+
+ArmRAL's threshold demapper (same int8 scale) under qemu, 300 frames:
+NR 64QAM R=772/1024 at 16.00 / 16.25 dB: 0.270 / 0.077 against 0.263 /
+0.063 here; 256QAM R=682/1024 at 18.5 dB: 0.777 against 0.773. Its large
+LLR errors fall on bits the min-sum decoder clips anyway, so the BLER cost
+is small (about 0.05 dB here).
+
+## Performance model
+
+llvm-mca (LLVM 21) on the dynamic instruction stream of one call, from a
+qemu trace (`tools/trace_mca.py` on `bench/trace_modem.c`): every
+instruction the call executes, including set-up and tails, as
+straight-line code (no caches, no branch prediction: a lower bound for the
+in-order A55, an estimate for the A78). LLVM 21's `-mcpu=cortex-a78` uses
+the Cortex-A57 scheduling model, so Neoverse N1 (an A76-class core like
+the A78) is given as a cross-check. 1024 symbols per call, cycles per
+symbol, A55 / A78 / N1. ArmRAL is traced the same way.
+
+PERF_TABLE
+
+## Cortex-A55 and Cortex-A78: one build
+
+GCC with `-mcpu=cortex-a55`, except the APSK kernels, which use
+`-mtune=cortex-a78` (same ISA): the A78 tuning spills fewer of the up to
+64 live metric vectors and is faster on the A55 model too (256APSK cs16:
+250 -> 182 cycles/symbol on A55, 117 -> 89 on A78). For the QAM kernels
+the A78-tuned build was the same or slightly slower on both models, and
+the unroll factor that is best for the A55 is also best (or within 3%)
+for the A78. With no kernel where the best A55 and A78 code differ, there
+is no run-time selection: nothing to go wrong under big.LITTLE migration.
+
+## Tried and rejected
+
+- **Slope-sum form** for T >= 3 planes (|z| + sum of (|z| - 2td)^+): two
+  instructions per slope change, 14 for the 256QAM sign plane and 30 for
+  1024QAM, against 6 for the (J+1)(|z| - dJ) form.
+- **Float path for cs16** (convert, demap in float): half the lanes, twice
+  the instructions for QAM.
+- **cs16 at full scale** for all QAM: 2z overflows for |y| > 2, and LLRs
+  of noisy outer points went wrong at low SNR (up to 26 LSB); halving the
+  input costs one shift per vector.
+- **1024QAM at quarter scale** (no w clamp inside the constellation): lost
+  precision at 30-40 dB, where 1024QAM operates; half scale with the
+  documented low-SNR cap is better.
+- **APSK metrics in Q4.11** (one more bit): two more instructions per
+  point for the mirrored metrics; Q5.10 is within 1 LSB at the operating
+  SNRs.
+- **SABA folds and a negated last-plane scale** for QAM: fewer
+  instructions on paper, but the extra register moves and per-iteration
+  negations made the A55 model slower; the last plane now takes C - |z|
+  from the fold instead.
+- **Full unrolling of every APSK loop**: the 128/256-point kernels spilled
+  more and got slower; unrolled where the trace says it pays.
+- **Run-time A55/A78 dispatch**: see above, no kernel needed it.
+
+## Not done
+
+- Generated, A55-scheduled assembly (cpu-fec's a55sched.py): the A55 model
+  runs the QAM kernels at 0.7-0.8 IPC; the instruction bound is 25-35%
+  lower.
+- 128/256APSK mapping and pi/2-BPSK mapping are scalar (table lookups).
