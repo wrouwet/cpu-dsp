@@ -385,6 +385,7 @@ qam_neon16(const struct qam_par *p, const dsp_cs16_t *restrict x, size_t n, stru
 
 /* Blocks of 8 symbols per loop iteration (see KLOOP8), the best of
  * U = 1, 2, 4 in llvm-mca for Cortex-A55; the A78 prefers the same. */
+#ifndef QU16_1
 #define QU16_1 4
 #define QU16_2 4
 #define QU16_3 2
@@ -395,6 +396,7 @@ qam_neon16(const struct qam_par *p, const dsp_cs16_t *restrict x, size_t n, stru
 #define QUF_3 2
 #define QUF_4 2
 #define QUF_5 1
+#endif
 #define QAM16_CASES(O16, PS)                                                     \
     switch (p.m) {                                                               \
     case 1: qam_neon16(&p, x, n, sc, sinr, fq, llr, O16, 1, PS, QU16_1); break;          \
