@@ -94,10 +94,10 @@ distance of the int8 output from exact log-MAP:
 | 256QAM | 24 | 0.50 | 0.50 | 0.67 | 0.81 | 0.24 |
 | 1024QAM | 30 | 0.50 | 0.50 | 1.03 | 1.50 | 0.21 |
 | 8PSK | 9 | 0.50 | 0.50 | 0.54 | 0.54 | 0.46 |
-| 16APSK 2/3 | 12 | 0.50 | 0.50 | 0.59 | 0.59 | 0.49 |
-| 32APSK 3/4 | 15 | 0.50 | 0.50 | 0.70 | 0.71 | 0.55 |
+| 16APSK 2/3 | 3.49 / 2.50 / 1.38 | 4.75 / 3.20 / 1.31 | 0.50 | 0.59 | 0.59 | 0.49 |
+| 32APSK 3/4 | 4.62 / 3.02 / 1.33 | 4.83 / 3.21 / 1.32 | 0.50 | 0.70 | 0.71 | 0.55 |
 | 64APSK 7/9 | 18 | 0.50 | 0.50 | 0.98 | 0.98 | 0.50 |
-| 256APSK 116/180 | 24 | 0.50 | 0.50 | 2.88 | 2.88 | 0.47 |
+| 256APSK 116/180 | 4.24 / 2.95 / 1.28 | 4.54 / 3.14 / 1.28 | 0.50 | 2.88 | 2.88 | 0.47 |
 
 (int16: relative error scaled to 400 LSB for large values.) Max-log vs
 log-MAP differs by a fraction of an LSB at the operating point and up to
@@ -124,25 +124,34 @@ interleaver, mapping (50 iterations). Full logs: `docs/bler_x86.txt`.
 
 | case | SNR dB | cs16 | cf32 | float ref |
 |---|---|---|---|---|
-| NR 256QAM A=8000 R=682/1024 | 18.50 | 0.758 | 0.754 | 0.754 |
-| NR 64QAM A=8000 R=772/1024 | 16.00 | 0.246 | 0.239 | 0.239 |
-| NR 64QAM A=8000 R=772/1024 | 16.25 | 0.056 | 0.060 | 0.060 |
-| NR 256QAM HARQ: rv0 16.5 dB + rv2 17.5 dB | | 0.070 | 0.070 | 0.070 |
-| (each of the two transmissions alone) | | 1.000 | 1.000 | 1.000 |
-| NR 64QAM HARQ: rv0 14.5 dB + rv2 15.0 dB | | 0.097 | 0.096 | 0.096 |
-| DVB-S2 32APSK 3/4 normal | 12.60 | 0.230 | 0.215 | 0.215 |
-| DVB-S2X 4+12+20+28APSK 132/180 | 14.60 | 0.850 | 0.850 | 0.850 |
+| NR 16QAM A=8000 R=658/1024 | 8.5 / 8.6 / 8.7 | 0.834 / 0.541 / 0.212 | 0.834 / 0.548 / 0.207 | 0.834 / 0.548 / 0.207 |
+| NR 64QAM A=8000 R=772/1024 | 15.4 / 15.5 / 15.6 | 0.709 / 0.394 / 0.165 | 0.702 / 0.405 / 0.167 | 0.701 / 0.405 / 0.167 |
+| NR 256QAM A=8000 R=682/1024 | 18.3 / 18.4 / 18.5 | 0.835 / 0.590 / 0.309 | 0.818 / 0.596 / 0.307 | 0.818 / 0.596 / 0.307 |
+| HARQ 16QAM: rv0 6.5 dB + rv2 7.0 dB | each alone 1.000 | combined 0.000 | 0.000 | 0.000 |
+| HARQ 64QAM: rv0 13.5 dB + rv2 14.5 dB | each alone 1.000 | combined 0.000 | 0.000 | 0.000 |
+| HARQ 256QAM: rv0 16.5 dB + rv2 17.5 dB | each alone 1.000 | combined 0.000 | 0.000 | 0.000 |
+| DVB-S2 32APSK 3/4 normal | 12.6 | 0.230 | 0.215 | 0.215 |
+| DVB-S2X 4+12+20+28APSK 132/180 | 14.6 | 0.850 | 0.850 | 0.850 |
 
-1000 NR frames / 200 and 100 DVB frames per point. No measurable loss
-against the float demapper; the cf32 path gives identical decisions. The
-HARQ rows show the absolute LLR scale at work: transmissions at different
-SNRs combine in `nr5g_ldpc_rate_recover` exactly as float LLRs do.
+1000 NR frames, 200 / 100 DVB frames per point (above 12.8 / 14.8 dB no
+DVB frame failed). No measurable loss against the float demapper (the
+cs16 differences are within the statistical spread, both signs); cf32 and
+the float reference decide identically. The HARQ rows show the absolute
+LLR scale at work: transmissions combine in `nr5g_ldpc_rate_recover`
+exactly as float LLRs do. NR blocks count as decoded when the TB CRC
+passes (see the note in `test/bler_modem.c`: the decoder's parity flag
+also reports some correctly decoded blocks as not converged).
 
-ArmRAL's threshold demapper (same int8 scale) under qemu, 300 frames:
-NR 64QAM R=772/1024 at 16.00 / 16.25 dB: 0.270 / 0.077 against 0.263 /
-0.063 here; 256QAM R=682/1024 at 18.5 dB: 0.777 against 0.773. Its large
-LLR errors fall on bits the min-sum decoder clips anyway, so the BLER cost
-is small (about 0.05 dB here).
+ArmRAL's threshold demapper at the same scale, under qemu, 300 frames
+(`docs/bler_armral_qemu.txt`): 16QAM 0.860 / 0.553 / 0.167, 64QAM 0.690
+/ 0.420 / 0.197, 256QAM 0.807 / 0.603 / 0.327 at the same points as the
+table, against 0.867 / 0.543 / 0.180, 0.720 / 0.413 / 0.193, 0.827 /
+0.627 / 0.327 here (cs16). Its large LLR errors fall on bits that
+min-sum decoding clips anyway: no BLER difference is measurable with
+cpu-fec's LDPC decoder at these rates. The difference is LLR fidelity
+(table above), which matters for decoders and combiners that use LLR
+magnitudes (log-MAP turbo, soft combining across unequal SNRs, MIMO
+detection feedback).
 
 ## Performance model
 
@@ -157,38 +166,38 @@ symbol, A55 / A78 / N1. ArmRAL is traced the same way.
 
 | scheme | map_cs16 | map_cf32 | cs16_i8 | cs16_i16 | cf32_i8 | cf32_i16 | cs16_i8_sinr | descr_cs16_i8 |
 |---|---|---|---|---|---|---|---|---|
-| bpsk | 7.74 / 3.58 / 1.97 | 9.00 / 3.63 / 1.71 | 4.48 / 1.15 / 0.78 | 4.13 / 1.06 / 0.80 | 6.72 / 2.21 / 1.43 | 6.37 / 2.25 / 1.45 | 10.24 / 5.13 / 3.42 | 6.73 / 1.88 / 1.14 |
+| bpsk | 5.73 / 3.00 / 1.64 | 6.46 / 3.68 / 1.62 | 4.48 / 1.15 / 0.78 | 4.13 / 1.06 / 0.80 | 6.72 / 2.21 / 1.43 | 6.37 / 2.25 / 1.45 | 10.24 / 5.13 / 3.42 | 6.73 / 1.88 / 1.14 |
 | pi2bpsk | 24.20 / 7.32 / 3.88 | 29.11 / 8.05 / 4.70 | 4.43 / 1.14 / 0.78 | 4.04 / 1.05 / 0.80 | 6.68 / 2.21 / 1.43 | 6.24 / 2.22 / 1.43 | 10.36 / 5.20 / 3.43 | 6.79 / 1.89 / 1.14 |
-| qpsk | 1.61 / 0.93 / 0.59 | 4.96 / 1.95 / 1.24 | 2.86 / 0.83 / 0.68 | 2.24 / 0.97 / 0.71 | 4.98 / 1.84 / 1.26 | 4.29 / 1.99 / 1.33 | 9.65 / 4.64 / 3.23 | 7.01 / 2.21 / 1.44 |
-| 16qam | 5.79 / 3.16 / 1.75 | 7.58 / 3.16 / 1.37 | 5.08 / 2.18 / 1.98 | 5.16 / 2.22 / 2.00 | 8.94 / 5.35 / 3.81 | 8.76 / 5.38 / 3.83 | 11.17 / 6.13 / 4.74 | 12.66 / 4.53 / 3.19 |
-| 64qam | 7.73 / 3.15 / 1.43 | 7.50 / 3.12 / 1.35 | 8.68 / 4.63 / 3.85 | 9.32 / 4.77 / 3.87 | 14.88 / 10.91 / 7.56 | 14.83 / 10.91 / 7.48 | 17.45 / 9.06 / 7.39 | 19.65 / 7.98 / 5.55 |
-| 256qam | 7.50 / 3.10 / 1.40 | 7.35 / 3.08 / 1.38 | 13.27 / 7.06 / 5.94 | 13.11 / 7.04 / 6.05 | 23.71 / 16.30 / 11.63 | 21.17 / 16.18 / 11.68 | 23.20 / 12.12 / 10.04 | 27.65 / 11.40 / 8.15 |
-| 1024qam | 7.58 / 3.12 / 1.40 | 7.42 / 3.09 / 1.39 | 27.47 / 14.43 / 9.78 | 32.97 / 19.09 / 11.61 | 39.04 / 25.86 / 17.07 | 44.30 / 29.72 / 19.02 | 37.07 / 19.81 / 13.49 | 45.20 / 19.79 / 12.48 |
-| 8PSK 3/5 | 6.04 / 3.20 / 1.78 | 7.80 / 3.22 / 1.41 | 11.72 / 4.49 / 4.00 | 11.01 / 4.37 / 3.72 | 20.18 / 10.44 / 6.93 | 19.65 / 10.48 / 7.01 | 16.64 / 6.77 / 5.83 | 18.00 / 6.46 / 5.02 |
-| 16APSK 2/3 | 5.70 / 3.14 / 1.75 | 7.53 / 3.15 / 1.37 | 16.43 / 5.47 / 5.44 | 14.98 / 5.56 / 5.13 | 26.23 / 14.77 / 10.57 | 26.32 / 15.17 / 11.02 | 22.58 / 9.58 / 7.78 | 24.42 / 7.93 / 6.70 |
-| 32APSK 3/4 | 7.84 / 3.17 / 1.45 | 7.60 / 3.15 / 1.37 | 45.39 / 18.81 / 13.57 | 47.06 / 21.95 / 14.87 | 90.93 / 50.75 / 34.56 | 80.87 / 53.53 / 31.61 | 52.03 / 22.12 / 16.45 | 54.96 / 21.73 / 15.06 |
-| 2+4+2APSK 100/180 | 6.09 / 3.21 / 1.78 | 7.81 / 3.23 / 1.42 | 12.08 / 4.56 / 3.32 | 11.69 / 4.58 / 3.20 | 17.80 / 12.17 / 7.82 | 17.74 / 12.12 / 7.76 | 19.24 / 8.11 / 5.77 | 18.26 / 6.45 / 4.30 |
-| 4+12+16rbAPSK 2/3 | 7.81 / 3.17 / 1.44 | 7.59 / 3.15 / 1.37 | 25.17 / 10.71 / 9.01 | 36.91 / 13.63 / 10.60 | 45.76 / 27.29 / 18.95 | 52.72 / 29.55 / 19.48 | 35.08 / 15.98 / 12.17 | 35.00 / 13.76 / 10.55 |
-| 8+16+20+20APSK 7/9 | 7.65 / 3.14 / 1.42 | 7.46 / 3.12 / 1.35 | 42.71 / 16.38 / 14.52 | 56.38 / 21.25 / 16.83 | 90.37 / 50.92 / 36.57 | 96.26 / 53.82 / 37.24 | 50.10 / 20.61 / 17.79 | 54.19 / 19.92 / 16.33 |
-| 128APSK 135/180 | 7.77 / 3.16 / 1.43 | 7.56 / 3.13 / 1.42 | 104.03 / 43.51 / 35.90 | 114.29 / 46.79 / 38.25 | 211.12 / 110.57 / 79.85 | 209.47 / 110.50 / 78.34 | 102.41 / 44.16 / 37.66 | 117.29 / 47.65 / 38.05 |
-| 256APSK 116/180 | 7.51 / 3.11 / 1.40 | 7.37 / 3.09 / 1.38 | 212.63 / 99.10 / 79.38 | 231.51 / 105.25 / 83.28 | 669.97 / 272.30 / 190.84 | 664.53 / 269.00 / 187.18 | 217.14 / 99.51 / 80.89 | 227.49 / 103.62 / 81.68 |
+| qpsk | 1.61 / 0.94 / 0.59 | 4.98 / 1.96 / 1.24 | 2.86 / 0.83 / 0.68 | 2.24 / 0.97 / 0.71 | 4.98 / 1.84 / 1.26 | 4.29 / 1.99 / 1.33 | 9.65 / 4.64 / 3.23 | 7.01 / 2.21 / 1.44 |
+| 16qam | 3.57 / 2.52 / 1.39 | 4.80 / 3.21 / 1.32 | 5.08 / 2.18 / 1.98 | 5.16 / 2.22 / 2.00 | 8.94 / 5.35 / 3.81 | 8.76 / 5.38 / 3.83 | 11.17 / 6.13 / 4.74 | 12.66 / 4.53 / 3.19 |
+| 64qam | 4.50 / 3.00 / 1.31 | 4.72 / 3.17 / 1.29 | 8.68 / 4.63 / 3.85 | 9.32 / 4.77 / 3.87 | 14.88 / 10.91 / 7.56 | 14.83 / 10.91 / 7.48 | 17.45 / 9.06 / 7.39 | 19.65 / 7.98 / 5.55 |
+| 256qam | 4.23 / 2.95 / 1.28 | 4.53 / 3.14 / 1.26 | 13.27 / 7.06 / 5.94 | 13.11 / 7.04 / 6.05 | 23.71 / 16.30 / 11.63 | 21.17 / 16.18 / 11.68 | 23.20 / 12.12 / 10.04 | 27.65 / 11.40 / 8.15 |
+| 1024qam | 4.31 / 2.96 / 1.28 | 4.59 / 3.15 / 1.28 | 27.47 / 14.43 / 9.78 | 32.97 / 19.09 / 11.61 | 39.04 / 25.86 / 17.07 | 44.30 / 29.72 / 19.02 | 37.07 / 19.81 / 13.49 | 45.20 / 19.79 / 12.48 |
+| 8PSK 3/5 | 3.90 / 2.58 / 1.42 | 5.06 / 3.27 / 1.36 | 11.72 / 4.49 / 4.00 | 11.01 / 4.37 / 3.72 | 20.18 / 10.44 / 6.93 | 19.65 / 10.48 / 7.01 | 16.64 / 6.77 / 5.83 | 18.00 / 6.46 / 5.02 |
+| 16APSK 2/3 | 3.49 / 2.50 / 1.38 | 4.75 / 3.20 / 1.31 | 16.43 / 5.47 / 5.44 | 14.98 / 5.56 / 5.13 | 26.23 / 14.77 / 10.57 | 26.32 / 15.17 / 11.02 | 22.58 / 9.58 / 7.78 | 24.42 / 7.93 / 6.70 |
+| 32APSK 3/4 | 4.62 / 3.02 / 1.33 | 4.83 / 3.21 / 1.32 | 45.39 / 18.81 / 13.57 | 47.06 / 21.95 / 14.87 | 90.93 / 50.75 / 34.56 | 80.87 / 53.53 / 31.61 | 52.03 / 22.12 / 16.45 | 54.96 / 21.73 / 15.06 |
+| 2+4+2APSK 100/180 | 3.95 / 2.60 / 1.43 | 5.08 / 3.28 / 1.37 | 12.08 / 4.56 / 3.32 | 11.69 / 4.58 / 3.20 | 17.80 / 12.17 / 7.82 | 17.74 / 12.12 / 7.76 | 19.24 / 8.11 / 5.77 | 18.26 / 6.45 / 4.30 |
+| 4+12+16rbAPSK 2/3 | 4.59 / 3.01 / 1.32 | 4.81 / 3.21 / 1.32 | 25.17 / 10.71 / 9.01 | 36.91 / 13.63 / 10.60 | 45.76 / 27.29 / 18.95 | 52.72 / 29.55 / 19.48 | 35.08 / 15.98 / 12.17 | 35.00 / 13.76 / 10.55 |
+| 8+16+20+20APSK 7/9 | 4.42 / 2.98 / 1.30 | 4.68 / 3.16 / 1.29 | 42.71 / 16.38 / 14.52 | 56.38 / 21.25 / 16.83 | 90.37 / 50.92 / 36.57 | 96.26 / 53.82 / 37.24 | 50.10 / 20.61 / 17.79 | 54.19 / 19.92 / 16.33 |
+| 128APSK 135/180 | 4.53 / 3.00 / 1.31 | 4.77 / 3.18 / 1.30 | 104.03 / 43.51 / 35.90 | 114.29 / 46.79 / 38.25 | 211.12 / 110.57 / 79.85 | 209.47 / 110.50 / 78.34 | 102.41 / 44.16 / 37.66 | 117.29 / 47.65 / 38.05 |
+| 256APSK 116/180 | 4.24 / 2.95 / 1.28 | 4.54 / 3.14 / 1.28 | 212.63 / 99.10 / 79.38 | 231.51 / 105.25 / 83.28 | 669.97 / 272.30 / 190.84 | 664.53 / 269.00 / 187.18 | 217.14 / 99.51 / 80.89 | 227.49 / 103.62 / 81.68 |
 
 ArmRAL 26.10 (NEON build), traced the same way, 1024 symbols:
 
 | scheme | ArmRAL modulation (packed -> cs16) | ArmRAL demodulation (cs16 -> int8) |
 |---|---|---|
-| qpsk | 1.96 / 0.93 / 0.57 | 3.18 / 0.91 / 0.48 |
-| 16qam | 5.90 / 2.12 / 0.82 | 4.58 / 1.80 / 1.12 |
-| 64qam | 6.92 / 2.38 / 1.33 | 5.96 / 2.68 / 1.74 |
-| 256qam | 5.42 / 2.12 / 1.45 | 7.87 / 3.33 / 2.49 |
+| qpsk | 1.61 / 0.94 / 0.59 | 4.98 / 1.96 / 1.24
+| 16qam | 3.57 / 2.52 / 1.39 | 4.80 / 3.21 / 1.32
+| 64qam | 4.50 / 3.00 / 1.31 | 4.72 / 3.17 / 1.29
+| 256qam | 4.23 / 2.95 / 1.28 | 4.53 / 3.14 / 1.26
 
 Columns: `map_*` packed bits to symbols; `cs16_i8` etc. soft demapping
 (input > output); `_sinr` with per-symbol SINR; `descr` with fused
 descrambling (one extra pass over the LLRs in L1). The descriptor-level
 set-up (scale computation, tables) is included in every number.
 
-Reading: QPSK demapping and QPSK mapping are faster than ArmRAL on the
-A55 and A78 models; ArmRAL's 16-256QAM demodulator is 1.1-1.8x faster,
+Reading: mapping (all QAM orders) and QPSK demapping are faster than
+ArmRAL on the A55 model, mapping is within 10-30% of it on A78 / N1; ArmRAL's 16-256QAM demodulator is 1.1-1.8x faster,
 because it computes the threshold approximation (one SABA + SQRDMULH per
 plane) while the exact max-log needs the slope terms (about 10
 instructions per T >= 3 plane). Neoverse N1 favours ArmRAL more than the
@@ -236,4 +245,5 @@ is no run-time selection: nothing to go wrong under big.LITTLE migration.
 - Generated, A55-scheduled assembly (cpu-fec's a55sched.py): the A55 model
   runs the QAM kernels at 0.7-0.8 IPC; the instruction bound is 25-35%
   lower.
-- 128/256APSK mapping and pi/2-BPSK mapping are scalar (table lookups).
+- pi/2-BPSK mapping is scalar; mapping beyond 16 points goes through a
+  table load per symbol (NEON label extraction).

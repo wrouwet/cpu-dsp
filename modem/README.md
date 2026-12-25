@@ -65,13 +65,15 @@ traced over a full call, against ArmRAL 26.10 traced the same way:
 | 256QAM demap | 13.27 / 7.06 / 5.94 | 7.87 / 3.33 / 2.49 |
 | 1024QAM demap | 27.47 / 14.43 / 9.78 | - |
 | QPSK map packed > cs16 | 1.61 / 0.93 / 0.59 | 1.96 / 0.93 / 0.57 |
-| 16QAM map | 5.79 / 3.16 / 1.75 | 5.90 / 2.12 / 0.82 |
-| 256QAM map | 7.50 / 3.10 / 1.40 | 5.42 / 2.12 / 1.45 |
+| 16QAM map | 3.57 / 2.52 / 1.39 | 5.90 / 2.12 / 0.82 |
+| 64QAM map | 4.50 / 3.00 / 1.31 | 6.92 / 2.38 / 1.33 |
+| 256QAM map | 4.23 / 2.95 / 1.28 | 5.42 / 2.12 / 1.45 |
 | 8PSK / 16APSK / S2X 32APSK (4+12+16rb) demap | 11.7 / 16.4 / 25.2 (A55) | - |
 
 All kernels, cf32 paths and the per-symbol SINR variants: docs/design.md.
 
 Exact max-log costs more instructions than the threshold approximation
-ArmRAL uses for 16-256QAM; it is faster for QPSK and mapping, and its
-LLRs are within 1 LSB of max-log where ArmRAL's are off by up to 55 LSB
-(see design.md; the BLER effect of that is small with min-sum decoding).
+ArmRAL uses for 16-256QAM (1.1-1.8x on A55, ~2x on A78); this library is
+faster for QPSK demapping and for mapping on the A55. Its LLRs are within
+1 LSB of max-log where ArmRAL's are off by up to 55 LSB; with cpu-fec's
+min-sum LDPC decoder that makes no measurable BLER difference (design.md).
