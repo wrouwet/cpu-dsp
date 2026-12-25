@@ -111,6 +111,36 @@ unsigned dsp_seq_prach_root(unsigned l_ra, unsigned i)
     }
 }
 
+extern const int16_t ofdm_prach_ncs[3][16][3] OFDM_HIDDEN;
+
+int dsp_seq_prach_ncs(unsigned l_ra, unsigned scs_hz, unsigned zcz_config, unsigned restricted_set)
+{
+    if (zcz_config > 15) return -1;
+    if (l_ra == 839) {
+        if (restricted_set > 2) return -1;
+        int t = scs_hz == 1250 ? 0 : scs_hz == 5000 ? 1 : -1;
+        return t < 0 ? -1 : ofdm_prach_ncs[t][zcz_config][restricted_set];
+    }
+    if (restricted_set) return -1;
+    int c = l_ra == 139 ? 0 : l_ra == 571 ? 1 : l_ra == 1151 ? 2 : -1;
+    return c < 0 ? -1 : ofdm_prach_ncs[2][zcz_config][c];
+}
+
+/* Unrestricted set (38.211 6.3.3.1): preambles in increasing cyclic shift
+ * C_v = v N_CS, v < floor(L / N_CS) (one per root for N_CS = 0), then in
+ * increasing logical root index from root_seq_index (cyclic). */
+int dsp_seq_prach_roots(unsigned l_ra, unsigned root_seq_index, unsigned ncs,
+                        unsigned n_preambles, int *u, unsigned *per_root)
+{
+    if (!dsp_seq_prach_root(l_ra, 0) || n_preambles == 0) return -1;
+    unsigned pr = ncs ? l_ra / ncs : 1;
+    if (pr == 0) return -1;
+    unsigned nroots = (n_preambles + pr - 1) / pr;
+    for (unsigned r = 0; r < nroots; r++) u[r] = (int)dsp_seq_prach_root(l_ra, root_seq_index + r);
+    if (per_root) *per_root = pr;
+    return (int)nroots;
+}
+
 /* ---- low-PAPR sequences, type 1 ------------------------------------------ */
 static int is_prime(unsigned n)
 {

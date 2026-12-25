@@ -134,6 +134,18 @@ void dsp_seq_zc_dft_cf32(unsigned n_zc, unsigned u, unsigned cs, dsp_cf32_t *out
 /* PRACH logical root index i -> sequence number u (38.211 Tables
  * 6.3.3.1-3, -4, -4A, -4B for L_RA = 839, 139, 1151, 571); 0 for other L_RA. */
 unsigned dsp_seq_prach_root(unsigned l_ra, unsigned i);
+/* N_CS (38.211 Tables 6.3.3.1-5, -6, -7): L_RA = 839 with scs_hz 1250 or
+ * 5000 and restricted_set 0 (unrestricted), 1 (type A), 2 (type B);
+ * L_RA = 139, 571, 1151 (unrestricted only). -1 where undefined. */
+int dsp_seq_prach_ncs(unsigned l_ra, unsigned scs_hz, unsigned zcz_config, unsigned restricted_set);
+/* Physical roots u of a PRACH occasion's n_preambles (unrestricted set):
+ * preamble p = root r * per_root + v uses root u[r] with cyclic shift
+ * v * N_CS. Writes ceil(n_preambles / per_root) roots, returns that count
+ * (-1 on bad arguments); per_root = floor(L_RA / N_CS), 1 for N_CS = 0.
+ * Feeds sync/'s dsp_sync_prach_cfg (u, nroots, ncs); its zc_freq is
+ * dsp_seq_zc_dft_cf32(L_RA, u[r], 0, ...) per root. */
+int dsp_seq_prach_roots(unsigned l_ra, unsigned root_seq_index, unsigned ncs,
+                        unsigned n_preambles, int *u, unsigned *per_root);
 /* Low-PAPR sequence type 1 (38.211 5.2.2): out[n] = e^{j alpha n} r_{u,v}(n),
  * alpha = 2 pi n_cs / n_cs_max, n = 0..m_zc-1, group u 0..29, v 0..1
  * (v = 1 only for m_zc >= 72). m_zc = 6, 12, 18, 24 (tables), 30, or >= 36

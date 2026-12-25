@@ -54,7 +54,7 @@ any Armv8.2-A or later core.
 | `dsp_seq_qpsk_cf32/_cs16` | QPSK reference signal r(m) from c (all DM-RS, PT-RS, CSI-RS, CRS sequences) |
 | `dsp_seq_cinit_*` | c_init of PDSCH/PUSCH/PDCCH scrambling, DM-RS (incl. lambda), PDCCH and PBCH DM-RS, CSI-RS, LTE CRS and PDSCH |
 | `dsp_seq_zc_cf32/_cs16`, `dsp_seq_zc_dft_cf32` | Zadoff-Chu with cyclic shift; its DFT in closed form (frequency-domain PRACH) |
-| `dsp_seq_prach_root` | 38.211 Tables 6.3.3.1-3/-4/-4A/-4B |
+| `dsp_seq_prach_root`, `dsp_seq_prach_ncs`, `dsp_seq_prach_roots` | 38.211 Tables 6.3.3.1-3/-4/-4A/-4B (root mapping), 6.3.3.1-5/-6/-7 (N_CS); the roots of an occasion (unrestricted set) |
 | `dsp_seq_low_papr_cf32`, `dsp_seq_lte_base_cf32` | low-PAPR type 1 (5.2.2), LTE base sequences (36.211 5.5.1) |
 | `dsp_seq_nr_pss/_sss`, `dsp_seq_lte_pss_cf32/_sss` | synchronisation signals |
 | `dsp_seq_dmrs_cf32/_cs16`, `dsp_seq_pdcch_dmrs_cf32`, `dsp_seq_lte_crs_cf32` | reference-signal values of an allocation |
@@ -118,7 +118,7 @@ library).
 | Consumer | Uses |
 |---|---|
 | modem/ (bits <-> symbols) | Gold words or masks (`dsp_seq_gold_next`, `_mask`) to fuse scrambling into modulation and descrambling into demodulation; `dsp_seq_descramble_llr` stand-alone |
-| sync/ (PSS/SSS, PRACH detection) | `dsp_seq_nr_pss/_sss`, `dsp_seq_lte_pss_cf32/_sss`, `dsp_seq_zc_*` incl. the closed-form DFT, `dsp_seq_prach_root`, PBCH DM-RS via `dsp_seq_cinit_pbch_dmrs` + `dsp_seq_qpsk_cf32` |
+| sync/ (PSS/SSS, PRACH detection) | PRACH: `dsp_seq_prach_ncs` + `dsp_seq_prach_roots` give `dsp_sync_prach_cfg.ncs/u/nroots`, `dsp_seq_zc_dft_cf32(L, u, 0, X)` per root gives `zc_freq` (same closed form and scale). PSS replicas for `dsp_sync_pss_set_replica`: NR: the 127 values of `dsp_seq_nr_pss` as cf32, `dsp_ofdm_grid_to_fft_cf32(d, 127, nfft, -1, 0, one, bins)` (d(0) at frequency -64, SSB centred), then the FFT library's IDFT; LTE: `dsp_seq_lte_pss_cf32`, `dsp_ofdm_grid_to_fft_cf32(d, 62, nfft, 0, 1, one, bins)` (DC skipped). Also | `dsp_seq_nr_pss/_sss`, `dsp_seq_lte_pss_cf32/_sss`, `dsp_seq_zc_*` incl. the closed-form DFT, `dsp_seq_prach_root`, PBCH DM-RS via `dsp_seq_cinit_pbch_dmrs` + `dsp_seq_qpsk_cf32` |
 | eq/ (channel estimation, MIMO equalisation) | `dsp_ofdm_extract_*` (data and per-CDM-group DM-RS buffers), `dsp_ofdm_dmrs_stream_*` (the transmitted DM-RS for LS estimates), `dsp_ofdm_layer_demap_*`, low-PAPR sequences for SRS/PUCCH |
 | fft/ | is called between `dsp_ofdm_grid_to_fft_*` and `dsp_ofdm_cp_insert_*` (TX), and between `dsp_ofdm_symbol_start` and `dsp_ofdm_fft_to_grid_*` (RX); transform precoding |
 | cpu-fec | produces the bits that `dsp_seq_scramble_*` scrambles; consumes LLRs from `dsp_seq_descramble_llr` |

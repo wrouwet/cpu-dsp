@@ -156,6 +156,25 @@ def main():
             for i in range(0, n - 1, 16):
                 out.append("    " + ", ".join("%d" % v for v in u[i:i + 16]) + ",")
             out.append("};\n")
+        # Tables 6.3.3.1-5/-6/-7: N_CS[zeroCorrelationZoneConfig][column]
+        out.append("/* TS 38.211 Tables 6.3.3.1-5 (1.25 kHz: unrestricted, type A, type B), -6 (5 kHz:")
+        out.append(" * same), -7 (L_RA = 139, 571, 1151): N_CS, -1 = not defined */")
+        out.append("const int16_t ofdm_prach_ncs[3][16][3] = {")
+        for tab in ("Table 6.3.3.1-5:", "Table 6.3.3.1-6:", "Table 6.3.3.1-7:"):
+            cells = table_cells(lines, tab)
+            rows = []
+            k = 0
+            while k < len(cells) and len(rows) < 16:
+                if cells[k] == str(len(rows)) and k + 3 < len(cells):
+                    v = cells[k + 1:k + 4]
+                    if all(re.fullmatch(r"\d+|-", x) for x in v):
+                        rows.append([int(x) if x != "-" else -1 for x in v])
+                        k += 4
+                        continue
+                k += 1
+            assert len(rows) == 16, (tab, rows)
+            out.append("    {" + ", ".join("{%d, %d, %d}" % tuple(r) for r in rows) + "},")
+        out.append("};\n")
         # Table 7.4.1.2.2-1: k_ref^RE for ports 1000..1005, type 1/2, offset00..11
         cells = table_cells(lines, "Table 7.4.1.2.2-1:")
         kref = {}

@@ -70,7 +70,24 @@ static void test_zc(void)
         CHECK(ok, "prach root table %u not a permutation", la[t]);
         free(seen);
     }
-    printf("zc: %d sequences + DFT closed form, PRACH root tables\n", cnt);
+    /* N_CS tables: values as printed in 38.211 */
+    CHECK(dsp_seq_prach_ncs(839, 1250, 1, 0) == 13 && dsp_seq_prach_ncs(839, 1250, 15, 0) == 419 &&
+          dsp_seq_prach_ncs(839, 1250, 11, 2) == 118 && dsp_seq_prach_ncs(839, 1250, 13, 2) == -1, "ncs 1.25k");
+    CHECK(dsp_seq_prach_ncs(839, 5000, 2, 2) == 60 && dsp_seq_prach_ncs(839, 5000, 0, 1) == 36, "ncs 5k");
+    CHECK(dsp_seq_prach_ncs(139, 15000, 1, 0) == 2 && dsp_seq_prach_ncs(1151, 15000, 12, 0) == 164 &&
+          dsp_seq_prach_ncs(571, 15000, 10, 0) == 51 && dsp_seq_prach_ncs(139, 15000, 1, 1) == -1, "ncs short");
+    {
+        int u[64];
+        unsigned pr;
+        int nr = dsp_seq_prach_roots(839, 836, 13, 64, u, &pr);
+        CHECK(nr == 1 && pr == 64 && u[0] == (int)dsp_seq_prach_root(839, 836), "prach roots ncs 13");
+        nr = dsp_seq_prach_roots(839, 836, 119, 64, u, &pr);   /* 7 per root -> 10 roots, wraps */
+        CHECK(nr == 10 && pr == 7 && u[0] == (int)dsp_seq_prach_root(839, 836) &&
+              u[2] == (int)dsp_seq_prach_root(839, 0) && u[9] == (int)dsp_seq_prach_root(839, 7), "prach roots wrap");
+        nr = dsp_seq_prach_roots(139, 0, 0, 64, u, &pr);
+        CHECK(nr == 64 && pr == 1 && u[1] == 138, "prach roots ncs 0");
+    }
+    printf("zc: %d sequences + DFT closed form, PRACH root and N_CS tables\n", cnt);
     free(o); free(r);
 }
 
