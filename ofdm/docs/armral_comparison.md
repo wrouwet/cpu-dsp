@@ -21,15 +21,16 @@ and batched complex matrix-vector products (the shape of precoding).
 ## Cycles
 
 llvm-mca on the qemu trace of one call, `-mcpu=cortex-a55` / `-mcpu=cortex-a78`
-(see the README for the caveat on the A78 model):
+(see the README for the caveat on the A78 model; Neoverse-N1 model for
+the Gold sequence: 0.064 ours vs 0.169 ArmRAL per bit):
 
 | Operation | Size | libdsp_ofdm A55 | ArmRAL A55 | libdsp_ofdm A78 | ArmRAL A78 |
 |---|---|---|---|---|---|
-| Gold sequence, packed | per bit | GOLDP55 | 0.387 | GOLDP78 | 0.223 |
+| Gold sequence, packed | per bit | 0.144 | 0.387 | 0.061 | 0.223 |
 | precoding cf32 2x2 | per RE | 8.4 | 46.0 | 5.0 | 15.0 |
 | precoding cf32 4x4 | per RE | 24.2 | 124.0 | 18.1 | 44.0 |
 | precoding cs16 4x4 | per RE | 12.2 | 113.5 | 5.6 | 36.1 |
-| complex scale | per sample | 3.75 | 7.3 | 1.69 | 2.5 |
+| complex scale (ours: FFT bins -> grid with phase) | per sample | 2.86 | 7.3 | 1.52 | 2.5 |
 
 ArmRAL calls: `armral_seq_generator(n, c_init, out)`;
 `armral_cmplx_mat_vec_mult_batch_f32/_i16(1, n_re, P, L, W, x, y)` (one

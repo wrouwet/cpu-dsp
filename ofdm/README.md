@@ -20,51 +20,69 @@ Design notes: [docs/design.md](docs/design.md). ArmRAL comparison:
 
 ## Performance (llvm-mca)
 
-There is no A55 or A78 hardware here yet, so the numbers are llvm-mca's
-`-mcpu=cortex-a55` and `-mcpu=cortex-a78` models run on the qemu
-instruction trace of one call (`ofdm/tools/mca_trace.py`, cycles include
-call overhead and setup; caches and branch prediction are not modelled).
-LLVM's cortex-a78 model is an A57-class model that issues one q-form FMLA
-per cycle where the real A78 has two, so FMA-bound kernels will be faster
-on hardware than the A78 column says.
+There is no A55 or A78 hardware here yet, so the numbers are llvm-mca 21
+models run on the qemu instruction trace of one call
+(`ofdm/tools/mca_trace.py`; cycles include call overhead and setup,
+caches and branch prediction are not modelled). LLVM 21's
+`-mcpu=cortex-a78` uses a Cortex-A57-class model that issues one q-form
+FMLA per cycle where the real A78 has two FMA pipes, so the Neoverse-N1
+model (same generation, closer FP pipes) is given as a cross-check; expect
+real A78 results between the two for FMA-bound kernels. The A55 column
+runs the A55 kernels (generated assembly for the Gold loops), the A78/N1
+columns the kernels the library picks on out-of-order cores.
 
 Cycles per unit, 273 PRB (3276 subcarriers) where it applies:
 
-| Kernel | Unit | Cortex-A55 | Cortex-A78 | ArmRAL 26.10 A55 / A78 |
-|---|---|---|---|---|
-| Gold sequence, words / packed | bit | GOLDW | GOLDW78 | 0.387 / 0.223 |
-| LLR descrambling (fused) | LLR | GOLDL | GOLDL78 | - |
-| bit scrambling (fused), bit-per-byte | bit | GOLDS | GOLDS78 | - |
-| Gold init (offset 0 / offset 100003) | call | 179 / 1754 | 88 / 1016 | - |
-| precode cf32 2x2 | RE | 8.4 | 5.0 | 46.0 / 15.0 |
-| precode cf32 4x4 | RE | 24.2 | 18.1 | 124.0 / 44.0 |
-| precode cf32 4 layers -> 8 ports | RE | 48.3 | 36.1 | - |
-| precode cf32 1 layer -> 4 ports (codebook) | RE | 16.7 | 8.1 | - |
-| precode cs16 2x2 / 4x4 | RE | 5.4 / 12.2 | 2.8 / 5.6 | - / 113.5 / 36.1 (4x4) |
-| layer mapping, 4 layers | symbol | 2.75 | 1.38 | - |
-| RE mapping, DM-RS type 1 / type 2 | layer-RE | 2.21 / 3.48 | 1.22 / 1.58 | - |
-| RE extraction, type 1 / type 2 (cf32) | RE | 2.31 / 3.25 | 1.29 / 1.51 | - |
-| RE extraction, type 1 (cs16) | RE | 1.17 | 0.65 | - |
-| grid -> FFT bins with phase (cf32, 4096 bins) | bin | 3.75 | 1.69 | complex multiply: 7.3 / 2.5 per sample |
-| CP insertion (cf32, 4096 + 288) | sample | 2.14 | 1.25 | - |
+| Kernel | Unit | A55 | A78 | N1 | ArmRAL 26.10 A55 / A78 / N1 |
+|---|---|---|---|---|---|
+| Gold sequence, words | bit | 0.133 | 0.055 | 0.054 | |
+| Gold sequence, packed bytes | bit | 0.144 | 0.061 | 0.064 | 0.387 / 0.223 / 0.169 |
+| bits (0/1 per byte) | bit | 0.356 | 0.245 | 0.176 | |
+| bit scrambling (fused), bit-per-byte | bit | 0.425 | 0.290 | 0.210 | |
+| bit scrambling (fused), packed | bit | 0.178 | 0.061 | 0.057 | |
+| LLR descrambling (fused) | LLR | 0.406 | 0.282 | 0.210 | |
+| QPSK reference signal cf32 / cs16 | bit | 1.16 / 0.65 | 0.74 / 0.43 | 0.56 / 0.34 | |
+| Gold init, offset 0 / offset 100003 | call | 179 / 1754 | 88 / 1016 | | |
+| precode cf32 2x2 | RE | 8.4 | 5.0 | 4.0 | 46.0 / 15.0 / - |
+| precode cf32 4x4 | RE | 24.2 | 18.1 | 12.0 | 124.0 / 44.0 / - |
+| precode cf32 4 layers -> 8 ports | RE | 48.3 | 36.1 | 24.0 | |
+| precode cf32 1 layer -> 4 ports (codebook) | RE | 16.7 | 8.1 | 5.0 | |
+| precode cs16 2x2 | RE | 5.4 | 2.8 | 2.6 | |
+| precode cs16 4x4 | RE | 12.2 | 5.6 | 8.0 | 113.5 / 36.1 / - |
+| layer mapping cf32, 4 / 2 layers | symbol | 2.38 / 2.63 | 1.38 / 1.50 | 0.75 / 0.75 | |
+| RE mapping, DM-RS type 1 / type 2 | layer-RE | 2.21 / 3.48 | 1.22 / 1.58 | 0.73 / 0.94 | |
+| RE extraction cf32, type 1 / type 2 | RE | 2.31 / 3.25 | 1.29 / 1.51 | 0.76 / 0.91 | |
+| RE extraction cs16, type 1 | RE | 1.17 | 0.65 | | |
+| grid -> FFT bins with phase (cf32, 4096 bins) | bin | 3.75 | 1.69 | 0.93 | |
+| FFT bins -> grid with phase | bin | 2.86 | 1.52 | 0.82 | complex multiply: 7.3 / 2.5 / - per sample |
+| CP insertion (cf32, 4096 + 288) | sample | 2.14 | 1.25 | 0.75 | |
+
+The Gold loops on the A55 come from `tools/gen_gold_a55.py` (cpu-fec's
+A55 list scheduler and annealer); the scheduler's model gives 50 cycles
+per 512 bits for words (0.098/bit) and 189 for LLR descrambling
+(0.37/LLR) in the loop, against 0.15 and 0.69 per bit for the compiled
+loops; the table includes the call and the generator start.
 
 End-to-end TX per slot, 273 PRB, 4 layers on 4 ports, 14 symbols, DM-RS
-type 1 at symbols 2 and 11, cf32, without the IFFT:
+type 1 at symbols 2 and 11, cf32, without the IFFT (thousands of cycles):
 
-| Step | A55 cycles | A78 cycles |
-|---|---|---|
-| layer mapping (157k symbols) | 433k | 216k |
-| RE mapping, 4 layers | 406k | 225k |
-| precoding 4x4 (14 x 3276 REs) | 1110k | 830k |
-| grid -> FFT bins + phase, 4 ports x 14 | 859k | 388k |
-| CP insertion, 4 ports x 14 | 524k | 308k |
-| **total, separate passes** | **3.33M** | **1.97M** |
-| fused: precoder writes the FFT bins (phase folded into W), IFFT writes at buf + CP, 288-sample CP copy | **2.0M** | **1.3M** |
+| Step | A55 | A78 | N1 |
+|---|---|---|---|
+| layer mapping (157k symbols) | 374 | 217 | 118 |
+| RE mapping, 4 layers | 406 | 225 | 135 |
+| precoding 4x4 (14 x 3276 REs) | 1110 | 830 | 552 |
+| grid -> FFT bins + phase, 4 ports x 14 | 859 | 388 | 214 |
+| CP insertion, 4 ports x 14 | 524 | 308 | 185 |
+| **total, separate passes** | **3270** | **1970** | **1200** |
+| fused: the precoder writes the FFT bins (phase folded into W), IFFT writes at buf + CP, 288-sample CP copy | **~1950** | **~1310** | **~830** |
 
 The fused form needs no new kernels: `dsp_ofdm_precode_cf32` takes any
 output pointers, so per symbol it can write straight into the two halves
-of each port's FFT input buffer (with W multiplied by that symbol's
-phase factor), and `dsp_ofdm_cp_insert_inplace_cf32` copies only the CP.
+of each port's FFT input buffer (with W multiplied by that symbol's phase
+factor, `dsp_ofdm_phase_comp`), and `dsp_ofdm_cp_insert_inplace_cf32`
+copies only the CP. On a 1.8 GHz A55 the fused slot is about 1.1 ms of one
+core per 0.5 ms slot (30 kHz SCS), i.e. 2-3 A55 cores or one A78 core for
+4x4 at 100 MHz, before the IFFT.
 
 ## Verification
 

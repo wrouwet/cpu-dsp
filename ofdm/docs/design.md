@@ -97,9 +97,11 @@ Kernels with two builds: precode (`-mtune=cortex-a55` and
 
 cf32 uses the per-core choice (the A55 build is 3-8% faster on the A55);
 for cs16 the A78 build wins on both and is used everywhere. The Gold
-kernels use the generated A55 assembly on A55 cores and the compiled
-intrinsics (p^16 window, the same instruction count) on out-of-order
-cores, where the compiled code is already at the NEON-throughput bound.
+kernels use the generated A55 assembly on A55 cores (LLR descrambling
+0.41 vs 0.69 cycles per LLR, words 0.13 vs 0.15 per bit, including call
+and start) and the compiled intrinsics (p^16 window, the same instruction
+count) on out-of-order cores, where the in-order write-back rule does not
+apply and the compiled code is at the NEON-throughput bound.
 
 ## Not done (yet)
 
