@@ -26,7 +26,7 @@ add_compile_options(-Wall -Wextra -Wno-unused-parameter)
 # in include/ (wrapped in visibility push(default)) are exported.
 add_library(nr5g_core OBJECT
   src/core.c src/bits.c src/crc.c src/crc_tables.c src/tables.c src/harq.c
-  src/ldpc_graph.c src/ldpc_rm.c src/ldpc_enc.c src/ldpc_dec.c
+  src/ldpc_graph.c src/ldpc_rm.c src/ldpc_enc.c src/ldpc_dec.c src/ldpc_syn.c
   src/polar.c src/polar_dec.c src/polar_ctrl.c src/uci_small.c
   src/lte_tables.c src/lte_turbo.c src/lte_turbo_dec.c
   src/dvb_tables.c src/dvb.c)

@@ -228,6 +228,48 @@ int main(void)
         }
     }
 
+    /* Early termination, with and without a CRC: the SIMD paths stop where
+     * the scalar decoder stops, and a CRC stop has the right bits. */
+    int ncrc = 0;
+    {
+        static const int zs[] = {7, 15, 16, 30, 64, 72, 104, 208, 384};
+        static uint8_t o1[8448], o2[8448];
+        static int8_t as[68 * 384], cs[320 * 384], hs[46 * 384];
+        for (int bg = 1; bg <= 2; bg++)
+            for (unsigned zi = 0; zi < sizeof zs / sizeof zs[0]; zi++)
+                for (int f = 0; f < 12; f++) {
+                    const struct ldpc_graph *g = ldpc_graph(bg, zs[zi]);
+                    struct nr5g_ldpc_seg s = {.bg = bg, .Z = zs[zi], .K = g->kb * zs[zi],
+                                              .N = (g->cols - 2) * zs[zi], .C = 1};
+                    s.K_prime = f % 3 == 2 ? s.K - 5 : s.K;     /* filler; length not a multiple of 8 */
+                    for (int i = 0; i < s.K; i++)
+                        c[i] = i < s.K_prime ? rnd() & 1 : 0;
+                    nr5g_crc_attach(NR5G_CRC16, c, s.K_prime - 16);
+                    nr5g_ldpc_encode(&s, c, d);
+                    /* about -1 dB: some blocks stop early, some late, some never */
+                    double s2 = f & 1 ? 1.0 : 1.9;
+                    uint32_t nrx = f & 2 ? (uint32_t)s.N : (uint32_t)((g->kb + 10) * s.Z);
+                    for (int i = 0; i < (int)s.N; i++) {
+                        long q = lrint(8 * ((d[i] ? -1 : 1) + sqrt(s2) * gauss()) / s2);
+                        w[i] = (uint32_t)i >= nrx ? 0 : (int8_t)(q > 127 ? 127 : q < -127 ? -127 : q);
+                    }
+                    for (int m = 0; m < 2; m++) {
+                        struct nr5g_ldpc_dec_cfg cf = {.max_iter = 12, .offset = 2, .n_rx = nrx,
+                                                       .crc_len = m ? s.K_prime : 0, .crc = NR5G_CRC16};
+                        int r1 = ldpc_decode_scalar(g, &cf, nrx, w, o1, as, cs, hs, 16);
+                        for (int cap = 16; cap <= ldpc_simd_width(s.Z); cap *= 2) {
+                            ldpc_simd_width_cap = cap;
+                            int r2 = nr5g_ldpc_decode(dec, &s, &cf, w, o2);
+                            CHECK(r1 == r2 && !memcmp(o1, o2, s.K), "stop bg %d Z %d crc %d W %d: %d vs %d",
+                                  bg, s.Z, m, cap, r2, r1);
+                            ldpc_simd_width_cap = 0;
+                        }
+                        CHECK(!m || r1 < 0 || !memcmp(o1, c, s.K_prime), "crc stop bg %d Z %d bits", bg, s.Z);
+                        ncrc += r1 > 0;
+                    }
+                }
+    }
+
     /* Rate matching and recovery against the reference: every Qm, RV,
      * limited buffers, repetition (E > N), saturating HARQ combining. */
     int nrmx = 0;
@@ -258,8 +300,8 @@ int main(void)
         CHECK(!memcmp(w1, w2, s.N), "rate recover ref bg%d Z=%d qm%d rv%d E%u", bg, s.Z, qm, rv, E);
         nrmx++;
     }
-    printf("encoder parity %d, packed %d, noiseless %d, simd==scalar %d (widest W=%d), rate-match %d, vs ref %d, stop %d: %s\n",
-           nenc, npk, ndec, nexact, ldpc_simd_width(384), nrm, nrmx, nstop, fails ? "FAILED" : "all passed");
+    printf("encoder parity %d, packed %d, noiseless %d, simd==scalar %d (widest W=%d), rate-match %d, vs ref %d, stop %d, crc/syndrome stop %d: %s\n",
+           nenc, npk, ndec, nexact, ldpc_simd_width(384), nrm, nrmx, nstop, ncrc, fails ? "FAILED" : "all passed");
     nr5g_ldpc_dec_free(dec);
     return fails != 0;
 }
