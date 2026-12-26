@@ -69,6 +69,35 @@ costs about one chunk of one row. (An earlier version also computed each
 row's parity inside the kernel as a pre-filter: one vector op per edge on
 every iteration, for no decoding benefit.)
 
+### Packed syndrome and CRC stop (2026-12-26)
+
+The byte-wise syndrome costs about 12 cycles per edge and vector on a
+Cortex-A55, and near convergence most of it runs in every iteration. For
+Z > 64 only the first chunk of each row is now tested that way; if it
+passes, the hard decisions are packed to bits and the rest is done as in the
+encoder, 128 checks per vector (`src/ldpc_syn.c`). Decisions and iteration
+counts are unchanged.
+
+With `cfg.crc_len` set the decoder stops once the four core rows and the
+block's CRC check. The extension rows then need not be satisfied: they only
+confirm degree-1 parity bits. With 16 or more active rows this is tested
+four times per iteration. Testing all rows more often than once per
+iteration was tried and does not pay.
+
+i.MX 95, one A55 core at 1.8 GHz, Z = 384, 96 blocks per point, at most 10
+iterations, us per block:
+
+| Code, Es/N0 | before | parity stop | CRC stop |
+|---|---|---|---|
+| BG1 R=1/3, -0.5 dB | 866 | 837 | 767 |
+| BG1 R=1/3, 1.5 dB | 493 | 458 | 361 |
+| BG1 R=1/2, 1.8 dB | 575 | 555 | 512 |
+| BG1 R=8/9, 7.5 dB | 112 | 106 | 107 |
+| BG2 R=1/5, -2.8 dB | 512 | 493 | 437 |
+
+Over 36000 blocks at 12 points between BLER 0.5% and 36% the CRC stop lost
+no block against the parity stop and passed no wrong one.
+
 ## Throughput model
 
 ~20 NEON ops per 16 edges per iteration (pass 1 ≈ 13, pass 2 ≈ 7), so

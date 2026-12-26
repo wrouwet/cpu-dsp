@@ -19,7 +19,9 @@
  *
  * cmax keeps a saturated APP (127) from collapsing towards 0 when its own
  * c2v is subtracted. With early termination the decoder stops after the
- * first iteration whose final hard decisions satisfy every check.
+ * first iteration whose final hard decisions satisfy every check, or with
+ * cfg.crc_len at the first test point (ldpc_stop_point) where they satisfy
+ * the core rows' checks and the CRC.
  *
  * Kernels: one template (ldpc_kernel.inc), instantiated with W = 16 lanes
  * (NEON, SSE4.1; Z >= 16), W = 32 (AVX2; Z >= 32) and W = 64 (AVX-512BW;
@@ -77,15 +79,33 @@ void nr5g_ldpc_dec_free(struct nr5g_ldpc_dec *d)
 static inline int8_t sat8(int v) { return v > 127 ? 127 : v < -128 ? -128 : v; }
 static inline uint8_t abs8(int8_t v) { return v == -128 ? 127 : v < 0 ? -v : v; }
 
+/* CRC over the first crc_len hard decisions; columns of Z values, stride st. */
+static int crc_ok(const int8_t *a, int Z, int st, const struct nr5g_ldpc_dec_cfg *cfg)
+{
+    uint8_t b[22 * 384 + 16];
+    for (int col = 0, n = 0; n < cfg->crc_len; col++, n += Z) {
+        const int8_t *p = a + (size_t)col * st;
+        for (int i = 0; i < Z; i++)
+            b[n + i] = (uint8_t)p[i] >> 7;
+    }
+    return nr5g_crc(cfg->crc, b, cfg->crc_len) == 0;
+}
+
+int ldpc_crc_ok(const struct nr5g_ldpc_dec *d, const struct ldpc_graph *g,
+                const struct nr5g_ldpc_dec_cfg *cfg)
+{
+    return crc_ok(d->app + APP_OFF, g->Z, AST(g->Z), cfg);
+}
+
 /* ---- scalar path --------------------------------------------------------- */
 
 /* Full syndrome over rows [0, nrows) from APP (Z-strided columns) and the
  * degree-1 values h1. */
-static int syndrome_ok_scalar(const struct ldpc_graph *g, int nrows, const int8_t *a,
-                              const int8_t *h1)
+static int syndrome_ok_scalar(const struct ldpc_graph *g, int n,
+                              const int8_t *a, const int8_t *h1)
 {
     int Z = g->Z;
-    for (int r = 0; r < nrows; r++) {
+    for (int r = 0; r < n; r++) {
         const struct ldpc_row *rw = &g->row[r];
         const struct ldpc_edge *ed = &g->edge[rw->first];
         for (int i = 0; i < Z; i++) {
@@ -172,10 +192,16 @@ int ldpc_decode_scalar(const struct ldpc_graph *g, const struct nr5g_ldpc_dec_cf
                     }
             }
             cv += rw->d * Z;
+            if (!ldpc_stop_point(cfg, r, nrows))
+                continue;
+            if (cfg->crc_len
+                    ? syndrome_ok_scalar(g, nrows < 4 ? nrows : 4, a, h1) &&
+                      crc_ok(a, Z, Z, cfg)
+                    : syndrome_ok_scalar(g, nrows, a, h1))
+                goto done;
         }
-        if (!cfg->fixed_iter && syndrome_ok_scalar(g, nrows, a, h1))
-            break;
     }
+done:;
     int conv = it <= cfg->max_iter;
     if (!conv)
         it = cfg->max_iter;
@@ -320,6 +346,22 @@ static int small_ok(const struct ldpc_graph *g)
     return 1;
 }
 
+static int small_syndrome_ok(const struct nr5g_ldpc_dec *d, const struct ldpc_graph *g, int n,
+                             const int8_t rot[16][16], v16 live)
+{
+    const int ast = AST(g->Z);
+    for (int r = 0; r < n; r++) {
+        const struct ldpc_row *rw = &g->row[r];
+        const struct ldpc_edge *ed = &g->edge[rw->first];
+        v16 p = rw->deg1_col >= 0 ? v_ld(d->h1 + (rw->deg1_col - g->ncore) * 16) : v_dup(0);
+        for (int e = 0; e < rw->d; e++)
+            p = v_xor(p, v_tbl(v_ld(d->app + ed[e].col * ast + APP_OFF), v_ld(rot[ed[e].shift])));
+        if (v_anyneg(v_and(p, live)))
+            return 0;
+    }
+    return 1;
+}
+
 static int decode_small(struct nr5g_ldpc_dec *d, const struct ldpc_graph *g,
                         const struct nr5g_ldpc_dec_cfg *cfg, uint32_t n_rx,
                         const int8_t *w, uint8_t *c)
@@ -366,22 +408,15 @@ static int decode_small(struct nr5g_ldpc_dec *d, const struct ldpc_graph *g,
             x.c2v = cv;
             small_tab[rw->deg1_col >= 0][rw->d](&x);
             cv += rw->d * 16;
+            if (!ldpc_stop_point(cfg, r, nrows))
+                continue;
+            if (cfg->crc_len
+                    ? small_syndrome_ok(d, g, 4, rot, x.live) && ldpc_crc_ok(d, g, cfg)
+                    : small_syndrome_ok(d, g, nrows, rot, x.live))
+                goto done;
         }
-        if (cfg->fixed_iter)
-            continue;
-        /* Full syndrome on the stored values. */
-        int ok = 1;
-        for (int r = 0; r < nrows && ok; r++) {
-            const struct ldpc_row *rw = &g->row[r];
-            const struct ldpc_edge *ed = &g->edge[rw->first];
-            v16 p = rw->deg1_col >= 0 ? v_ld(d->h1 + (rw->deg1_col - g->ncore) * 16) : v_dup(0);
-            for (int e = 0; e < rw->d; e++)
-                p = v_xor(p, v_tbl(v_ld(d->app + ed[e].col * ast + APP_OFF), v_ld(rot[ed[e].shift])));
-            ok = !v_anyneg(v_and(p, x.live));
-        }
-        if (ok)
-            break;
     }
+done:;
     int conv = it <= cfg->max_iter;
     if (!conv)
         it = cfg->max_iter;

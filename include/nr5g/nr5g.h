@@ -132,6 +132,11 @@ struct nr5g_ldpc_dec_cfg {
                           as tracked by nr5g_ldpc_rx_extent over the HARQ
                           transmissions; rows whose parity lies beyond it are
                           skipped (same decisions, less work). 0 = N. */
+    int crc_len;       /* nonzero: the first crc_len bits of the block (K') end
+                          in a CRC of type crc (the CB CRC24B, or the TB CRC if
+                          C = 1); stop once it and the core parity checks pass,
+                          usually before every check is satisfied */
+    enum nr5g_crc_type crc;
 };
 /* Decode soft buffer w[0..N-1] into K hard bits c (filler positions
  * included). Returns iterations used, negated if parity did not converge. */

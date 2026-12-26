@@ -196,13 +196,14 @@ static inline void KN(mirror_fix)(int8_t *b, int Z, int f)
     v_st(b + Z, m);
 }
 
-/* Full syndrome from the stored APP (mirrors current) and degree-1 values;
- * stops at the first failing chunk. */
+/* Syndrome of rows 0..n-1 from the stored APP
+ * (mirrors current) and degree-1 values, first nk chunks of each; stops at
+ * the first failing chunk. */
 static int KN(syndrome_ok)(const struct nr5g_ldpc_dec *d, const struct ldpc_graph *g,
-                            int nrows, vec last_mask)
+                            int n, int nk, vec last_mask)
 {
-    const int Z = g->Z, zp = ZPADW(Z, VW), ast = AST(Z), nk = zp / VW;
-    for (int r = 0; r < nrows; r++) {
+    const int Z = g->Z, zp = ZPADW(Z, VW), ast = AST(Z), last = zp / VW - 1;
+    for (int r = 0; r < n; r++) {
         const struct ldpc_row *rw = &g->row[r];
         const struct ldpc_edge *ed = &g->edge[rw->first];
         const int8_t *h = rw->deg1_col >= 0 ? d->h1 + (rw->deg1_col - g->ncore) * zp : NULL;
@@ -222,11 +223,23 @@ static int KN(syndrome_ok)(const struct nr5g_ldpc_dec *d, const struct ldpc_grap
                 q[e] += VW;
                 q[e] -= q[e] >= Z ? Z : 0;
             }
-            if (v_anyneg(k == nk - 1 ? v_and(p, last_mask) : p))
+            if (v_anyneg(k == last ? v_and(p, last_mask) : p))
                 return 0;
         }
     }
     return 1;
+}
+
+/* Early termination test. */
+static int KN(stop_ok)(const struct nr5g_ldpc_dec *d, const struct ldpc_graph *g,
+                       const struct nr5g_ldpc_dec_cfg *cfg, int nrows, vec last_mask)
+{
+    const int zp = ZPADW(g->Z, VW), n = cfg->crc_len && nrows > 4 ? 4 : nrows;
+    if (g->Z <= 64 || g->Z % 8 || g->fix_row >= 0 || g->ncore > 26 || cfg->crc_len % 8)
+        return KN(syndrome_ok)(d, g, n, zp / VW, last_mask) &&
+               (!cfg->crc_len || ldpc_crc_ok(d, g, cfg));
+    /* the first chunk of each row rejects most unconverged blocks */
+    return KN(syndrome_ok)(d, g, n, 1, last_mask) && ldpc_syndrome_packed(d, g, n, zp, cfg);
 }
 
 static int KN(decode)(struct nr5g_ldpc_dec *d, const struct ldpc_graph *g,
@@ -305,10 +318,11 @@ static int KN(decode)(struct nr5g_ldpc_dec *d, const struct ldpc_graph *g,
                 KN(mirror_fix)(end[e] - Z, Z, slow ? 0 : f < s ? f : s);
             }
             cv += rw->d * zp;
+            if (ldpc_stop_point(cfg, r, nrows) && KN(stop_ok)(d, g, cfg, nrows, x.last_mask))
+                goto done;
         }
-        if (!cfg->fixed_iter && KN(syndrome_ok)(d, g, nrows, x.last_mask))
-            break;
     }
+done:;
     int conv = it <= cfg->max_iter;
     if (!conv)
         it = cfg->max_iter;
