@@ -382,6 +382,17 @@ static void nth_test(size_t n, int d)
     free(w); free(a); free(r); free(f); free(fr); free(l); free(lr);
 }
 
+static void quantile_infinity_test(void)
+{
+    const float pos[] = {INFINITY, INFINITY}, neg[] = {-INFINITY, -INFINITY};
+    const float mixed[] = {8.0f, -INFINITY}, both[] = {-INFINITY, INFINITY};
+    CHECK(dsp_sort_quantile_f32(pos, 2, 0.5f, NULL) == INFINITY, "quantile repeated +inf");
+    CHECK(dsp_sort_quantile_f32(neg, 2, 0.5f, NULL) == -INFINITY, "quantile repeated -inf");
+    CHECK(dsp_sort_quantile_f32(mixed, 2, 0.75f, NULL) == -INFINITY, "quantile -inf to finite");
+    CHECK(dsp_sort_quantile_f32(mixed, 2, 1.0f, NULL) == 8.0f, "quantile finite endpoint");
+    CHECK(isnan(dsp_sort_quantile_f32(both, 2, 0.5f, NULL)), "quantile opposite infinities");
+}
+
 static void lbest_test(void)
 {
     for (int it = 0; it < 20000; it++) {
@@ -652,6 +663,7 @@ static void run_all(void)
         if (!quick)
             nth_test(100000, d);
     }
+    quantile_infinity_test();
     lbest_test();
     for (int i = 0; i < 2000; i++)
         merge_test(rnd() % (i < 200 ? 40 : 3000), rnd() % (i < 200 ? 40 : 3000));

@@ -1,6 +1,7 @@
 /* Selection: top-k, nth_element, partial sort, medians, streaming top-k,
  * SCL L-best. */
 #include "internal.h"
+#include <math.h>
 #include <stdlib.h>
 
 /* ---- top-k ----
@@ -326,6 +327,10 @@ float dsp_sort_quantile_f32(const float *x, size_t n, float q, void *tmp)
     if (!(fr > 0))
         return (float)va;
     double vb = k2f(b);
+    /* Both weights are positive. Avoid inf - inf in the difference or
+     * cancellation with -inf in the sum. Opposite infinities still give NaN. */
+    if (isinf(va))
+        return (float)(va + vb);
     return (float)(va + fr * (vb - va));
 }
 
