@@ -164,6 +164,11 @@ static void test_nco(void)
     for (long i = 0; i < 2 * n; i++) { x[i] = (float)rnd_gauss(); xs[i] = (int16_t)(rnd_gauss() * 4000); }
     double fs = 30.72e6, f = -7499.123;
     struct dsp_sync_nco o;
+    /* Both offsets are exact in the accumulator, but disappear if added to 1. */
+    dsp_sync_nco_init(&o, -0x1p-54, 1.0, -0x1p-60 * PI2);
+    CHECK(o.step == -UINT64_C(1024), "nco small negative step");
+    CHECK(o.phase == -UINT64_C(16), "nco small negative phase");
+
     dsp_sync_nco_init(&o, f, fs, 0.3);
     /* in three pieces: phase continuity */
     dsp_sync_nco_mix_cf32(&o, x, y, 1001);

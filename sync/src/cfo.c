@@ -124,14 +124,19 @@ int dsp_sync_cp_cfo_cs16(const int16_t *x, long n, int nfft, int ncp, int nsym,
 
 /* ---- NCO ---------------------------------------------------------------- */
 
+/* Wrap in integer arithmetic: adding one turn to a small negative
+ * fraction in double can discard low bits or round all the way to 1. */
+static uint64_t nco_word(double turns)
+{
+    double whole, frac = modf(turns, &whole);
+    uint64_t word = (uint64_t)ldexp(fabs(frac), 64);
+    return frac < 0 ? -word : word;
+}
+
 void dsp_sync_nco_init(struct dsp_sync_nco *o, double freq_hz, double fs, double phase_rad)
 {
-    double f = freq_hz / fs;          /* turns per sample */
-    f -= floor(f);                    /* 0..1 */
-    double ph = phase_rad / SYNC_2PI;
-    ph -= floor(ph);
-    o->step = (uint64_t)ldexp(f, 64);   /* f < 1: fits; wraps negative frequencies */
-    o->phase = (uint64_t)ldexp(ph, 64);
+    o->step = nco_word(freq_hz / fs);
+    o->phase = nco_word(phase_rad / SYNC_2PI);
 }
 
 #define NCO_B 256   /* samples per exactly seeded block */
